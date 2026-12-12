@@ -1,7 +1,6 @@
 package com.pbm.player.ui.library
 
 import android.net.Uri
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -30,7 +29,8 @@ import com.pbm.player.ui.theme.PbmTheme
 /**
  * One song in the library list.
  *
- * Extension points: [trailingContent] (e.g. a "more" menu button), and the leading [Artwork]
+ * Extension points: [trailingContent] (e.g. a "more" menu button), [onLongClick] (e.g. a
+ * context menu), and the leading [Artwork]
  * (pass real embedded art once the data layer provides it).
  */
 @Composable
@@ -39,6 +39,7 @@ fun TrackRow(
     isCurrent: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     trailingContent: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -69,26 +70,27 @@ fun TrackRow(
     ).joinToString(" • ").ifEmpty { unknownArtist }
 
     ListItem(
-        modifier = modifier.clickable(onClick = onClick),
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier,
         leadingContent = {
             Artwork(
                 data = null,
                 modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
             )
         },
-        headlineContent = {
-            Text(
-                text = track.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified,
-            )
-        },
         supportingContent = {
             Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         trailingContent = trailingContent,
-    )
+    ) {
+        Text(
+            text = track.title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified,
+        )
+    }
 }
 
 @Preview(showBackground = true)

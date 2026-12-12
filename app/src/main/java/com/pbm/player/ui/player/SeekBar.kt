@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,14 +37,16 @@ fun SeekBar(
     val seekDescription = stringResource(R.string.player_seek_bar)
 
     Column(modifier = modifier.fillMaxWidth()) {
+        // Recreated when the track length changes; its value always mirrors what is shown.
+        val sliderState = remember(max) { SliderState(trackRange = 0f..max) }
+        sliderState.value = shown.coerceIn(0f, max)
         Slider(
-            value = shown.coerceIn(0f, max),
+            state = sliderState,
             onValueChange = { dragValue = it },
             onValueChangeFinished = {
                 dragValue?.let { onSeek(it.toLong()) }
                 dragValue = null
             },
-            valueRange = 0f..max,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = seekDescription },
         )

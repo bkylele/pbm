@@ -40,7 +40,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val previous = preferences.folderUri
         resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (previous != null && previous != uri) {
-            runCatching { resolver.releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            try {
+                resolver.releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // The old grant is already gone; nothing to release.
+            }
         }
         preferences.folderUri = uri
         scan(uri)
