@@ -1,0 +1,139 @@
+package com.pbm.player.ui.library
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.os.Looper
+import com.pbm.player.R
+import com.pbm.player.data.LibraryPreferences
+import com.pbm.player.data.ScanProgress
+import com.pbm.player.data.Track
+import com.pbm.player.data.TrackCache
+import com.pbm.player.data.TrackSource
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The library's scan states, with a fake [TrackSource] whose scans finish when the test says so. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LibraryViewModelTest {
+
+    private val app: Application = RuntimeEnvironment.getApplication()
+    private val folder = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AMusic")
+    private val tracks = (1..3).map { Track("content://test/$it", Uri.parse("content://test/$it"), "Song $it") }
+
+    /** Each scan returns whatever [next] holds at that moment. */
+    private var next = CompletableDeferred<List<Track>>()
+
+    private val source = object : TrackSource {
+        override suspend fun loadTracks(onProgress: (ScanProgress) -> Unit): List<Track> {
+            onProgress(ScanProgress(0, tracks.size))
+            return next.await()
+        }
+
+        override suspend fun name() = "Music"
+    }
+
+    @Before
+    fun setUp() {
+        app.getSharedPreferences("library", Context.MODE_PRIVATE).edit().clear().commit()
+        File(app.filesDir, "library_cache.json").delete()
+    }
+
+    private fun viewModel(scanFolder: Boolean = true): LibraryViewModel {
+        if (scanFolder) LibraryPreferences(app).folderUri = folder
+        return LibraryViewModel(app) { source }
+    }
+
+    private fun cachedTracks() = runBlocking { TrackCache(app).load(folder) }?.tracks
+
+    /** Lets background work and main-thread callbacks run until [condition] holds. */
+    private fun waitUntil(condition: () -> Boolean) {
+        repeat(300) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("condition not met in time")
+    }
+
+    @Test
+    fun withoutAFolderShowsTheEmptyState() {
+        val vm = viewModel(scanFolder = false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(vm.state.value.folderName)
+        assertFalse(vm.state.value.isLoading)
+    }
+
+    @Test
+    fun firstScanShowsProgressThenTracksAndCachesThem() {
+        val vm = viewModel()
+        waitUntil { vm.state.value.isLoading && vm.state.value.scanProgress != null }
+        assertEquals(ScanProgress(0, 3), vm.state.value.scanProgress)
+        next.complete(tracks)
+        waitUntil { vm.state.value.tracks == tracks }
+        with(vm.state.value) {
+            assertFalse(isLoading)
+            assertFalse(isRefreshing)
+            assertNull(scanProgress)
+            assertEquals("Music", folderName)
+        }
+        waitUntil { cachedTracks() == tracks }
+    }
+
+    @Test
+    fun launchWithACacheShowsItWhileRefreshing() {
+        runBlocking { TrackCache(app).save(folder, "Music", tracks.take(2)) }
+        val vm = viewModel()
+        waitUntil { vm.state.value.isRefreshing }
+        assertEquals(tracks.take(2), vm.state.value.tracks)
+        assertFalse(vm.state.value.isLoading)
+        next.complete(tracks)
+        waitUntil { vm.state.value.tracks == tracks && !vm.state.value.isRefreshing }
+    }
+
+    @Test
+    fun rescanKeepsTheListVisible() {
+        next.complete(tracks)
+        val vm = viewModel()
+        waitUntil { vm.state.value.tracks == tracks }
+        next = CompletableDeferred()
+        vm.rescan()
+        waitUntil { vm.state.value.isRefreshing }
+        assertEquals(tracks, vm.state.value.tracks)
+        next.complete(tracks.take(1))
+        waitUntil { vm.state.value.tracks == tracks.take(1) && !vm.state.value.isRefreshing }
+    }
+
+    @Test
+    fun lostAccessShowsAReadableError() {
+        next.completeExceptionally(SecurityException("Permission Denial: reading com.android.externalstorage"))
+        val vm = viewModel()
+        waitUntil { vm.state.value.errorMessage != null }
+        assertEquals(app.getString(R.string.library_error_no_access), vm.state.value.errorMessage)
+        assertFalse(vm.state.value.isLoading)
+        assertFalse(vm.state.value.isRefreshing)
+    }
+
+    @Test
+    fun anEmptyScanDoesNotReplaceTheCache() {
+        runBlocking { TrackCache(app).save(folder, "Music", tracks) }
+        next.complete(emptyList())
+        val vm = viewModel()
+        waitUntil { !vm.state.value.isRefreshing && vm.state.value.tracks.isEmpty() }
+        assertTrue(vm.state.value.errorMessage == null)
+        assertEquals(tracks, cachedTracks())
+    }
+}

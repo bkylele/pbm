@@ -80,7 +80,7 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 |---------------------------------|-----------|
 | Sorting / filtering             | `LibraryViewModel` derives `LibraryUiState.tracks`; controls go in `LibraryHeader` |
 | Playlists, albums, other screens| new route in `Routes` + a `composable` in `MusicApp`; a new `TrackSource` |
-| MediaStore or network library   | implement `TrackSource`, use it in `LibraryViewModel.scan` |
+| MediaStore or network library   | implement `TrackSource`, pass it as `LibraryViewModel`'s `sourceFor` |
 | More song info (year, track no.)| add a defaulted field to `Track`, fill it in `FolderTrackSource.readTags` |
 | Album art in the list           | `TrackRow` leading `Artwork`; swap decoding for an image loader inside `Artwork` |
 | New player command (queue, speed)| add to `PlayerActions`, implement in `PlayerViewModel`, expose state in `PlayerUiState` |
@@ -101,6 +101,9 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
   the real `PlaybackService` under Robolectric (nothing is played) to check the
   shuffle order, and that the queue is saved and restored.
 - `PathOrderTest`: folder-by-folder song order.
+- `LibraryViewModelTest`: the library's scan states (first scan with progress,
+  cached list while refreshing, rescans, lost access, empty scans) with a fake
+  `TrackSource`.
 - `ScreenRenderTest`: renders the library, mini player and now playing screens
   with Robolectric, checks the controls are wired, and writes screenshots to
   `app/build/screenshots/` so UI changes can be eyeballed without a device.

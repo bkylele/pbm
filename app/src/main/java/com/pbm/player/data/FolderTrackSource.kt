@@ -40,7 +40,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
     }
 
     /** Display name of the picked folder, or null if it cannot be read. */
-    suspend fun folderName(): String? = withContext(Dispatchers.IO) {
+    override suspend fun name(): String? = withContext(Dispatchers.IO) {
         try {
             val uri = DocumentsContract.buildDocumentUriUsingTree(
                 treeUri, DocumentsContract.getTreeDocumentId(treeUri),

@@ -16,6 +16,9 @@ interface TrackSource {
      *   thread.
      */
     suspend fun loadTracks(onProgress: (ScanProgress) -> Unit = {}): List<Track>
+
+    /** Name to show for this source (for example the folder's name), or null if unknown. */
+    suspend fun name(): String? = null
 }
 
 /** [done] of [total] tracks have been read so far. */

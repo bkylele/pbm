@@ -11,6 +11,7 @@ import com.pbm.player.data.FolderTrackSource
 import com.pbm.player.data.LibraryPreferences
 import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.TrackCache
+import com.pbm.player.data.TrackSource
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -25,10 +26,17 @@ import kotlinx.coroutines.launch
  * Holds the music folder the user picked and the tracks scanned from it.
  *
  * Extension point: sorting/filtering would transform the scanned list before it reaches
- * [LibraryUiState.tracks]; another [com.pbm.player.data.TrackSource] can replace
- * [FolderTrackSource] in [scan].
+ * [LibraryUiState.tracks]; another [TrackSource] can replace [FolderTrackSource] through
+ * [sourceFor].
  */
-class LibraryViewModel(application: Application) : AndroidViewModel(application) {
+class LibraryViewModel(
+    application: Application,
+    /** Creates the [TrackSource] for a picked folder. Swap it to read music from elsewhere. */
+    private val sourceFor: (folder: Uri) -> TrackSource,
+) : AndroidViewModel(application) {
+
+    /** The constructor Android's default view model factory uses: folders on the device. */
+    constructor(application: Application) : this(application, { folder -> FolderTrackSource(application, folder) })
 
     private val preferences = LibraryPreferences(application)
     private val cache = TrackCache(application)
@@ -87,10 +95,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     errorMessage = null,
                 )
             }
-            val source = FolderTrackSource(getApplication(), folder)
+            val source = sourceFor(folder)
             val thisScan = coroutineContext.job
             try {
-                val name = source.folderName() ?: folder.lastPathSegment
+                val name = source.name() ?: folder.lastPathSegment
                 _state.update { it.copy(folderName = name) }
                 val tracks = source.loadTracks { progress ->
                     // Reported from worker threads, possibly late or out of order: ignore a
