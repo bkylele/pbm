@@ -1,0 +1,184 @@
+package com.pbm.player.ui.components
+
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
+class FastScrollbarTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private lateinit var listState: LazyListState
+    private lateinit var gridState: LazyGridState
+    private var parentDrag = 0f
+
+    private fun setList(count: Int = 1000) {
+        compose.setContent {
+            MaterialTheme {
+                listState = rememberLazyListState()
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .draggable(
+                            orientation = Orientation.Horizontal,
+                            state = rememberDraggableState { parentDrag += it },
+                        ),
+                ) {
+                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                        items((0 until count).toList()) { Text("Item $it", Modifier.height(48.dp)) }
+                    }
+                    FastScrollbar(
+                        rememberFastScrollTarget(listState),
+                        Modifier.fillMaxSize(),
+                        sectionLabel = { "S${it / 100}" },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun drag(vararg ys: Float) = compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+        val x = width / 2f
+        down(Offset(x, height * ys.first()))
+        ys.drop(1).forEach { moveTo(Offset(x, height * it)) }
+    }
+
+    private fun release() = compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput { up() }
+
+    @Test
+    fun dragToBottomMiddleAndTop() {
+        setList()
+        drag(0.3f, 0.5f)
+        compose.waitForIdle()
+        assertTrue(abs(listState.firstVisibleItemIndex - 500) < 50)
+        release()
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(width / 2f, height * 0.5f))
+            moveTo(Offset(width / 2f, height - 1f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(999, listState.layoutInfo.visibleItemsInfo.last().index)
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(width / 2f, height * 0.5f))
+            moveTo(Offset(width / 2f, 1f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(0, listState.firstVisibleItemIndex)
+    }
+
+    @Test
+    fun precisionScrollingSlowsDownAwayFromEdge() {
+        setList()
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(width / 2f, height * 0.5f))
+            moveTo(Offset(width / 2f, height * 0.55f))
+        }
+        compose.waitForIdle()
+        val start = listState.firstVisibleItemIndex
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            moveTo(Offset(width / 2f - 200.dp.toPx(), height * 0.55f))
+            moveTo(Offset(width / 2f - 200.dp.toPx(), height * 0.8f))
+        }
+        compose.waitForIdle()
+        val far = listState.firstVisibleItemIndex - start
+        // A 25% drag at the edge would move 250 items.
+        assertTrue("moved $far", far in 1..100)
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            moveTo(Offset(width / 2f, height * 0.8f))
+        }
+        compose.waitForIdle()
+        assertTrue(abs(listState.firstVisibleItemIndex - start - far) < 5)
+        release()
+    }
+
+    @Test
+    fun horizontalSwipeIsNotConsumed() {
+        parentDrag = 0f
+        setList()
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(width / 2f, height / 2f))
+            moveTo(Offset(width / 2f - 150f, height / 2f + 5f))
+            moveTo(Offset(width / 2f - 300f, height / 2f + 10f))
+            up()
+        }
+        compose.waitForIdle()
+        assertTrue(parentDrag < 0f)
+        assertEquals(0, listState.firstVisibleItemIndex)
+    }
+
+    @Test
+    fun bubbleShowsLabelWhileDragging() {
+        setList()
+        compose.onNodeWithText("S5").assertDoesNotExist()
+        drag(0.3f, 0.5f)
+        compose.waitForIdle()
+        compose.onNodeWithText("S${listState.firstVisibleItemIndex / 100}").assertIsDisplayed()
+        release()
+        compose.waitForIdle()
+        compose.onNodeWithText("S${listState.firstVisibleItemIndex / 100}").assertDoesNotExist()
+    }
+
+    @Test
+    fun noStripWhenListFits() {
+        setList(count = 3)
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun gridReachesLastItem() {
+        compose.setContent {
+            MaterialTheme {
+                gridState = rememberLazyGridState()
+                Box(Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), state = gridState) {
+                        items((0 until 600).toList()) { Text("Cell $it", Modifier.height(100.dp)) }
+                    }
+                    FastScrollbar(rememberFastScrollTarget(gridState), Modifier.fillMaxSize())
+                }
+            }
+        }
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(width / 2f, height * 0.5f))
+            moveTo(Offset(width / 2f, height * 0.6f))
+            moveTo(Offset(width / 2f, height - 1f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(599, gridState.layoutInfo.visibleItemsInfo.last().index)
+    }
+}
