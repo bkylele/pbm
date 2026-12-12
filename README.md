@@ -15,11 +15,21 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 - **Songs, Albums and Artists tabs**, organized from the file tags (the files
   themselves are never moved). Albums group by album and album artist (or, without
   an album artist tag, by album and folder, so compilations stay together).
+  Songs by "X feat. Y" (also "ft.", "featuring") count as X's, and artists
+  starting with "The" sort by the next word ("The Beatles" under B).
 - **Album page**: cover, artist, year, length, and the album's songs numbered by
   track, split by disc. **Artist page**: their albums and all their songs.
 - **Sorting** on every tab, remembered across launches, each reversible:
   songs by title, album, artist, date added or year; albums by name, artist,
   date added or year; artists by name, number of songs or number of albums.
+- **Fast scrolling** on every list: drag along the right edge to jump to the
+  same point of the list (bottom of the screen = end of the list). Move the
+  finger away from the edge while dragging to slow down for precise positioning
+  (like YouTube's precise seeking). When the list is sorted by name, a bubble
+  shows the current letter (or the year when sorted by year).
+- **Crash reports**: if the app crashes or freezes, the next launch offers to
+  share a report (error, device details and recent log lines); also under ⋮ in
+  the library. Release builds keep readable names so the reports make sense.
 - **Album art** everywhere, from the folder's `cover.jpg` (also `folder`,
   `front`, `album`, `albumart`; `.jpg`, `.png` or `.webp`; disc folders like
   `CD1` use the album folder's) or else the picture embedded in the file. Loaded
@@ -60,9 +70,9 @@ Rendered by `ScreenRenderTest` with made-up songs and generated covers
 |---|---|---|
 | <img src="docs/screenshots/album.png" width="240"> | <img src="docs/screenshots/artist.png" width="240"> | <img src="docs/screenshots/library_sort_menu.png" width="240"> |
 
-| No folder yet | Now playing (dark) |
-|---|---|
-| <img src="docs/screenshots/library_empty.png" width="240"> | <img src="docs/screenshots/now_playing.png" width="240"> |
+| Fast scrolling | No folder yet | Now playing (dark) |
+|---|---|---|
+| <img src="docs/screenshots/library_fast_scroll.png" width="240"> | <img src="docs/screenshots/library_empty.png" width="240"> | <img src="docs/screenshots/now_playing.png" width="240"> |
 
 <img src="docs/screenshots/now_playing_landscape.png" width="520">
 
@@ -122,11 +132,14 @@ To sign a release build locally, set the same values as environment variables
 ```
 data/        where songs come from, and how they are organized
   Track                  app-wide song model
-  TrackSource            interface: suspend fun loadTracks(onProgress): List<Track>
+  TrackSource            interface: suspend fun loadTracks(previous, onProgress)
   FolderTrackSource      SAF folder scan + tag reading (MediaMetadataRetriever),
                          finds each folder's cover image
   MusicLibrary           groups songs into Albums and Artists (pure, no Android UI)
-  LibrarySort            SortOrder and the song / album / artist sort keys
+  LibrarySort            SortOrder, the song / album / artist sort keys, and the
+                         fast-scroll letter of an item in each order
+  ArtistRules            how artist tags are read: featuring words, sort prefixes
+                         (one value, ready to become settings)
   ArtworkSource          where a picture comes from: an image file or a song's tags
   DateAdded              keeps each song's "date added" across rescans
   TrackCache             last scan, for an instant library on launch
@@ -151,10 +164,15 @@ ui/
                          ArtistRow, SortButton, LibraryLabels
   player/                MiniPlayer, NowPlayingScreen, PlayerControls, SeekBar
   components/            Artwork (any image model -> picture or placeholder),
-                         ArtworkLoader (Coil setup for ArtworkSource), formatDuration
+                         ArtworkLoader (Coil setup for ArtworkSource),
+                         FastScrollbar (for any LazyColumn / LazyVerticalGrid),
+                         formatDuration
+  diagnostics/           crash report dialog and menu, CrashReportsViewModel
   theme/                 PbmTheme (dynamic color on Android 12+)
 
-PbmApplication           provides the app-wide image loader
+diagnostics/CrashLog     saves crash / freeze reports (uncaught exceptions,
+                         Android's ANR records) for sharing from the phone
+PbmApplication           installs the crash log, provides the image loader
 ```
 
 Data flows one way: view models expose a `StateFlow` of an immutable UI state;
@@ -175,6 +193,11 @@ background thread, and only again when the songs or a sort order change.
 - `MusicLibraryTest`, `LibrarySortTest`: album and artist grouping rules, album
   track order, every sort key in both directions, and a 10,000-song speed check.
 - `DateAddedTest`: songs keep their "date added" across rescans.
+- `ArtistRulesTest`: featuring words, "The" prefixes, index letters.
+- `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
+  swipes left to the tabs, the letter bubble, grids.
+- `CrashLogTest`, `CrashReportsUiTest`: reports for crashes and Android's
+  freeze (ANR) records, keeping the newest, the share dialog and menu.
 - `ArtworkLoaderTest`: embedded pictures are read with limited parallelism,
   files without one aren't reopened, and folder images map to their uri.
 - `ShuffleWithExoPlayerTest`, `PlaybackServiceTest`: run a real ExoPlayer and
@@ -196,10 +219,10 @@ background thread, and only again when the songs or a sort order change.
   with a folder served by an in-memory document provider: the folder is scanned,
   tapping a song shows the mini player, which opens Now Playing and collapses
   back; reversing the sort; Albums tab -> album -> its artist -> back -> Artists tab.
-- `ScreenRenderTest`: renders every screen (tabs, sort menu, album, artist, mini
-  player, now playing) with Robolectric, checks the controls are wired, and writes
-  screenshots to `app/build/screenshots/` so UI changes can be eyeballed without
-  a device.
+- `ScreenRenderTest`: renders every screen (tabs, sort menu, fast scrolling,
+  album, artist, mini player, now playing) with Robolectric, checks the controls
+  are wired, and writes screenshots to `app/build/screenshots/` so UI changes can
+  be eyeballed without a device.
 
 ## TODO
 
@@ -240,9 +263,11 @@ Reported on a phone with a 2000+ song library; not started yet.
 - [ ] **Playlists.**
   Start here: a playlist store in `data/` (like `QueueStore`), a `TrackSource`
   per playlist, and a new route in `Routes` plus a `composable` in `MusicApp`.
-- [ ] **Smarter artists**: split "A feat. B" / "A; B" into two artists, or list
-  album artists instead of track artists.
-  Start here: `artistKey` and `buildArtists` in `MusicLibrary`.
+- [ ] **Artist settings**: let the user change the featuring words and ignored
+  prefixes ("The", other languages' articles), split "A & B" / "A; B" into two
+  artists, or list album artists instead of track artists.
+  Start here: `ArtistRules` (pass the chosen rules through
+  `LibraryViewModel`'s `Input.artistRules`); grouping is in `MusicLibrary`.
 - [ ] **Artist pictures** (today an artist shows their first album's cover).
   Start here: `Artist.artwork`.
 - [ ] **Folders and Genres tabs.**
@@ -329,3 +354,8 @@ Reported on a phone with a 2000+ song library; not started yet.
     there to open it.
 13. Change the sort order and reverse it on each tab; close and reopen the app:
     the orders are kept.
+14. On each list (Songs, Albums, Artists, an album, an artist), drag along the
+    right edge: the list follows the finger proportionally; moving the finger
+    left while dragging slows it down; sorted by name, a letter bubble shows.
+15. Songs tagged "X feat. Y" appear on X's artist page; "The Beatles" is listed
+    under B.

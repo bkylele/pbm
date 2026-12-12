@@ -2,12 +2,14 @@ package com.pbm.player.ui.library
 
 import android.net.Uri
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +24,8 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
+import com.pbm.player.ui.components.FastScrollbar
+import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 
 /**
@@ -75,41 +79,50 @@ private fun ArtistContent(
         artist.albums.flatMap { album -> album.tracks.map { it.id to album } }.toMap()
     }
     val unknownAlbum = stringResource(R.string.library_unknown_album)
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item(key = "counts", contentType = "counts") {
-            Text(
-                artistCounts(artist),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-        item(key = "buttons", contentType = "buttons") {
-            PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlayAll)
-        }
-        item(key = "albums title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_albums)) }
-        item(key = "albums", contentType = "albums") {
-            LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
-                items(artist.albums, key = { it.id }) { album ->
-                    AlbumCard(
-                        album = album,
-                        onClick = { onAlbumClick(album) },
-                        subtitle = album.year?.toString().orEmpty(),
-                        modifier = Modifier.width(150.dp),
-                    )
+    val listState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+            item(key = "counts", contentType = "counts") {
+                Text(
+                    artistCounts(artist),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            item(key = "buttons", contentType = "buttons") {
+                PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlayAll)
+            }
+            item(key = "albums title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_albums)) }
+            item(key = "albums", contentType = "albums") {
+                LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    items(artist.albums, key = { it.id }) { album ->
+                        AlbumCard(
+                            album = album,
+                            onClick = { onAlbumClick(album) },
+                            subtitle = album.year?.toString().orEmpty(),
+                            modifier = Modifier.width(150.dp),
+                        )
+                    }
                 }
             }
+            item(key = "songs title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_songs)) }
+            itemsIndexed(artist.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
+                TrackRow(
+                    track = track,
+                    isCurrent = track.id == currentTrackId,
+                    onClick = { onTrackClick(index) },
+                    subtitle = track.album ?: unknownAlbum,
+                    artwork = albumOf[track.id]?.artwork ?: track.artwork,
+                )
+            }
         }
-        item(key = "songs title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_songs)) }
-        itemsIndexed(artist.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-            TrackRow(
-                track = track,
-                isCurrent = track.id == currentTrackId,
-                onClick = { onTrackClick(index) },
-                subtitle = track.album ?: unknownAlbum,
-                artwork = albumOf[track.id]?.artwork ?: track.artwork,
-            )
-        }
+        // No letters here: the songs are in album order, not alphabetical.
+        FastScrollbar(
+            target = rememberFastScrollTarget(listState),
+            modifier = Modifier.matchParentSize(),
+            contentPadding = contentPadding,
+        )
     }
 }
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -22,6 +23,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import com.pbm.player.ui.components.FAST_SCROLL_STRIP_TAG
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.geometry.Offset
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.MusicLibrary
@@ -124,6 +129,43 @@ class ScreenRenderTest {
         compose.onNodeWithContentDescription("Sort by Title, ascending").performClick()
         compose.onNodeWithText("Reverse order").performClick()
         assertEquals(SortOrder(SongSortKey.Title, reversed = true), order)
+    }
+
+    @Test
+    fun fastScrollingShowsTheLetter() {
+        // 26 letters x 10 songs, sorted by title: the middle of the list is around "M".
+        val songs = ('A'..'Z').flatMap { letter ->
+            (1..10).map { n -> Track("$letter$n", Uri.EMPTY, "$letter song $n", "Artist", "Album $letter", 180_000, path = "$letter/$n.mp3") }
+        }
+        val library = MusicLibrary(songs)
+        val state = LibraryUiState(
+            folderName = "Music",
+            library = library,
+            tracks = sortSongs(songs, SortOrder(SongSortKey.Title)),
+            albums = library.albums,
+            artists = library.artists,
+        )
+        compose.setContent {
+            PbmTheme(darkTheme = false, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    LibraryScreen(state, null, {}, {}, {}, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(centerX, height * 0.1f))
+            moveTo(Offset(centerX, height * 0.3f))
+            moveTo(Offset(centerX, height * 0.5f))
+        }
+        compose.waitForIdle()
+        val shown = listOf("L", "M", "N").filter { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, shown.size)
+        // The list really moved there: songs under that letter are on screen.
+        assertTrue(compose.onAllNodes(hasText("${shown.single()} song ", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        snapshot("library_fast_scroll")
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(shown.single()).fetchSemanticsNodes().size)
     }
 
     @Test

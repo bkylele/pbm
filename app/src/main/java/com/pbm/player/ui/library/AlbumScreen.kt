@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +33,8 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.FastScrollbar
+import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 
 /**
@@ -86,32 +90,41 @@ private fun AlbumContent(
 ) {
     val rows = remember(album) { albumRows(album) }
     val unknownArtist = stringResource(R.string.library_unknown_artist)
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item(key = "header", contentType = "header") { AlbumHeader(album, onArtistClick) }
-        item(key = "buttons", contentType = "buttons") {
-            PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlayAll, modifier = Modifier.padding(bottom = 8.dp))
-        }
-        items(
-            rows,
-            key = { row -> if (row is AlbumRow.Song) row.track.id else "disc ${(row as AlbumRow.Disc).number}" },
-            contentType = { it::class },
-        ) { row ->
-            when (row) {
-                is AlbumRow.Disc -> Text(
-                    stringResource(R.string.album_disc, row.number),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                )
-                is AlbumRow.Song -> TrackRow(
-                    track = row.track,
-                    isCurrent = row.track.id == currentTrackId,
-                    onClick = { onTrackClick(row.index) },
-                    subtitle = row.track.artist ?: unknownArtist,
-                    leadingContent = { TrackNumber(row.track.trackNumber) },
-                )
+    val listState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+            item(key = "header", contentType = "header") { AlbumHeader(album, onArtistClick) }
+            item(key = "buttons", contentType = "buttons") {
+                PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlayAll, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            items(
+                rows,
+                key = { row -> if (row is AlbumRow.Song) row.track.id else "disc ${(row as AlbumRow.Disc).number}" },
+                contentType = { it::class },
+            ) { row ->
+                when (row) {
+                    is AlbumRow.Disc -> Text(
+                        stringResource(R.string.album_disc, row.number),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                    is AlbumRow.Song -> TrackRow(
+                        track = row.track,
+                        isCurrent = row.track.id == currentTrackId,
+                        onClick = { onTrackClick(row.index) },
+                        subtitle = row.track.artist ?: unknownArtist,
+                        leadingContent = { TrackNumber(row.track.trackNumber) },
+                    )
+                }
             }
         }
+        // No letters here: the songs are in album order, not alphabetical.
+        FastScrollbar(
+            target = rememberFastScrollTarget(listState),
+            modifier = Modifier.matchParentSize(),
+            contentPadding = contentPadding,
+        )
     }
 }
 

@@ -18,13 +18,16 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -65,6 +68,9 @@ import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
+import com.pbm.player.data.sectionLabel
+import com.pbm.player.ui.components.FastScrollbar
+import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import kotlinx.coroutines.launch
 
@@ -303,25 +309,37 @@ private fun SongsTab(
     onSortChange: (SortOrder<SongSortKey>) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item(key = "header", contentType = "header") {
-            LibraryHeader(
-                trackCount = state.tracks.size,
-                onShufflePlay = onShufflePlay,
-                onPlay = onPlayAll,
-                sortButton = {
-                    SortButton(state.songSort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
-                },
-            )
+    val listState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+            item(key = "header", contentType = "header") {
+                LibraryHeader(
+                    trackCount = state.tracks.size,
+                    onShufflePlay = onShufflePlay,
+                    onPlay = onPlayAll,
+                    sortButton = {
+                        SortButton(state.songSort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
+                    },
+                )
+            }
+            itemsIndexed(state.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
+                TrackRow(
+                    track = track,
+                    isCurrent = track.id == currentTrackId,
+                    onClick = { onTrackClick(index) },
+                    artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
+                )
+            }
         }
-        itemsIndexed(state.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-            TrackRow(
-                track = track,
-                isCurrent = track.id == currentTrackId,
-                onClick = { onTrackClick(index) },
-                artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
-            )
-        }
+        // Item 0 is the header; the songs follow.
+        FastScrollbar(
+            target = rememberFastScrollTarget(listState),
+            modifier = Modifier.matchParentSize(),
+            contentPadding = contentPadding,
+            sectionLabel = { index ->
+                state.tracks.getOrNull(index - 1)?.let { sectionLabel(it, state.songSort.key, state.artistRules) }
+            },
+        )
     }
 }
 
@@ -332,26 +350,38 @@ private fun AlbumsTab(
     onSortChange: (SortOrder<AlbumSortKey>) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 150.dp),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 8.dp,
-            end = 8.dp,
-            bottom = contentPadding.calculateBottomPadding(),
-        ),
-    ) {
-        item(key = "header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) {
-            CountAndSortRow(
-                count = pluralStringResource(R.plurals.library_album_count, state.albums.size, state.albums.size),
-                modifier = Modifier.padding(start = 8.dp),
-            ) {
-                SortButton(state.albumSort, AlbumSortKey.entries, { sortLabel(it) }, onSortChange)
+    val gridState = rememberLazyGridState()
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 150.dp),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 8.dp,
+                end = 8.dp,
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
+        ) {
+            item(key = "header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) {
+                CountAndSortRow(
+                    count = pluralStringResource(R.plurals.library_album_count, state.albums.size, state.albums.size),
+                    modifier = Modifier.padding(start = 8.dp),
+                ) {
+                    SortButton(state.albumSort, AlbumSortKey.entries, { sortLabel(it) }, onSortChange)
+                }
+            }
+            items(state.albums, key = { it.id }, contentType = { "album" }) { album ->
+                AlbumCard(album = album, onClick = { onAlbumClick(album) })
             }
         }
-        items(state.albums, key = { it.id }, contentType = { "album" }) { album ->
-            AlbumCard(album = album, onClick = { onAlbumClick(album) })
-        }
+        FastScrollbar(
+            target = rememberFastScrollTarget(gridState),
+            modifier = Modifier.matchParentSize(),
+            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
+            sectionLabel = { index ->
+                state.albums.getOrNull(index - 1)?.let { sectionLabel(it, state.albumSort.key, state.artistRules) }
+            },
+        )
     }
 }
 
@@ -362,18 +392,29 @@ private fun ArtistsTab(
     onSortChange: (SortOrder<ArtistSortKey>) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item(key = "header", contentType = "header") {
-            CountAndSortRow(
-                count = pluralStringResource(R.plurals.library_artist_count, state.artists.size, state.artists.size),
-                modifier = Modifier.padding(start = 16.dp),
-            ) {
-                SortButton(state.artistSort, ArtistSortKey.entries, { sortLabel(it) }, onSortChange)
+    val listState = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+            item(key = "header", contentType = "header") {
+                CountAndSortRow(
+                    count = pluralStringResource(R.plurals.library_artist_count, state.artists.size, state.artists.size),
+                    modifier = Modifier.padding(start = 16.dp),
+                ) {
+                    SortButton(state.artistSort, ArtistSortKey.entries, { sortLabel(it) }, onSortChange)
+                }
+            }
+            items(state.artists, key = { it.id }, contentType = { "artist" }) { artist ->
+                ArtistRow(artist = artist, onClick = { onArtistClick(artist) })
             }
         }
-        items(state.artists, key = { it.id }, contentType = { "artist" }) { artist ->
-            ArtistRow(artist = artist, onClick = { onArtistClick(artist) })
-        }
+        FastScrollbar(
+            target = rememberFastScrollTarget(listState),
+            modifier = Modifier.matchParentSize(),
+            contentPadding = contentPadding,
+            sectionLabel = { index ->
+                state.artists.getOrNull(index - 1)?.let { sectionLabel(it, state.artistSort.key, state.artistRules) }
+            },
+        )
     }
 }
 
