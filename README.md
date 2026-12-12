@@ -54,6 +54,10 @@ Requirements: JDK 17+ and the Android SDK with platform `android-37.2`
 `minSdk` 26 (Android 8.0), `targetSdk` 36, `compileSdk` 37.2 (required by the
 current AndroidX libraries).
 
+GitHub Actions (`.github/workflows/android.yml`) runs the tests, lint and the
+debug build on every push and pull request, and keeps the reports, screenshots
+and APK as artifacts.
+
 ## Architecture
 
 ```
