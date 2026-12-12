@@ -108,6 +108,13 @@ GitHub Actions (`.github/workflows/android.yml`) runs the tests, lint and the
 debug build on every push and pull request, and keeps the reports, screenshots
 and APK as artifacts.
 
+To get an optimized APK for your phone without publishing a release, open the
+**Actions** tab, pick **Build optimized APK**, click **Run workflow** (choose the
+branch) and, when the run finishes, download it from the run's **Artifacts**
+(`.github/workflows/build.yml`). With the release signing secrets below, every
+build installs over the previous one and keeps the app's data; without them it's
+signed with a throwaway key and needs the app uninstalled first.
+
 To publish a release, open the repository's **Actions** tab, pick **Release**,
 click **Run workflow** and enter a version such as `v0.2.0` (or push that tag).
 `.github/workflows/release.yml` tests and builds the app and creates a GitHub
