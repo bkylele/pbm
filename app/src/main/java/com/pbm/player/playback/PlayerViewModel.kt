@@ -46,10 +46,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private val isPlaying = MutableStateFlow(false)
 
     private var controller: MediaController? = null
+
+    // What the UI needs to animate a song change: the song and queue position it last saw.
+    private var shownMediaId: String? = null
+    private var shownIndex = C.INDEX_UNSET
+    private var skipDirection = SkipDirection.Forward
+
+    /**
+     * The direction of the skip the user just asked for. Only used to tell "next" from
+     * "previous" in a two-song repeat-all queue, where both land on the same song.
+     */
+    private var requestedDirection: SkipDirection? = null
     private val pendingCommands = mutableListOf<(MediaController) -> Unit>()
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = refresh()
+        override fun onEvents(player: Player, events: Player.Events) =
+            refresh(newQueue = events.contains(Player.EVENT_TIMELINE_CHANGED))
     }
 
     private val controllerFuture = MediaController.Builder(
@@ -114,9 +126,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    override fun skipToNext() = withController { it.seekToNext() }
+    override fun skipToNext() = withController {
+        requestedDirection = SkipDirection.Forward
+        it.seekToNext()
+    }
 
-    override fun skipToPrevious() = withController { it.seekToPrevious() }
+    override fun skipToPrevious() = withController {
+        requestedDirection = SkipDirection.Backward
+        it.seekToPrevious()
+    }
 
     override fun seekTo(positionMs: Long) {
         withController { it.seekTo(positionMs) }
@@ -142,9 +160,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     /** Copies the controller's current state into [state]. */
-    private fun refresh() {
+    private fun refresh(newQueue: Boolean = false) {
         val player = controller ?: return
         val metadata = player.mediaMetadata
+        updateSkipDirection(player, newQueue)
         isPlaying.value = player.isPlaying
         _state.value = PlayerUiState(
             currentTrackId = player.currentMediaItem?.mediaId,
@@ -162,7 +181,37 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 Player.REPEAT_MODE_ONE -> RepeatMode.One
                 else -> RepeatMode.Off
             },
+            skipDirection = skipDirection,
         )
+    }
+
+    /**
+     * Sets [skipDirection] when the current song changed: Backward if the new song is the one
+     * before the old in play order, else Forward (automatic advance, a new queue, ...).
+     */
+    private fun updateSkipDirection(player: MediaController, newQueue: Boolean) {
+        val id = player.currentMediaItem?.mediaId
+        val index = player.currentMediaItemIndex
+        if (id != shownMediaId) {
+            val timeline = player.currentTimeline
+            val shuffle = player.shuffleModeEnabled
+            val old = shownIndex
+            // Indices of a replaced queue mean nothing against the new one.
+            skipDirection = if (newQueue || old !in 0 until timeline.windowCount) {
+                SkipDirection.Forward
+            } else {
+                val previous = timeline.getPreviousWindowIndex(old, Player.REPEAT_MODE_ALL, shuffle) == index
+                val next = timeline.getNextWindowIndex(old, Player.REPEAT_MODE_ALL, shuffle) == index
+                when {
+                    previous && next -> requestedDirection ?: SkipDirection.Forward
+                    previous -> SkipDirection.Backward
+                    else -> SkipDirection.Forward
+                }
+            }
+            requestedDirection = null
+        }
+        shownMediaId = id
+        shownIndex = index
     }
 
     /**

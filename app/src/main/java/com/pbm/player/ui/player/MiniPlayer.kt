@@ -1,7 +1,7 @@
 package com.pbm.player.ui.player
 
 import android.content.res.Configuration
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,20 +11,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -36,9 +35,20 @@ import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.theme.PbmTheme
 
+/** Test tag of the mini player card. */
+internal const val MINI_PLAYER_TAG = "miniPlayer"
+
+/** What the mini player shows for a song; [id] decides when it counts as a different song. */
+private data class MiniFace(val id: String?, val model: Any?, val title: String?, val artist: String?)
+
 /**
  * Floating mini player card. Parent applies navigation-bar insets via [modifier].
- * Extension point: add swipe gestures or extra buttons in the Row.
+ *
+ * Gestures (see [PlayerGestures]): horizontal swipes skip (the content follows the finger a
+ * little, then springs back) and a swipe up calls [onClick], like tapping the card. A new song
+ * slides in from the side it was skipped towards, and the play/pause icon morphs.
+ *
+ * Extension point: extra buttons in the Row, [gestures] for a user setting.
  */
 @Composable
 fun MiniPlayer(
@@ -46,47 +56,92 @@ fun MiniPlayer(
     actions: PlayerActions,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    gestures: PlayerGestures = PlayerGestures.Default,
 ) {
+    val none = PlayerGestureAction.None
+    val onAction = remember(actions, onClick) {
+        { action: PlayerGestureAction -> performPlayerGesture(action, actions, onOpenPlayer = onClick) }
+    }
+    val horizontal = rememberDragOffset()
+    val vertical = rememberDragOffset()
     Card(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .testTag(MINI_PLAYER_TAG)
+            .horizontalSwipe(
+                offset = horizontal,
+                canSwipeLeft = gestures.miniPlayerSwipeLeft != none,
+                canSwipeRight = gestures.miniPlayerSwipeRight != none,
+                thresholdFraction = SWIPE_DRAG_FRACTION,
+                onSwipeLeft = { onAction(gestures.miniPlayerSwipeLeft) },
+                onSwipeRight = { onAction(gestures.miniPlayerSwipeRight) },
+            )
+            .verticalSwipe(
+                offset = vertical,
+                enabled = gestures.miniPlayerSwipeUp != none,
+                towardsEnd = false,
+                thresholdFraction = SWIPE_UP_FRACTION,
+                keepOffsetOnSwipe = false,
+                onSwipe = { onAction(gestures.miniPlayerSwipeUp) },
+            ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Box {
+        Box(
+            Modifier.graphicsLayer {
+                // The content only follows the finger a little; the card itself stays put.
+                translationX = horizontal.value * FOLLOW
+                translationY = vertical.value * FOLLOW
+            },
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(64.dp).padding(start = 8.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Artwork(
-                    model = state.artworkData ?: state.artworkUri,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
-                    contentDescription = stringResource(R.string.player_artwork),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = state.title ?: stringResource(R.string.player_unknown_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = state.artist ?: stringResource(R.string.player_unknown_artist),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                AnimatedContent(
+                    targetState = MiniFace(
+                        state.currentTrackId,
+                        state.artworkData ?: state.artworkUri,
+                        state.title,
+                        state.artist,
+                    ),
+                    modifier = Modifier.weight(1f),
+                    transitionSpec = { skipTransform(state.skipDirection, fraction = 0.4f) },
+                    contentKey = { it.id },
+                    label = "miniTrack",
+                ) { face ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Artwork(
+                            model = face.model,
+                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                            contentDescription = stringResource(R.string.player_artwork),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = face.title ?: stringResource(R.string.player_unknown_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = face.artist ?: stringResource(R.string.player_unknown_artist),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 IconButton(onClick = actions::togglePlayPause) {
-                    Icon(
-                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(
-                            if (state.isPlaying) R.string.player_pause else R.string.player_play,
-                        ),
-                        modifier = Modifier.size(32.dp),
-                    )
+                    AnimatedPlayPauseIcon(state.isPlaying, iconModifier = Modifier.size(32.dp))
                 }
                 SkipNextButton(actions::skipToNext)
             }
@@ -102,6 +157,15 @@ fun MiniPlayer(
         }
     }
 }
+
+/** Share of the finger's movement the mini player's content follows. */
+private const val FOLLOW = 0.4f
+
+/** Fraction of the card's width a horizontal drag must pass to skip. */
+private const val SWIPE_DRAG_FRACTION = 0.25f
+
+/** Fraction of the card's height an upward drag must pass to open the player. */
+private const val SWIPE_UP_FRACTION = 0.4f
 
 private val sampleState = PlayerUiState(
     currentTrackId = "1",

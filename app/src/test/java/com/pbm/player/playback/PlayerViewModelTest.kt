@@ -113,4 +113,25 @@ class PlayerViewModelTest {
         assertTrue(servicePlayer.shuffleModeEnabled)
         waitUntil { vm.state.value.shuffleEnabled }
     }
+
+    @Test
+    fun skipDirectionFollowsNextAndPrevious() {
+        val vm = newViewModel()
+        vm.playTracks(tracks, 2)
+        waitUntil { service.get().sessions.isNotEmpty() && servicePlayer.mediaItemCount == tracks.size }
+        // Nothing can be decoded here, and the service skips songs that fail while playing:
+        // stay paused at a known song so only the commands below move the queue.
+        servicePlayer.playWhenReady = false
+        servicePlayer.seekTo(2, 0L)
+        waitUntil { vm.state.value.currentTrackId == tracks[2].id }
+        vm.skipToNext()
+        waitUntil { vm.state.value.currentTrackId == tracks[3].id }
+        assertEquals(SkipDirection.Forward, vm.state.value.skipDirection)
+        vm.skipToPrevious()
+        waitUntil { vm.state.value.currentTrackId == tracks[2].id }
+        assertEquals(SkipDirection.Backward, vm.state.value.skipDirection)
+        vm.skipToNext()
+        waitUntil { vm.state.value.currentTrackId == tracks[3].id }
+        assertEquals(SkipDirection.Forward, vm.state.value.skipDirection)
+    }
 }

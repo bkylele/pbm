@@ -1,6 +1,9 @@
 package com.pbm.player.ui.player
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -20,19 +23,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,12 +59,23 @@ import com.pbm.player.R
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.theme.PbmTheme
+import kotlin.math.abs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * Full-screen now playing. Extension points: [topBarActions] (e.g. queue/overflow button),
- * and the sub-composables below which can be swapped out individually.
+ * Full-screen now playing. Gestures (see [PlayerGestures]): the artwork reacts to tap, double
+ * tap, long press and horizontal swipes, and a downward drag anywhere that no child consumes
+ * moves the whole screen and closes it ([PlayerGestures.nowPlayingSwipeDown], via [onCollapse]).
+ * When the swipe closes the screen its offset is not reset, so the navigation's exit animation
+ * continues from where the finger left off.
+ *
+ * Extension points: [topBarActions] (e.g. queue/overflow button), [gestures] (for a user
+ * setting), and the sub-composables below which can be swapped out individually.
  */
 @Composable
 fun NowPlayingScreen(
@@ -55,11 +83,37 @@ fun NowPlayingScreen(
     actions: PlayerActions,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
+    gestures: PlayerGestures = PlayerGestures.Default,
+    onShowAlbum: () -> Unit = {},
+    onShowArtist: () -> Unit = {},
     topBarActions: @Composable RowScope.() -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
+    val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
+        { action: PlayerGestureAction ->
+            performPlayerGesture(
+                action,
+                actions,
+                onClosePlayer = onCollapse,
+                onShowAlbum = onShowAlbum,
+                onShowArtist = onShowArtist,
+            )
+        }
+    }
+    val screenOffset = rememberDragOffset()
+    val closes = gestures.nowPlayingSwipeDown == PlayerGestureAction.ClosePlayer
     Column(
         modifier = modifier
+            // Before the layer: the drag must be measured in the screen's own, unmoved coordinates.
+            .verticalSwipe(
+                offset = screenOffset,
+                enabled = gestures.nowPlayingSwipeDown != PlayerGestureAction.None,
+                towardsEnd = true,
+                thresholdFraction = CLOSE_DRAG_FRACTION,
+                keepOffsetOnSwipe = closes,
+                onSwipe = { onAction(gestures.nowPlayingSwipeDown) },
+            )
+            .graphicsLayer { translationY = screenOffset.value }
             .fillMaxSize()
             .background(surface)
             .background(
@@ -80,10 +134,7 @@ fun NowPlayingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        NowPlayingArtwork(
-                            model = state.artworkData ?: state.artworkUri,
-                            modifier = Modifier.aspectRatio(1f),
-                        )
+                        NowPlayingArtwork(state, gestures, onAction, Modifier.aspectRatio(1f))
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
@@ -101,10 +152,7 @@ fun NowPlayingScreen(
                         modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        NowPlayingArtwork(
-                            model = state.artworkData ?: state.artworkUri,
-                            modifier = Modifier.padding(horizontal = 8.dp).aspectRatio(1f),
-                        )
+                        NowPlayingArtwork(state, gestures, onAction, Modifier.padding(horizontal = 8.dp).aspectRatio(1f))
                     }
                     Spacer(Modifier.size(32.dp))
                     NowPlayingDetails(state, actions)
@@ -118,21 +166,129 @@ fun NowPlayingScreen(
 /** Width-to-height ratio above which the side-by-side layout is used. */
 private const val WIDE_LAYOUT_RATIO = 1.2f
 
-/** The large rounded cover. */
+/** Fraction of the screen height a downward drag must pass to close it. */
+private const val CLOSE_DRAG_FRACTION = 0.25f
+
+/** Fraction of the cover's width a horizontal drag must pass to skip. */
+private const val SWIPE_DRAG_FRACTION = 0.3f
+
+/** What the cover shows; [id] decides when it counts as a different song worth animating. */
+private data class ArtworkFace(val id: String?, val model: Any?)
+
+/**
+ * The large rounded cover. The gestures live on a fixed outer box so they keep working while
+ * the artwork inside slides to the next song; the artwork follows the finger while swiping and
+ * a tap flashes a round play/pause badge in the middle.
+ */
 @Composable
-private fun NowPlayingArtwork(model: Any?, modifier: Modifier = Modifier) {
-    Artwork(
-        model = model,
-        modifier = modifier.clip(RoundedCornerShape(16.dp)),
-        contentDescription = stringResource(R.string.player_artwork),
-    )
+private fun NowPlayingArtwork(
+    state: PlayerUiState,
+    gestures: PlayerGestures,
+    onAction: (PlayerGestureAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val offset = rememberDragOffset()
+    val badge = remember { Animatable(0f) }
+    var badgeShowsPlay by remember { mutableStateOf(false) }
+    var badgeJob by remember { mutableStateOf<Job?>(null) }
+    var widthPx by remember { mutableIntStateOf(1) }
+    val none = PlayerGestureAction.None
+    val isPlaying = state.isPlaying
+
+    fun flashBadge() {
+        badgeShowsPlay = !isPlaying // The icon of what the tap is about to do.
+        badgeJob?.cancel()
+        badgeJob = scope.launch {
+            badge.animateTo(1f, tween(BADGE_IN_MS, easing = PlayerEasing))
+            delay(BADGE_HOLD_MS)
+            badge.animateTo(0f, tween(BADGE_OUT_MS))
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .horizontalSwipe(
+                offset = offset,
+                canSwipeLeft = gestures.artworkSwipeLeft != none,
+                canSwipeRight = gestures.artworkSwipeRight != none,
+                thresholdFraction = SWIPE_DRAG_FRACTION,
+                onSwipeLeft = { onAction(gestures.artworkSwipeLeft) },
+                onSwipeRight = { onAction(gestures.artworkSwipeRight) },
+            )
+            .tapGestures(
+                onTap = gestures.artworkTap.takeIf { it != none }?.let { action ->
+                    {
+                        if (action == PlayerGestureAction.PlayPause) flashBadge()
+                        onAction(action)
+                    }
+                },
+                onDoubleTap = gestures.artworkDoubleTap.takeIf { it != none }?.let { action -> { onAction(action) } },
+                onLongPress = gestures.artworkLongPress.takeIf { it != none }?.let { action ->
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onAction(action)
+                    }
+                },
+            ),
+    ) {
+        AnimatedContent(
+            targetState = ArtworkFace(state.currentTrackId, state.artworkData ?: state.artworkUri),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                // Follows the finger, shrinking and fading slightly; springs back after release.
+                val progress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
+                translationX = offset.value
+                scaleX = 1f - SWIPE_SHRINK * progress
+                scaleY = scaleX
+                alpha = 1f - SWIPE_FADE * progress
+            },
+            transitionSpec = { skipTransform(state.skipDirection, clip = false) },
+            contentKey = { it.id },
+            label = "artwork",
+        ) { face ->
+            Artwork(
+                model = face.model,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+                contentDescription = stringResource(R.string.player_artwork),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(BADGE_SIZE)
+                .graphicsLayer {
+                    alpha = badge.value
+                    scaleX = BADGE_MIN_SCALE + (1f - BADGE_MIN_SCALE) * badge.value
+                    scaleY = scaleX
+                }
+                .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (badgeShowsPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                contentDescription = null, // Decorative: the real buttons carry the labels.
+                tint = Color.White,
+                modifier = Modifier.size(BADGE_SIZE / 2),
+            )
+        }
+    }
 }
+
+private val BADGE_SIZE = 72.dp
+private const val BADGE_MIN_SCALE = 0.6f
+private const val BADGE_IN_MS = 180
+private const val BADGE_HOLD_MS = 250L
+private const val BADGE_OUT_MS = 350
+private const val SWIPE_SHRINK = 0.08f
+private const val SWIPE_FADE = 0.3f
 
 /** Title/artist, seek bar and transport controls. */
 @Composable
 private fun NowPlayingDetails(state: PlayerUiState, actions: PlayerActions, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
-        TrackInfo(title = state.title, artist = state.artist)
+        TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
         Spacer(Modifier.size(16.dp))
         SeekBar(state.positionMs, state.durationMs, actions::seekTo)
         Spacer(Modifier.size(8.dp))
@@ -169,31 +325,42 @@ fun NowPlayingTopBar(
     }
 }
 
-/** Title and artist, with a [trailing] slot (e.g. a like button) at the end. */
+/**
+ * Title and artist, with a [trailing] slot (e.g. a like button) at the end. A different song
+ * slides and fades in from the side given by [skipDirection].
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TrackInfo(
     title: String?,
     artist: String?,
     modifier: Modifier = Modifier,
+    skipDirection: SkipDirection = SkipDirection.Forward,
     trailing: @Composable () -> Unit = {},
 ) {
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title ?: stringResource(R.string.player_unknown_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                modifier = Modifier.basicMarquee(),
-            )
-            Text(
-                text = artist ?: stringResource(R.string.player_unknown_artist),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        AnimatedContent(
+            targetState = title to artist,
+            modifier = Modifier.weight(1f),
+            transitionSpec = { skipTransform(skipDirection, fraction = 0.25f) },
+            label = "trackInfo",
+        ) { (shownTitle, shownArtist) ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = shownTitle ?: stringResource(R.string.player_unknown_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.basicMarquee(),
+                )
+                Text(
+                    text = shownArtist ?: stringResource(R.string.player_unknown_artist),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         trailing()
     }

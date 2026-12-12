@@ -1,0 +1,214 @@
+package com.pbm.player.ui.player
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
+import com.pbm.player.playback.NoOpPlayerActions
+import com.pbm.player.playback.PlayerActions
+import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.ui.theme.PbmTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Gesture wiring of the Now Playing artwork/screen and the mini player, with the default and custom configs. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
+class PlayerGesturesTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    /** Records every command and callback as a string, in order. */
+    private val calls = mutableListOf<String>()
+
+    private val actions = object : PlayerActions by NoOpPlayerActions {
+        override fun togglePlayPause() { calls += "playPause" }
+        override fun skipToNext() { calls += "next" }
+        override fun skipToPrevious() { calls += "previous" }
+    }
+
+    private val state = PlayerUiState(
+        currentTrackId = "1",
+        title = "Song",
+        artist = "Artist",
+        isPlaying = true,
+        positionMs = 1_000,
+        durationMs = 200_000,
+    )
+
+    private fun nowPlaying(gestures: PlayerGestures = PlayerGestures.Default) {
+        compose.setContent {
+            PbmTheme {
+                NowPlayingScreen(
+                    state = state,
+                    actions = actions,
+                    onCollapse = { calls += "collapse" },
+                    gestures = gestures,
+                    onShowAlbum = { calls += "album" },
+                    onShowArtist = { calls += "artist" },
+                )
+            }
+        }
+    }
+
+    private fun miniPlayer(gestures: PlayerGestures = PlayerGestures.Default) {
+        compose.setContent {
+            PbmTheme { MiniPlayer(state, actions, onClick = { calls += "open" }, gestures = gestures) }
+        }
+    }
+
+    private val artwork: SemanticsNodeInteraction get() = compose.onNodeWithContentDescription("Album artwork")
+    private val mini: SemanticsNodeInteraction get() = compose.onNodeWithTag(MINI_PLAYER_TAG)
+
+    private fun SemanticsNodeInteraction.gesture(block: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) {
+        performTouchInput(block)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun nowPlayingArtworkTapTogglesPlayPause() {
+        nowPlaying()
+        artwork.gesture { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(listOf("playPause"), calls)
+    }
+
+    @Test
+    fun nowPlayingArtworkDoubleTapShowsAlbum() {
+        nowPlaying()
+        artwork.gesture { doubleClick() }
+        assertEquals(listOf("album"), calls)
+    }
+
+    @Test
+    fun nowPlayingArtworkLongPressShowsArtist() {
+        nowPlaying()
+        artwork.gesture { longClick() }
+        assertEquals(listOf("artist"), calls)
+    }
+
+    @Test
+    fun nowPlayingArtworkSwipesSkip() {
+        nowPlaying()
+        artwork.gesture { swipeLeft() }
+        artwork.gesture { swipeRight() }
+        assertEquals(listOf("next", "previous"), calls)
+    }
+
+    @Test
+    fun nowPlayingSwipeDownCollapses() {
+        nowPlaying()
+        compose.onRoot().gesture { swipeDown() }
+        assertEquals(listOf("collapse"), calls)
+    }
+
+    @Test
+    fun nowPlayingSwipeUpDoesNothing() {
+        nowPlaying()
+        artwork.gesture { swipeUp() }
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun nowPlayingGesturesSetToNoneAreIgnored() {
+        val none = PlayerGestureAction.None
+        nowPlaying(
+            PlayerGestures(
+                artworkTap = none,
+                artworkDoubleTap = none,
+                artworkLongPress = none,
+                artworkSwipeLeft = none,
+                artworkSwipeRight = none,
+                nowPlayingSwipeDown = none,
+            ),
+        )
+        artwork.gesture { click() }
+        artwork.gesture { doubleClick() }
+        artwork.gesture { longClick() }
+        artwork.gesture { swipeLeft() }
+        artwork.gesture { swipeRight() }
+        artwork.gesture { swipeDown() }
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun tapFiresWithoutWaitingForADoubleTapWhenDoubleTapIsNone() {
+        nowPlaying(PlayerGestures(artworkDoubleTap = PlayerGestureAction.None))
+        compose.mainClock.autoAdvance = false
+        artwork.performTouchInput { click() }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(listOf("playPause"), calls)
+    }
+
+    @Test
+    fun customConfigRemapsGestures() {
+        nowPlaying(PlayerGestures(artworkSwipeLeft = PlayerGestureAction.PlayPause, artworkTap = PlayerGestureAction.ShowArtist))
+        artwork.gesture { swipeLeft() }
+        artwork.gesture { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(listOf("playPause", "artist"), calls)
+    }
+
+    @Test
+    fun miniPlayerSwipesSkipAndSwipeUpOpens() {
+        miniPlayer()
+        mini.gesture { swipeLeft() }
+        mini.gesture { swipeRight() }
+        mini.gesture { swipeUp() }
+        assertEquals(listOf("next", "previous", "open"), calls)
+    }
+
+    @Test
+    fun miniPlayerGesturesSetToNoneAreIgnored() {
+        val none = PlayerGestureAction.None
+        miniPlayer(PlayerGestures(miniPlayerSwipeLeft = none, miniPlayerSwipeRight = none, miniPlayerSwipeUp = none))
+        mini.gesture { swipeLeft() }
+        mini.gesture { swipeRight() }
+        // The card's own click may still see a drag that ends inside it; no skip may happen.
+        assertEquals(emptyList<String>(), calls.filter { it == "next" || it == "previous" })
+        calls.clear()
+        mini.gesture { swipeUp() }
+        assertEquals(emptyList<String>(), calls.filter { it == "next" || it == "previous" })
+    }
+
+    @Test
+    fun miniPlayerStillOpensOnTap() {
+        miniPlayer()
+        artwork.gesture { click() }
+        assertEquals(listOf("open"), calls)
+    }
+
+    @Test
+    fun songChangeKeepsOnlyTheNewArtworkOnceSettled() {
+        var shown by mutableStateOf(state)
+        compose.setContent { PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}) } }
+        shown = shown.copy(currentTrackId = "2", title = "Other song")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Album artwork").assertExists()
+        compose.onNodeWithTextExists("Other song")
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onNodeWithTextExists(text: String) {
+        onNodeWithText(text).assertExists()
+    }
+}
