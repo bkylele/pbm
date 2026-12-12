@@ -3,16 +3,17 @@ package com.pbm.player.ui.player
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -22,6 +23,7 @@ import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.ui.theme.PbmTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -119,6 +121,29 @@ class PlayerGesturesTest {
     fun nowPlayingSwipeDownCollapses() {
         nowPlaying()
         compose.onRoot().gesture { swipeDown() }
+        assertEquals(listOf("collapse"), calls)
+    }
+
+    @Test
+    fun aSwipeDownKeepsItsMomentumAfterLettingGo() {
+        nowPlaying()
+        compose.mainClock.autoAdvance = false
+        val collapse = compose.onNodeWithContentDescription("Collapse player")
+        val start = collapse.fetchSemanticsNode().positionInRoot.y
+        // A quick flick: half the screen in 60 ms, then let go.
+        compose.onRoot().performTouchInput {
+            down(Offset(centerX, height * 0.3f))
+            moveTo(Offset(centerX, height * 0.5f), delayMillis = 30)
+            moveTo(Offset(centerX, height * 0.8f), delayMillis = 30)
+            up()
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val atRelease = collapse.fetchSemanticsNode().positionInRoot.y
+        compose.mainClock.advanceTimeBy(48)
+        val shortlyAfter = collapse.fetchSemanticsNode().positionInRoot.y
+        assertTrue("moved with the finger: $start -> $atRelease", atRelease > start)
+        // Right after release the screen is still travelling down at speed, not pausing.
+        assertTrue("kept moving: $atRelease -> $shortlyAfter", shortlyAfter > atRelease + 40)
         assertEquals(listOf("collapse"), calls)
     }
 

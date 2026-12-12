@@ -168,6 +168,20 @@ internal class DragOffset(private val scope: CoroutineScope) {
     fun springBack() {
         scope.launch { animatable.animateTo(0f, dragSpring()) }
     }
+
+    /**
+     * Carries on to [target] (e.g. off the screen) starting at the finger's [velocity], so letting
+     * go of a fling doesn't pause before the content leaves.
+     */
+    fun flingTo(target: Float, velocity: Float) {
+        scope.launch {
+            animatable.animateTo(
+                targetValue = target,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                initialVelocity = velocity,
+            )
+        }
+    }
 }
 
 @Composable
@@ -224,8 +238,9 @@ internal fun Modifier.horizontalSwipe(
 /**
  * Vertical drag in one direction ([towardsEnd] = downwards) that moves [offset]. A drag past
  * [thresholdFraction] of the height, or a fling, calls [onSwipe]. The offset springs back unless
- * [keepOffsetOnSwipe]: when the swipe closes the screen, the exit animation continues from where
- * the finger left off.
+ * [exitOnSwipe]: when the swipe commits (e.g. it closes the screen), the content keeps moving
+ * off the screen at the finger's speed instead of springing back; the screen's own exit
+ * animation then runs on top of that motion, so there's no pause after letting go.
  */
 @Composable
 internal fun Modifier.verticalSwipe(
@@ -233,7 +248,7 @@ internal fun Modifier.verticalSwipe(
     enabled: Boolean,
     towardsEnd: Boolean,
     thresholdFraction: Float,
-    keepOffsetOnSwipe: Boolean,
+    exitOnSwipe: Boolean,
     onSwipe: () -> Unit,
 ): Modifier {
     if (!enabled) return this
@@ -254,8 +269,8 @@ internal fun Modifier.verticalSwipe(
             onDragStopped = { velocity ->
                 val fling = velocity * sign > flingPx
                 val commit = fling || offset.value * sign > thresholdFraction * height
+                if (commit && exitOnSwipe) offset.flingTo(height * sign, velocity) else offset.springBack()
                 if (commit) swipe()
-                if (!(commit && keepOffsetOnSwipe)) offset.springBack()
             },
         )
 }

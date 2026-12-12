@@ -150,6 +150,8 @@ fun MusicApp(
             exitTransition = Transitions.exit,
             popEnterTransition = Transitions.popEnter,
             popExitTransition = Transitions.popExit,
+            predictivePopEnterTransition = Transitions.predictivePopEnter,
+            predictivePopExitTransition = Transitions.predictivePopExit,
         ) {
             composable(Routes.LIBRARY) {
                 LibraryScreen(

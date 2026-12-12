@@ -124,7 +124,7 @@ fun NowPlayingScreen(
                 enabled = gestures.nowPlayingSwipeDown != PlayerGestureAction.None,
                 towardsEnd = true,
                 thresholdFraction = CLOSE_DRAG_FRACTION,
-                keepOffsetOnSwipe = closes,
+                exitOnSwipe = closes,
                 onSwipe = { onAction(gestures.nowPlayingSwipeDown) },
             )
             .graphicsLayer { translationY = screenOffset.value }

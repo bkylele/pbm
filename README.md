@@ -393,6 +393,9 @@ Reported on a phone with a 2000+ song library; not started yet.
 16. Now Playing: tap the artwork (pause/play with a round badge), double-tap
     (album opens, the player slides away), press and hold (artist opens), swipe
     left/right (next/previous, the art slides with the finger); swipe the screen
-    down to close it. Back from Now Playing slides it down.
+    down to close it: a quick flick keeps its speed and leaves without pausing.
+    The back gesture (swipe from the screen's edge) slides Now Playing down with
+    the finger, and slides album/artist pages aside; letting go finishes it,
+    swiping back cancels it.
 17. Mini player: swipe up opens the player, left/right skips.
 18. Nothing on any screen appears or disappears instantly.

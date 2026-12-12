@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.provider.DocumentsContract
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
@@ -168,6 +169,58 @@ class AppFlowTest {
             compose.onAllNodesWithText("Amy").onFirst().assertIsDisplayed()
         }
     }
+
+    @Test
+    fun theBackGestureSlidesThePlayerDownAndPagesBack() {
+        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
+        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")
+        tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
+        tag("music/Gold/b.mp3", "Beta", "Amy", "Gold", track = 2)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            compose.onNodeWithText("Alpha").performClick()
+            openPlayer()
+
+            // Halfway through a back swipe the player has followed the finger down...
+            val restingTop = topOfDescription("Collapse player")
+            scenario.backGesture(progress = 0.5f)
+            assertTrue(topOfDescription("Collapse player") > restingTop + 50)
+            // ...and letting go finishes the slide back to the library.
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil(TIMEOUT_MS) {
+                compose.onAllNodes(hasContentDescription("Collapse player")).fetchSemanticsNodes().isEmpty()
+            }
+
+            // An album page moves aside with the swipe too.
+            compose.onNodeWithText("Albums").performClick()
+            waitForText("1 album")
+            compose.onNodeWithText("Gold").performClick()
+            waitForText("Beta")
+            // (Mid-gesture the library shows underneath, so measure the page's own back button.)
+            val restingLeft = leftOfDescription("Back")
+            scenario.backGesture(progress = 0.5f)
+            assertTrue(leftOfDescription("Back") > restingLeft + 10)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitForText("1 album")
+        }
+    }
+
+    /** Starts a system back swipe from the left edge and holds it at [progress] (predictive back). */
+    private fun ActivityScenario<MainActivity>.backGesture(progress: Float) {
+        onActivity {
+            val dispatcher = it.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(10f, 800f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(200f, 800f, progress, BackEventCompat.EDGE_LEFT))
+        }
+        compose.waitForIdle()
+    }
+
+    private fun topOfDescription(contentDescription: String): Float =
+        compose.onNodeWithContentDescription(contentDescription).fetchSemanticsNode().positionInRoot.y
+
+    private fun leftOfDescription(contentDescription: String): Float =
+        compose.onNodeWithContentDescription(contentDescription).fetchSemanticsNode().positionInRoot.x
 
     /** Opens Now Playing from the mini player (the only artwork on the library screen). */
     private fun openPlayer() {

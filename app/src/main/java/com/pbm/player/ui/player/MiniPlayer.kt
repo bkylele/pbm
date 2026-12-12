@@ -84,7 +84,7 @@ fun MiniPlayer(
                 enabled = gestures.miniPlayerSwipeUp != none,
                 towardsEnd = false,
                 thresholdFraction = SWIPE_UP_FRACTION,
-                keepOffsetOnSwipe = false,
+                exitOnSwipe = false,
                 onSwipe = { onAction(gestures.miniPlayerSwipeUp) },
             ),
         shape = RoundedCornerShape(12.dp),
