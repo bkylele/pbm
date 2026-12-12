@@ -276,4 +276,23 @@ class LibrarySortTest {
         assertNull(sectionLabel(artist, ArtistSortKey.SongCount))
         assertNull(sectionLabel(artist, ArtistSortKey.AlbumCount))
     }
+
+    @Test
+    fun artistsIgnoreLeadingArticlesEllipsesAndQuotes() {
+        val library = MusicLibrary(
+            listOf(
+                song("1", artist = "A Perfect Circle", album = "Mer de Noms", path = "a/1.mp3"),
+                song("2", artist = "\"Weird Al\" Yankovic", album = "Polka", path = "b/1.mp3"),
+                song("3", artist = "...And You Will Know Us by the Trail of Dead", album = "Source Tags", path = "c/1.mp3"),
+                song("4", artist = "Blur", album = "Parklife", path = "d/1.mp3"),
+                song("5", artist = "The Smiths", album = "Strangeways", path = "e/1.mp3"),
+            ),
+        )
+        val sorted = sortArtists(library.artists, SortOrder(ArtistSortKey.Name), library.artistNames)
+        assertEquals(
+            listOf("...And You Will Know Us by the Trail of Dead", "Blur", "A Perfect Circle", "The Smiths", "\"Weird Al\" Yankovic"),
+            sorted.map { it.name },
+        )
+        assertEquals(listOf("A", "B", "P", "S", "W"), sorted.map { sectionLabel(it, ArtistSortKey.Name, library.artistNames) })
+    }
 }

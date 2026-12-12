@@ -18,8 +18,9 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   A song counts for the first artist its tag names: "X feat. Y" (also "ft.",
   "featuring"), "X; Y", "X w/ Y" and "X × Y" always count as X's; "X & Y" and
   "X, Y" do when X also has songs of their own, so band names like "Simon &
-  Garfunkel" or "Earth, Wind & Fire" stay whole. Artists starting with "The"
-  sort by the next word ("The Beatles" under B).
+  Garfunkel" or "Earth, Wind & Fire" stay whole. Artists sort without a leading
+  "The" or "A", ellipsis or double quote ("The Beatles" under B, "A Perfect
+  Circle" under P, `"Weird Al" Yankovic` under W).
 - **Album page**: cover, artist, year, length, and the album's songs numbered by
   track, split by disc. **Artist page**: their albums and all their songs.
 - **Sorting** on every tab, remembered across launches, each reversible:
@@ -299,9 +300,9 @@ Reported on a phone with a 2000+ song library; not started yet.
   Start here: a playlist store in `data/` (like `QueueStore`), a `TrackSource`
   per playlist, and a new route in `Routes` plus a `composable` in `MusicApp`.
 - [ ] **Artist settings**: let the user edit the featuring words, separators,
-  "maybe" separators, names never split and ignored sort prefixes ("The", other
-  languages' articles); or list a song under every artist it names, or group by
-  album artist.
+  "maybe" separators, names never split, and the words and symbols ignored when
+  sorting ("The", "A", other languages' articles, quotes, ellipses); or list a
+  song under every artist it names, or group by album artist.
   Start here: `ArtistRules` (every rule is a list there; pass the chosen rules
   through `LibraryViewModel`'s `Input.artistRules`); grouping is in `MusicLibrary`.
 - [ ] **Artist pictures** (today an artist shows their first album's cover).
@@ -403,7 +404,8 @@ Reported on a phone with a 2000+ song library; not started yet.
     left while dragging slows it down; sorted by name, a letter bubble shows.
 15. Songs tagged "X feat. Y", "X; Y", "X w/ Y", "X × Y" appear on X's artist
     page, and "X & Y" / "X, Y" too when X has songs of their own; band names
-    like "Simon & Garfunkel" stay whole; "The Beatles" is listed under B.
+    like "Simon & Garfunkel" stay whole; "The Beatles", "A Perfect Circle" and
+    "...And You Will Know Us" are listed under B, P and A.
 16. Now Playing: tap the artwork (pause/play with a round badge), double-tap
     (album opens, the player slides away), press and hold (artist opens), swipe
     left/right (next/previous, the art slides with the finger); swipe the screen

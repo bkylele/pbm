@@ -118,4 +118,29 @@ class ArtistRulesTest {
         assertEquals("Beatles", names.sortText("The Beatles & Someone"))
         assertEquals(null, names.mainArtist("  "))
     }
+
+    @Test
+    fun aLeadingAEllipsisOrQuoteIsSkippedWhenSorting() {
+        assertEquals("Perfect Circle", rules.sortName("A Perfect Circle"))
+        assertEquals("tribe called quest", rules.sortName("a tribe called quest"))
+        assertEquals("And You Will Know Us by the Trail of Dead", rules.sortName("...And You Will Know Us by the Trail of Dead"))
+        assertEquals("And You Will Know Us", rules.sortName("\u2026And You Will Know Us"))
+        assertEquals("Weird Al\" Yankovic", rules.sortName("\"Weird Al\" Yankovic"))
+        assertEquals("Weird Al\u201D", rules.sortName("\u201CWeird Al\u201D"))
+        // Symbols and words come off in any order.
+        assertEquals("Cure\"", rules.sortName("\"The Cure\""))
+        assertEquals("Band", rules.sortName("... The \"A Band"))
+        // Names that only look like it stay.
+        listOf("A-ha", "A\$AP Rocky", "Abba", "ABBA", "A", "...", "\"").forEach { assertEquals(it, it, rules.sortName(it)) }
+    }
+
+    @Test
+    fun sortSymbolsCanBeChanged() {
+        val none = ArtistRules(ignoredSortPrefixes = emptyList(), ignoredSortSymbols = emptyList())
+        assertEquals("\"Weird Al\"", none.sortName("\"Weird Al\""))
+        assertEquals("A Perfect Circle", none.sortName("A Perfect Circle"))
+        val custom = ArtistRules(ignoredSortSymbols = listOf("'", "*"))
+        assertEquals("Til Tuesday", custom.sortName("'Til Tuesday"))
+        assertEquals("NSYNC", custom.sortName("*NSYNC"))
+    }
 }
