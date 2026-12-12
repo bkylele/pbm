@@ -6,6 +6,11 @@ name: Release
 #     (the tag is created on the selected branch's latest commit), or
 #   - push a version tag: git tag v0.1.0 && git push origin v0.1.0
 # Release notes come from docs/releases/<version>.md when that file exists.
+#
+# Signing: with the repository secrets RELEASE_KEYSTORE_BASE64 (the keystore
+# file, base64-encoded), RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS and
+# RELEASE_KEY_PASSWORD set, the release carries an optimized release APK signed
+# with that key. Without them it carries the debug-signed APK.
 on:
   push:
     tags: ['v*']
@@ -48,16 +53,46 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Test and build
-        run: ./gradlew testDebugUnitTest assembleDebug
+      - name: Decode the release signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "keystore=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No release signing key in the secrets; publishing the debug-signed APK."
+          fi
 
-      # Debug-signed until a release signing key is set up (see TODO in README).
+      - name: Test and build
+        env:
+          RELEASE_KEYSTORE_FILE: ${{ steps.signing.outputs.keystore }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK="pbm-${TAG}-debug.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
-          NOTES="docs/releases/${TAG}.md"
-          if [ -f "$NOTES" ]; then set -- --notes-file "$NOTES"; else set -- --generate-notes; fi
-          gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "PBM ${TAG}" "$@"
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            APK="pbm-${TAG}.apk"
+            cp app/build/outputs/apk/release/app-release.apk "$APK"
+            SIGNING="This APK is an optimized release build signed with the project's release key; later releases install over it."
+          else
+            APK="pbm-${TAG}-debug.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+            SIGNING="This APK is a debug build signed with a temporary key: uninstall it before installing a later release."
+          fi
+          NOTES="$RUNNER_TEMP/notes.md"
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            cp "docs/releases/${TAG}.md" "$NOTES"
+            set --
+          else
+            : > "$NOTES"
+            set -- --generate-notes # GitHub appends the changes since the last release.
+          fi
+          printf '\n%s\n' "$SIGNING" >> "$NOTES"
+          gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "PBM ${TAG}" --notes-file "$NOTES" "$@"

@@ -65,6 +65,28 @@ click **Run workflow** and enter a version such as `v0.2.0` (or push that tag).
 release with the APK, using `docs/releases/<version>.md` as release notes if
 present.
 
+### Release signing (one-time setup)
+
+Releases carry an optimized APK signed with your own key once the key is in the
+repository's secrets; until then they carry the debug-signed APK.
+
+1. Create a keystore (`keytool` comes with the JDK; it asks for a password, which
+   is used for both the keystore and the key):
+   `keytool -genkeypair -v -keystore pbm-release.jks -alias pbm -keyalg RSA -keysize 4096 -validity 10000`
+2. Base64-encode it: `base64 -w0 pbm-release.jks` (Linux), `base64 -i pbm-release.jks`
+   (macOS) or, in PowerShell,
+   `[Convert]::ToBase64String([IO.File]::ReadAllBytes("pbm-release.jks"))`.
+3. On GitHub, open **Settings → Secrets and variables → Actions → New repository
+   secret** and add `RELEASE_KEYSTORE_BASE64` (the base64 text),
+   `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` (`pbm`) and
+   `RELEASE_KEY_PASSWORD` (the same password).
+4. Back up `pbm-release.jks` and the password somewhere safe outside GitHub:
+   secrets can't be read back, and every update must be signed with this key.
+
+To sign a release build locally, set the same values as environment variables
+(`RELEASE_KEYSTORE_FILE` is the path to the `.jks` file) and run
+`./gradlew assembleRelease`.
+
 ## Architecture
 
 ```
@@ -215,11 +237,9 @@ Reported on a phone with a 2000+ song library; not started yet.
 
 ### Release
 
-- [ ] **Sign releases with a real key.** Releases carry a debug-signed APK, and
-  CI makes a new debug key each run, so a newer build can't install over an
-  older one. Start here: create a keystore, store it and its passwords as
-  GitHub secrets, add a release `signingConfig` in `app/build.gradle.kts`, and
-  build `assembleRelease` in `.github/workflows/release.yml`.
+- [ ] **Add the release signing key to the repository secrets** (see "Release
+  signing" above). Until then releases carry a debug-signed APK, and CI makes a
+  new debug key each run, so a newer build can't install over an older one.
 - [ ] **Finish testing on a real device.** Most of the manual checklist below
   passed with v0.1.0. Still untested: unplugging headphones while playing
   (item 7) and adding a song, then Rescan (item 9).
