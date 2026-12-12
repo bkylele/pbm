@@ -38,9 +38,14 @@ class QueueStore(context: Context) {
         file.writeJson(JSONObject().put(KEY_VERSION, VERSION).put(KEY_TRACKS, tracks.toJsonArray()))
     }
 
-    /** Saves where playback is. Cheap and safe on the main thread (written asynchronously). */
-    fun savePosition(index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) {
+    /**
+     * Saves where playback is. [mediaId] identifies the current track, so the position still
+     * matches if the track list is saved a moment later or not at all (process killed in between).
+     * Cheap and safe on the main thread (written asynchronously).
+     */
+    fun savePosition(mediaId: String, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) {
         prefs.edit {
+            putString(KEY_MEDIA_ID, mediaId)
             putInt(KEY_INDEX, index)
             putLong(KEY_POSITION, positionMs)
             putBoolean(KEY_SHUFFLE, shuffle)
@@ -59,10 +64,19 @@ class QueueStore(context: Context) {
         }
         if (tracks.isEmpty()) return null
         val repeatMode = prefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
+        // Trust the saved index only if it still points at the saved track; otherwise look the
+        // track up, and start from the top if it is gone.
+        val mediaId = prefs.getString(KEY_MEDIA_ID, null)
+        val savedIndex = prefs.getInt(KEY_INDEX, 0)
+        val index = when {
+            mediaId == null -> savedIndex.coerceIn(tracks.indices)
+            tracks.getOrNull(savedIndex)?.id == mediaId -> savedIndex
+            else -> tracks.indexOfFirst { it.id == mediaId }
+        }
         return SavedQueue(
             tracks = tracks,
-            index = prefs.getInt(KEY_INDEX, 0).coerceIn(tracks.indices),
-            positionMs = prefs.getLong(KEY_POSITION, 0L).coerceAtLeast(0L),
+            index = index.coerceAtLeast(0),
+            positionMs = if (index >= 0) prefs.getLong(KEY_POSITION, 0L).coerceAtLeast(0L) else 0L,
             shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
             repeatMode = repeatMode.takeIf { it in VALID_REPEAT_MODES } ?: Player.REPEAT_MODE_OFF,
         )
@@ -74,6 +88,7 @@ class QueueStore(context: Context) {
         const val VERSION = 1
         const val KEY_VERSION = "version"
         const val KEY_TRACKS = "tracks"
+        const val KEY_MEDIA_ID = "mediaId"
         const val KEY_INDEX = "index"
         const val KEY_POSITION = "positionMs"
         const val KEY_SHUFFLE = "shuffle"

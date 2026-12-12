@@ -164,7 +164,7 @@ private fun LoadingState(
         }
         Text(
             text = if (progress != null && progress.total > 0) {
-                stringResource(R.string.library_loading_progress, progress.done, progress.total)
+                pluralStringResource(R.plurals.library_loading_progress, progress.total, progress.done, progress.total)
             } else {
                 stringResource(R.string.library_loading)
             },

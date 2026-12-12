@@ -6,7 +6,10 @@
     <string name="library_empty_title">Choose your music folder</string>
     <string name="library_empty_body">Pick a folder and your songs will show up here.</string>
     <string name="library_loading">Scanning…</string>
-    <string name="library_loading_progress">Reading %1$d of %2$d songs…</string>
+    <plurals name="library_loading_progress">
+        <item quantity="one">Reading %1$d of %2$d song…</item>
+        <item quantity="other">Reading %1$d of %2$d songs…</item>
+    </plurals>
     <string name="library_error_retry">Try again</string>
     <string name="library_error_no_access">This folder can no longer be read. Choose it again to grant access.</string>
     <string name="library_no_tracks">No audio files found in this folder</string>

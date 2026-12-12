@@ -71,7 +71,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
                 if (dirId == rootId) throw e
             }
         }
-        return found.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.path })
+        return found.sortedWith(compareBy(PATH_ORDER) { it.path })
     }
 
     private suspend fun listChildren(
@@ -138,6 +138,20 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         private val AUDIO_EXTENSIONS = setOf(
             "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "wav", "mka", "amr",
         )
+
+        /**
+         * Folder-by-folder, case-insensitive order ("Album/x" before "Album 2/y", like a file
+         * browser), compared segment by segment rather than as one string.
+         */
+        internal val PATH_ORDER = Comparator<String> { a, b ->
+            val left = a.split('/')
+            val right = b.split('/')
+            for (i in 0 until minOf(left.size, right.size)) {
+                val c = String.CASE_INSENSITIVE_ORDER.compare(left[i], right[i])
+                if (c != 0) return@Comparator c
+            }
+            left.size - right.size
+        }
 
         /** Playlist formats report audio mime types (e.g. audio/x-mpegurl) but are not songs. */
         private val PLAYLIST_EXTENSIONS = setOf("m3u", "m3u8", "pls", "wpl", "xspf", "cue")

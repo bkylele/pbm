@@ -9,9 +9,12 @@ import androidx.lifecycle.viewModelScope
 import com.pbm.player.R
 import com.pbm.player.data.FolderTrackSource
 import com.pbm.player.data.LibraryPreferences
+import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.TrackCache
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,15 +88,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             val source = FolderTrackSource(getApplication(), folder)
+            val thisScan = coroutineContext.job
             try {
                 val name = source.folderName() ?: folder.lastPathSegment
                 _state.update { it.copy(folderName = name) }
-                val tracks = source.loadTracks { progress -> _state.update { it.copy(scanProgress = progress) } }
+                val tracks = source.loadTracks { progress ->
+                    // Reported from worker threads, possibly late or out of order: ignore a
+                    // cancelled scan and never move the progress backwards.
+                    if (thisScan.isActive) {
+                        _state.update { it.copy(scanProgress = it.scanProgress.coerceAtLeastDone(progress)) }
+                    }
+                }
                 _state.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
-                cache.save(folder, name, tracks)
+                // An empty result (e.g. an unmounted SD card) must not replace a good cache.
+                if (tracks.isNotEmpty()) cache.save(folder, name, tracks)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // A worker may fail while this scan is being cancelled; don't overwrite the new scan's state.
+                ensureActive()
                 Log.w(TAG, "Scanning $folder failed", e)
                 val message = if (e is SecurityException) {
                     getApplication<Application>().getString(R.string.library_error_no_access)
@@ -115,5 +128,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private companion object {
         const val TAG = "LibraryViewModel"
+
+        fun ScanProgress?.coerceAtLeastDone(next: ScanProgress): ScanProgress =
+            if (this != null && total == next.total && done > next.done) this else next
     }
 }

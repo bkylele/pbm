@@ -13,14 +13,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.pbm.player.MainActivity
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Owns the actual player. Running it in a [MediaSessionService] gives background playback, the
@@ -42,10 +44,16 @@ class PlaybackService : MediaSessionService() {
     private val scope = MainScope()
     private lateinit var queueStore: QueueStore
 
-    /** Serializes queue file access so two saves never write the file at the same time. */
-    private val queueFileDispatcher = Dispatchers.IO.limitedParallelism(1)
+    /**
+     * Queue file access, one at a time so two saves never write the file concurrently. Not tied
+     * to [scope]: a save queued just before the service is destroyed still completes.
+     */
+    private val queueFileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var saveTracksJob: Job? = null
     private var periodicSaveJob: Job? = null
+
+    /** Ids of the last saved track list, to skip rewriting an unchanged queue. */
+    private var savedTrackIds: List<String>? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -166,25 +174,44 @@ class PlaybackService : MediaSessionService() {
 
     private fun saveTracks(player: Player) {
         val tracks = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).toTrack() }
+        val ids = tracks.map { it.id }
+        // Toggling shuffle also reports a playlist change; the tracks themselves are the same.
+        if (ids == savedTrackIds) return
+        savedTrackIds = ids
         saveTracksJob?.cancel()
-        saveTracksJob = scope.launch(queueFileDispatcher) { queueStore.saveTracks(tracks) }
+        saveTracksJob = queueFileScope.launch { queueStore.saveTracks(tracks) }
     }
 
     private fun savePosition(player: Player) {
         if (player.mediaItemCount == 0) return
+        // A finished queue resumes from its first song, not from the end of its last one.
+        val ended = player.playbackState == Player.STATE_ENDED
+        val index = if (ended) {
+            player.currentTimeline.getFirstWindowIndex(player.shuffleModeEnabled).coerceAtLeast(0)
+        } else {
+            player.currentMediaItemIndex
+        }
         queueStore.savePosition(
-            index = player.currentMediaItemIndex,
-            positionMs = player.currentPosition,
+            mediaId = player.getMediaItemAt(index).mediaId,
+            index = index,
+            positionMs = if (ended) 0L else player.currentPosition,
             shuffle = player.shuffleModeEnabled,
             repeatMode = player.repeatMode,
         )
     }
 
-    /** Puts the last saved queue back, paused, unless something started playing meanwhile. */
+    /**
+     * Puts the last saved queue back, paused — unless the user already did something with the
+     * fresh (empty, shuffle off, repeat off) player while the file was being read.
+     */
     private fun restoreQueue(player: Player) {
         scope.launch {
-            val saved = withContext(queueFileDispatcher) { queueStore.load() } ?: return@launch
-            if (player.mediaItemCount > 0) return@launch
+            val saved = queueFileScope.async { queueStore.load() }.await() ?: return@launch
+            val untouched = player.mediaItemCount == 0 &&
+                !player.shuffleModeEnabled &&
+                player.repeatMode == Player.REPEAT_MODE_OFF
+            if (!untouched) return@launch
+            savedTrackIds = saved.tracks.map { it.id }
             player.repeatMode = saved.repeatMode
             player.shuffleModeEnabled = saved.shuffle
             player.setMediaItems(saved.tracks.map { it.toMediaItem() }, saved.index, saved.positionMs)

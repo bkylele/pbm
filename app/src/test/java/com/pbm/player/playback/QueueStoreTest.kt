@@ -44,7 +44,7 @@ class QueueStoreTest {
     @Test
     fun roundTripsQueueAndPosition() {
         store.saveTracks(tracks)
-        store.savePosition(index = 2, positionMs = 42_000, shuffle = true, repeatMode = Player.REPEAT_MODE_ALL)
+        store.savePosition(tracks[2].id, index = 2, positionMs = 42_000, shuffle = true, repeatMode = Player.REPEAT_MODE_ALL)
         val saved = store.load()!!
         assertEquals(tracks, saved.tracks)
         assertEquals(2, saved.index)
@@ -56,12 +56,31 @@ class QueueStoreTest {
     @Test
     fun clampsOutOfRangeValues() {
         store.saveTracks(tracks)
-        store.savePosition(index = 99, positionMs = -5, shuffle = false, repeatMode = 1234)
+        store.savePosition(tracks[2].id, index = 99, positionMs = -5, shuffle = false, repeatMode = 1234)
         val saved = store.load()!!
         assertEquals(2, saved.index)
         assertEquals(0L, saved.positionMs)
         assertFalse(saved.shuffle)
         assertEquals(Player.REPEAT_MODE_OFF, saved.repeatMode)
+    }
+
+    @Test
+    fun findsTheSavedTrackWhenTheIndexIsStale() {
+        // Position saved for a newer queue whose track list never made it to disk.
+        store.saveTracks(tracks)
+        store.savePosition(tracks[1].id, index = 0, positionMs = 7_000, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+        val saved = store.load()!!
+        assertEquals(1, saved.index)
+        assertEquals(7_000L, saved.positionMs)
+    }
+
+    @Test
+    fun startsFromTheTopWhenTheSavedTrackIsGone() {
+        store.saveTracks(tracks)
+        store.savePosition("content://docs/document/gone", index = 1, positionMs = 7_000, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+        val saved = store.load()!!
+        assertEquals(0, saved.index)
+        assertEquals(0L, saved.positionMs)
     }
 
     @Test

@@ -71,17 +71,17 @@ fun NowPlayingScreen(
     ) {
         NowPlayingTopBar(onCollapse = onCollapse, actions = topBarActions)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (maxWidth > maxHeight) {
+            if (maxWidth > maxHeight * WIDE_LAYOUT_RATIO) {
                 // Landscape / wide windows: artwork on the left, details and controls on the right.
+                // Each side gets half the width, so the controls always keep room.
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    NowPlayingArtwork(
-                        data = state.artworkData,
-                        modifier = Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true),
-                    )
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        NowPlayingArtwork(data = state.artworkData, modifier = Modifier.aspectRatio(1f))
+                    }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
                         NowPlayingDetails(state, actions, Modifier.verticalScroll(rememberScrollState()))
@@ -109,6 +109,9 @@ fun NowPlayingScreen(
         }
     }
 }
+
+/** Width-to-height ratio above which the side-by-side layout is used. */
+private const val WIDE_LAYOUT_RATIO = 1.2f
 
 /** The large rounded cover. */
 @Composable
