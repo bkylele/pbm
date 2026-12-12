@@ -20,10 +20,12 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -151,6 +153,59 @@ class FastScrollbarTest {
         release()
         compose.waitForIdle()
         compose.onNodeWithText("S${listState.firstVisibleItemIndex / 100}").assertDoesNotExist()
+    }
+
+    private fun centerY(tag: String): Dp = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().let { (it.top + it.bottom) / 2 }
+
+    @Test
+    fun bubbleFollowsFingerNotThumb() {
+        setList()
+        val strip = compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).getUnclippedBoundsInRoot()
+        var fingerDp = 0.dp
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(width / 2f, height * 0.5f))
+            moveTo(Offset(width / 2f, height * 0.55f))
+            moveTo(Offset(width / 2f - 200.dp.toPx(), height * 0.55f))
+            moveTo(Offset(width / 2f - 200.dp.toPx(), height * 0.8f))
+            fingerDp = strip.top + (height * 0.8f).toDp()
+        }
+        compose.waitForIdle()
+        val bubble = centerY(FAST_SCROLL_BUBBLE_TAG)
+        val thumb = centerY(FAST_SCROLL_THUMB_TAG)
+        assertTrue("bubble $bubble finger $fingerDp", abs((bubble - fingerDp).value) < 4f)
+        assertTrue("thumb $thumb finger $fingerDp", (fingerDp - thumb).value > 40f)
+        release()
+    }
+
+    @Test
+    fun bubbleShrinksOutAfterRelease() {
+        setList()
+        drag(0.3f, 0.5f)
+        compose.waitForIdle()
+        compose.onNodeWithTag(FAST_SCROLL_BUBBLE_TAG).assertExists()
+        compose.mainClock.autoAdvance = false
+        release()
+        compose.mainClock.advanceTimeBy(48)
+        compose.onNodeWithTag(FAST_SCROLL_BUBBLE_TAG).assertExists()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithTag(FAST_SCROLL_BUBBLE_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun letterUpdatesWhenDraggingFurther() {
+        setList()
+        drag(0.3f, 0.5f)
+        compose.waitForIdle()
+        compose.onNodeWithText("S${listState.firstVisibleItemIndex / 100}").assertIsDisplayed()
+        val first = listState.firstVisibleItemIndex / 100
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput { moveTo(Offset(width / 2f, height * 0.9f)) }
+        compose.waitForIdle()
+        val second = listState.firstVisibleItemIndex / 100
+        assertTrue(second != first)
+        compose.onNodeWithText("S$second").assertIsDisplayed()
+        compose.onNodeWithText("S$first").assertDoesNotExist()
+        release()
     }
 
     @Test

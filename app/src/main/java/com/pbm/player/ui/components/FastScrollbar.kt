@@ -1,7 +1,19 @@
 package com.pbm.player.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -16,10 +28,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -32,30 +44,50 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collectLatest
 
 /** Test tag of the touch strip, so tests can target it. */
 const val FAST_SCROLL_STRIP_TAG = "fastScrollStrip"
+
+/** Test tag of the letter bubble (present from the start of a drag until it has shrunk away). */
+const val FAST_SCROLL_BUBBLE_TAG = "fastScrollBubble"
+
+/** Test tag of the thumb. */
+const val FAST_SCROLL_THUMB_TAG = "fastScrollThumb"
 
 /**
  * What the fast scrollbar drives: a lazy list or grid, seen as a sequence of items.
@@ -157,6 +189,10 @@ private class LazyGridTarget(private val state: LazyGridState) : LazyTarget() {
  * edge slows the scroll down (precision scrolling, like YouTube's seek bar); updates are relative,
  * so changing the distance never makes the list jump. A mostly horizontal swipe is left alone so a
  * parent pager still works from the strip.
+ *
+ * While dragging, a teardrop bubble with the section letter follows the *finger* (not the thumb,
+ * which is slower in precision mode) and its tip points at the finger's height. It grows out of
+ * its tip with a spring when the drag starts and shrinks back when it ends.
  */
 @Composable
 fun FastScrollbar(
@@ -178,6 +214,13 @@ fun FastScrollbar(
     // Bumped per drag so a new drag re-requests its start fraction even if it equals the last one.
     var dragCount by remember { mutableIntStateOf(0) }
     var trackHeight by remember { mutableIntStateOf(0) }
+    // Finger height inside the track. Kept after release so the bubble shrinks away where it was.
+    var fingerY by remember { mutableFloatStateOf(0f) }
+    // Direction of the last finger movement, which decides which way the letter slides.
+    var movingDown by remember { mutableStateOf(true) }
+    // Thumb offset (as a fraction) still to be eased out after the thumb switches between following
+    // the list and following the finger; set together with [dragging] so it never shows a jump.
+    var thumbJump by remember { mutableFloatStateOf(0f) }
     val currentLabel by rememberUpdatedState(sectionLabel)
     val label by remember(target) {
         derivedStateOf { if (dragging) currentLabel(target.firstVisibleItem) else null }
@@ -203,14 +246,49 @@ fun FastScrollbar(
         }
     }
     val alpha = animateFloatAsState(if (visible) 1f else 0f, label = "fastScrollAlpha")
-    val thumbWidth by animateDpAsState(if (dragging) 8.dp else 4.dp, label = "fastScrollThumbWidth")
+    val thumbWidth = animateDpAsState(
+        if (dragging) THUMB_WIDTH_ACTIVE else THUMB_WIDTH,
+        spring(stiffness = Spring.StiffnessMediumLow),
+        label = "fastScrollThumbWidth",
+    )
+    LaunchedEffect(dragging) {
+        animate(thumbJump, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ -> thumbJump = value }
+    }
+
+    // The bubble keeps the last letter while it shrinks out; it is dropped once fully shrunk.
+    var shownLabel by remember { mutableStateOf<String?>(null) }
+    val bubbleOn = label != null
+    val bubbleScale = animateFloatAsState(
+        if (bubbleOn) 1f else 0f,
+        // Overshoot on the way in, none on the way out (it would cross zero and flip).
+        if (bubbleOn) spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium) else spring(stiffness = Spring.StiffnessMedium),
+        label = "fastScrollBubbleScale",
+    )
+    val bubbleOnState by rememberUpdatedState(bubbleOn)
+    val bubbleComposed by remember { derivedStateOf { bubbleOnState || bubbleScale.value > 0.001f } }
+    LaunchedEffect(bubbleComposed) {
+        if (!bubbleComposed) shownLabel = null
+    }
+    val pop = remember { Animatable(1f) }
 
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(label) {
-        if (label != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        val text = label
+        if (text == null) {
+            pop.animateTo(1f)
+            return@LaunchedEffect
+        }
+        val previous = shownLabel
+        shownLabel = text
+        haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+        // A small pop on every letter change; the first letter already grows in.
+        if (previous != null && previous != text) {
+            pop.animateTo(1.08f, tween(60))
+            pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+        }
     }
 
-    val fraction: () -> Float = { if (dragging) dragFraction else target.scrollFraction }
+    val fraction: () -> Float = { (if (dragging) dragFraction else target.scrollFraction) + thumbJump }
 
     Box(modifier.padding(contentPadding)) {
         Box(
@@ -220,7 +298,7 @@ fun FastScrollbar(
                 .width(stripWidth)
                 .testTag(FAST_SCROLL_STRIP_TAG)
                 .onSizeChanged { trackHeight = it.height }
-                .pointerInput(Unit) {
+                .pointerInput(target) {
                     val slop = viewConfiguration.touchSlop
                     val precisionPx = PRECISION_DISTANCE.toPx()
                     awaitEachGesture {
@@ -239,6 +317,7 @@ fun FastScrollbar(
                                     if (abs(moved.x) > abs(moved.y)) break
                                     started = true
                                     dragFraction = (change.position.y / size.height).coerceIn(0f, 1f)
+                                    thumbJump = target.scrollFraction - dragFraction
                                     dragCount++
                                     dragging = true
                                 } else {
@@ -246,47 +325,109 @@ fun FastScrollbar(
                                     val factor = 1f / (1f + away / precisionPx)
                                     dragFraction = (dragFraction + delta.y * factor / size.height).coerceIn(0f, 1f)
                                 }
+                                fingerY = change.position.y
+                                if (delta.y != 0f) movingDown = delta.y > 0f
                                 change.consume()
                             }
                         } finally {
+                            if (started) thumbJump = dragFraction - target.scrollFraction
                             dragging = false
                         }
                     }
                 },
         )
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val thumbHeightPx = with(density) { THUMB_HEIGHT.roundToPx() }
-        val thumbTop: () -> Int = { ((trackHeight - thumbHeightPx) * fraction()).roundToInt().coerceAtLeast(0) }
+        val thumbColor = MaterialTheme.colorScheme.primary
+        val thumbHeightPx = with(LocalDensity.current) { THUMB_HEIGHT.roundToPx() }
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                .offset { IntOffset(0, thumbTop()) }
+                .testTag(FAST_SCROLL_THUMB_TAG)
+                .offset {
+                    val top = ((trackHeight - thumbHeightPx) * fraction().coerceIn(0f, 1f)).roundToInt()
+                    IntOffset(0, top.coerceAtLeast(0))
+                }
                 .graphicsLayer { this.alpha = alpha.value }
-                .size(thumbWidth, THUMB_HEIGHT)
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+                .size(THUMB_WIDTH_ACTIVE, THUMB_HEIGHT)
+                .drawBehind {
+                    // Drawn at the animated width here, so widening never re-runs composition or layout.
+                    val width = thumbWidth.value.toPx()
+                    drawRoundRect(
+                        thumbColor,
+                        topLeft = Offset(size.width - width, 0f),
+                        size = Size(width, size.height),
+                        cornerRadius = CornerRadius(width / 2f),
+                    )
+                },
         )
-        label?.let { text ->
-            val bubblePx = with(density) { BUBBLE_SIZE.roundToPx() }
-            val gapPx = with(density) { (thumbWidth + 8.dp).roundToPx() }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .offset {
-                        val center = thumbTop() + thumbHeightPx / 2
-                        val y = (center - bubblePx / 2).coerceIn(0, max(0, trackHeight - bubblePx))
-                        IntOffset(-gapPx, y)
-                    }
-                    .size(BUBBLE_SIZE)
-                    .background(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        // Teardrop: the corner pointing at the thumb stays square.
-                        RoundedCornerShape(topStartPercent = 50, topEndPercent = 0, bottomEndPercent = 50, bottomStartPercent = 50),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
+        val text = shownLabel
+        if (bubbleComposed && text != null) {
+            FastScrollBubble(
+                text,
+                bubbleScale,
+                { pop.value },
+                fingerY = { fingerY },
+                trackHeight = { trackHeight },
+                movingDown = { movingDown },
+                Modifier.align(Alignment.TopEnd),
+            )
+        }
+    }
+}
+
+/**
+ * The letter bubble. Every per-frame value (scale, finger height) is read in layout/graphicsLayer
+ * lambdas, so animating or following the finger never recomposes anything.
+ */
+@Composable
+private fun FastScrollBubble(
+    label: String,
+    scale: State<Float>,
+    pop: () -> Float,
+    fingerY: () -> Float,
+    trackHeight: () -> Int,
+    movingDown: () -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Grows from the tip, the corner nearest the thumb.
+    val origin = TransformOrigin(if (rtl) 0f else 1f, 0.5f)
+    Box(
+        modifier
+            .offset {
+                val height = BUBBLE_HEIGHT.roundToPx()
+                // The tip is at the bubble's vertical center, so this puts it at the finger.
+                val y = (fingerY() - height / 2f).roundToInt().coerceIn(0, max(0, trackHeight() - height))
+                IntOffset(-(THUMB_WIDTH_ACTIVE + BUBBLE_GAP).roundToPx(), y)
+            }
+            .graphicsLayer {
+                val grown = scale.value.coerceAtLeast(0f) * pop()
+                scaleX = grown
+                scaleY = grown
+                alpha = scale.value.coerceIn(0f, 1f)
+                transformOrigin = origin
+                shadowElevation = BUBBLE_ELEVATION.toPx()
+                shape = TeardropShape
+                clip = false
+            }
+            .testTag(FAST_SCROLL_BUBBLE_TAG)
+            .size(BUBBLE_WIDTH, BUBBLE_HEIGHT)
+            .background(MaterialTheme.colorScheme.primaryContainer, TeardropShape),
+    ) {
+        Box(Modifier.size(BUBBLE_HEIGHT).align(Alignment.CenterStart), contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                label,
+                transitionSpec = {
+                    // Scrolling down brings the next letter in from below, like a rolling counter.
+                    val sign = if (movingDown()) 1 else -1
+                    (slideInVertically(tween(160)) { sign * it / 2 } + fadeIn(tween(160)))
+                        .togetherWith(slideOutVertically(tween(160)) { -sign * it / 2 } + fadeOut(tween(100)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "fastScrollLetter",
+            ) { text ->
                 Text(
                     text,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
@@ -296,10 +437,44 @@ fun FastScrollbar(
     }
 }
 
+/**
+ * A circle with one sharp corner (the tip) pointing at the track edge, in the middle of the end
+ * side: the same silhouette as a 45 degree rotated square with three rounded corners, but it
+ * needs no rotation, so the text and the layout box stay upright.
+ */
+private object TeardropShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val radius = size.height / 2f
+        val centerX = if (rtl) size.width - radius else radius
+        val tip = Offset(if (rtl) 0f else size.width, radius)
+        // Angle between the tip direction and the tangent points of the lines from the tip.
+        val tangent = Math.toDegrees(acos((radius / (size.width - radius)).coerceIn(-1f, 1f).toDouble())).toFloat()
+        val path = Path().apply {
+            moveTo(tip.x, tip.y)
+            arcTo(
+                Rect(centerX - radius, 0f, centerX + radius, size.height),
+                startAngleDegrees = if (rtl) 180f + tangent else -tangent,
+                sweepAngleDegrees = if (rtl) 360f - 2f * tangent else -(360f - 2f * tangent),
+                forceMoveTo = false,
+            )
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
 private const val HIDE_DELAY_MS = 1500L
 private val PRECISION_DISTANCE = 64.dp
 private val THUMB_HEIGHT = 40.dp
-private val BUBBLE_SIZE = 64.dp
+private val THUMB_WIDTH = 4.dp
+private val THUMB_WIDTH_ACTIVE = 8.dp
+private val BUBBLE_HEIGHT = 72.dp
+
+/** Circle diameter [BUBBLE_HEIGHT] plus the tip, which for a sharp 90 degree corner is 0.207 diameters. */
+private val BUBBLE_WIDTH = BUBBLE_HEIGHT * ((1f + sqrt(2f)) / 2f)
+private val BUBBLE_GAP = 8.dp
+private val BUBBLE_ELEVATION = 6.dp
 
 /** Fractions this close to the bottom count as the end, since a finger rarely hits the last pixel. */
 private const val SNAP_TO_END = 0.995f
