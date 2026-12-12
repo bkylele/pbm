@@ -88,12 +88,15 @@ fun NowPlayingScreen(
                     }
                 }
             } else {
+                // Artwork just below the top bar and the details just below the artwork; the
+                // height left over goes under the controls, keeping them clear of the bottom
+                // edge (a natural place for future actions such as a queue button). On short
+                // screens the artwork shrinks so the controls still fit.
                 Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-                    // The artwork is centered in whatever height the details leave, and shrinks
-                    // on short screens.
+                    Spacer(Modifier.size(16.dp))
                     Box(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         NowPlayingArtwork(
                             data = state.artworkData,
@@ -102,7 +105,7 @@ fun NowPlayingScreen(
                     }
                     Spacer(Modifier.size(32.dp))
                     NowPlayingDetails(state, actions)
-                    Spacer(Modifier.size(24.dp))
+                    Spacer(Modifier.size(48.dp))
                 }
             }
         }

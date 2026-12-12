@@ -152,6 +152,18 @@ class ScreenRenderTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun nowPlayingOnASmallPhone() {
+        render("now_playing_small", darkTheme = true) {
+            NowPlayingScreen(state = playing, actions = NoOpPlayerActions, onCollapse = {})
+        }
+        // The artwork shrinks; every control stays on screen.
+        listOf("Shuffle", "Previous track", "Pause", "Next track", "Repeat").forEach {
+            compose.onNodeWithContentDescription(it).assertIsDisplayed()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     fun nowPlayingLandscape() {
         render("now_playing_landscape", darkTheme = false) {

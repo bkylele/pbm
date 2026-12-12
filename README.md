@@ -166,7 +166,7 @@ Reported on a phone with a 2000+ song library; not started yet.
 - [ ] **Album art loads slowly at this scale.**
   Start here: `Artwork` (decodes embedded art off the main thread, no cache)
   and where it is used (`MiniPlayer`, `NowPlayingScreen`, `TrackRow`).
-- [ ] **Now Playing sits too low.** The controls are too close to the bottom
+- [x] **Now Playing sits too low.** The controls are too close to the bottom
   edge, and there is a noticeable gap between the "Now playing" label and the
   top of the artwork. Start here: the portrait layout in `NowPlayingScreen`
   (artwork box and spacing around `NowPlayingDetails`).
