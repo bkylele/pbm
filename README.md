@@ -124,6 +124,9 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 - `LibraryViewModelTest`: the library's scan states (first scan with progress,
   cached list while refreshing, rescans, lost access, empty scans) with a fake
   `TrackSource`.
+- `AppFlowTest`: the whole app (real activity, view models and playback service)
+  with a folder served by an in-memory document provider: the folder is scanned,
+  tapping a song shows the mini player, which opens Now Playing and collapses back.
 - `ScreenRenderTest`: renders the library, mini player and now playing screens
   with Robolectric, checks the controls are wired, and writes screenshots to
   `app/build/screenshots/` so UI changes can be eyeballed without a device.

@@ -1,0 +1,86 @@
+package com.pbm.player.testing
+
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import android.provider.DocumentsContract.Root
+import android.provider.DocumentsProvider
+import java.io.FileNotFoundException
+import org.robolectric.Robolectric
+
+/** An in-memory document tree. Document ids are paths like "root/Album/01 first.mp3". */
+class FakeDocuments : DocumentsProvider() {
+    companion object {
+        const val AUTHORITY = "com.pbm.player.test.documents"
+
+        private class Doc(val name: String, val mime: String, val children: List<String>)
+        private val docs = mutableMapOf<String, Doc>()
+        val failing = mutableSetOf<String>()
+
+        fun reset() {
+            docs.clear()
+            failing.clear()
+        }
+
+        /** The tree uri the folder picker would return for the folder with id [rootId]. */
+        fun treeUri(rootId: String): Uri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, rootId)
+
+        /** Registers the provider with Robolectric's content resolver. */
+        fun install() {
+            val info = ProviderInfo().apply {
+                authority = AUTHORITY
+                exported = true
+                grantUriPermissions = true
+                readPermission = android.Manifest.permission.MANAGE_DOCUMENTS
+                writePermission = android.Manifest.permission.MANAGE_DOCUMENTS
+            }
+            Robolectric.buildContentProvider(FakeDocuments::class.java).create(info)
+        }
+
+        fun dir(id: String, name: String, vararg children: Pair<String, String>) {
+            docs[id] = Doc(name, Document.MIME_TYPE_DIR, children.map { "$id/${it.first}" })
+            children.filter { it.second != Document.MIME_TYPE_DIR }.forEach { (child, mime) ->
+                docs["$id/$child"] = Doc(child, mime, emptyList())
+            }
+        }
+    }
+
+    override fun onCreate() = true
+
+    override fun queryRoots(projection: Array<out String>?): Cursor = MatrixCursor(projection ?: arrayOf(Root.COLUMN_ROOT_ID))
+
+    override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
+        cursor(projection, listOf(documentId))
+
+    override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
+        if (parentDocumentId in failing) throw SecurityException("no access to $parentDocumentId")
+        return cursor(projection, docs.getValue(parentDocumentId).children)
+    }
+
+    override fun isChildDocument(parentDocumentId: String, documentId: String) = documentId.startsWith("$parentDocumentId/")
+
+    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
+        throw FileNotFoundException(documentId)
+
+    private fun cursor(projection: Array<out String>?, ids: List<String>): Cursor {
+        val columns = projection ?: arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        return MatrixCursor(columns).apply {
+            ids.forEach { id ->
+                val doc = docs[id] ?: Doc(id.substringAfterLast('/'), Document.MIME_TYPE_DIR, emptyList())
+                addRow(columns.map { column ->
+                    when (column) {
+                        Document.COLUMN_DOCUMENT_ID -> id
+                        Document.COLUMN_DISPLAY_NAME -> doc.name
+                        Document.COLUMN_MIME_TYPE -> doc.mime
+                        else -> null
+                    }
+                })
+            }
+        }
+    }
+}

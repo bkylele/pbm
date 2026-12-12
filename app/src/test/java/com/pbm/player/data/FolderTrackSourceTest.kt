@@ -1,25 +1,17 @@
 package com.pbm.player.data
 
 import android.content.Context
-import android.content.pm.ProviderInfo
-import android.database.Cursor
-import android.database.MatrixCursor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.CancellationSignal
-import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
-import android.provider.DocumentsContract.Root
-import android.provider.DocumentsProvider
-import java.io.FileNotFoundException
+import com.pbm.player.testing.FakeDocuments
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -27,15 +19,15 @@ import org.robolectric.shadows.ShadowMediaMetadataRetriever
 import org.robolectric.shadows.util.DataSource
 
 /**
- * Runs the real [FolderTrackSource] against an in-memory folder tree served by a fake
- * [DocumentsProvider] (the kind of provider behind the system folder picker).
+ * Runs the real [FolderTrackSource] against an in-memory folder tree served by [FakeDocuments]
+ * (a document provider, the kind behind the system folder picker).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class FolderTrackSourceTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
-    private val tree: Uri = DocumentsContract.buildTreeDocumentUri(AUTHORITY, "root")
+    private val tree: Uri = FakeDocuments.treeUri("root")
 
     @Before
     fun setUp() {
@@ -45,14 +37,7 @@ class FolderTrackSourceTest {
         FakeDocuments.dir("root/Album", "Album", "02 second.flac" to "audio/flac", "01 first.mp3" to MP3, "Disc 2" to DIR)
         FakeDocuments.dir("root/Album/Disc 2", "Disc 2", "x.m4a" to "audio/mp4")
         FakeDocuments.dir("root/.stash", ".stash", "secret.mp3" to MP3)
-        val info = ProviderInfo().apply {
-            authority = AUTHORITY
-            exported = true
-            grantUriPermissions = true
-            readPermission = android.Manifest.permission.MANAGE_DOCUMENTS
-            writePermission = android.Manifest.permission.MANAGE_DOCUMENTS
-        }
-        Robolectric.buildContentProvider(FakeDocuments::class.java).create(info)
+        FakeDocuments.install()
     }
 
     private fun load(onProgress: (ScanProgress) -> Unit = {}) = runBlocking { FolderTrackSource(context, tree).loadTracks(onProgress) }
@@ -123,63 +108,7 @@ class FolderTrackSourceTest {
         assertEquals("Music", runBlocking { FolderTrackSource(context, tree).name() })
     }
 
-    /** An in-memory document tree. Document ids are paths like "root/Album/01 first.mp3". */
-    class FakeDocuments : DocumentsProvider() {
-        companion object {
-            private class Doc(val name: String, val mime: String, val children: List<String>)
-            private val docs = mutableMapOf<String, Doc>()
-            val failing = mutableSetOf<String>()
-
-            fun reset() {
-                docs.clear()
-                failing.clear()
-            }
-
-            fun dir(id: String, name: String, vararg children: Pair<String, String>) {
-                docs[id] = Doc(name, Document.MIME_TYPE_DIR, children.map { "$id/${it.first}" })
-                children.filter { it.second != Document.MIME_TYPE_DIR }.forEach { (child, mime) ->
-                    docs["$id/$child"] = Doc(child, mime, emptyList())
-                }
-            }
-        }
-
-        override fun onCreate() = true
-
-        override fun queryRoots(projection: Array<out String>?): Cursor = MatrixCursor(projection ?: arrayOf(Root.COLUMN_ROOT_ID))
-
-        override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor =
-            cursor(projection, listOf(documentId))
-
-        override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
-            if (parentDocumentId in failing) throw SecurityException("no access to $parentDocumentId")
-            return cursor(projection, docs.getValue(parentDocumentId).children)
-        }
-
-        override fun isChildDocument(parentDocumentId: String, documentId: String) = documentId.startsWith("$parentDocumentId/")
-
-        override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
-            throw FileNotFoundException(documentId)
-
-        private fun cursor(projection: Array<out String>?, ids: List<String>): Cursor {
-            val columns = projection ?: arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
-            return MatrixCursor(columns).apply {
-                ids.forEach { id ->
-                    val doc = docs[id] ?: Doc(id.substringAfterLast('/'), Document.MIME_TYPE_DIR, emptyList())
-                    addRow(columns.map { column ->
-                        when (column) {
-                            Document.COLUMN_DOCUMENT_ID -> id
-                            Document.COLUMN_DISPLAY_NAME -> doc.name
-                            Document.COLUMN_MIME_TYPE -> doc.mime
-                            else -> null
-                        }
-                    })
-                }
-            }
-        }
-    }
-
     private companion object {
-        const val AUTHORITY = "com.pbm.player.test.documents"
         const val MP3 = "audio/mpeg"
         const val DIR = Document.MIME_TYPE_DIR
     }

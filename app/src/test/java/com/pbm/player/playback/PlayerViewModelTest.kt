@@ -1,16 +1,14 @@
 package com.pbm.player.playback
 
 import android.app.Application
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.media3.common.Player
-import androidx.media3.session.MediaSessionService
 import com.pbm.player.data.Track
+import com.pbm.player.testing.startBindablePlaybackService
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -18,7 +16,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -46,11 +43,7 @@ class PlayerViewModelTest {
     fun setUp() {
         File(app.filesDir, "queue.json").delete()
         app.getSharedPreferences("playback", Context.MODE_PRIVATE).edit().clear().commit()
-        // Robolectric doesn't route bindService on its own: hand MediaController the service's binder.
-        service = Robolectric.buildService(PlaybackService::class.java).create()
-        val component = ComponentName(app, PlaybackService::class.java)
-        val binder = service.get().onBind(Intent(MediaSessionService.SERVICE_INTERFACE).setComponent(component))
-        shadowOf(app).setComponentNameAndServiceForBindService(component, binder)
+        service = startBindablePlaybackService(app)
     }
 
     @After
