@@ -155,6 +155,14 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun otherScanErrorsShowAReadableMessage() {
+        next.completeExceptionally(IllegalArgumentException("No cursor for content://something"))
+        val vm = viewModel()
+        waitUntil { vm.state.value.errorMessage != null }
+        assertEquals(app.getString(R.string.library_error_scan_failed), vm.state.value.errorMessage)
+    }
+
+    @Test
     fun anEmptyScanDoesNotReplaceTheCache() {
         runBlocking { TrackCache(app).save(folder, "Music", tracks) }
         next.complete(emptyList())

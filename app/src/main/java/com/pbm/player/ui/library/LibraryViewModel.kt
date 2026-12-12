@@ -132,11 +132,10 @@ class LibraryViewModel(
                 // A worker may fail while this scan is being cancelled; don't overwrite the new scan's state.
                 ensureActive()
                 Log.w(TAG, "Scanning $folder failed", e)
-                val message = if (e is SecurityException) {
-                    getApplication<Application>().getString(R.string.library_error_no_access)
-                } else {
-                    e.localizedMessage ?: e.javaClass.simpleName
-                }
+                // Readable messages for the screen; the details are in the log above.
+                val message = getApplication<Application>().getString(
+                    if (e is SecurityException) R.string.library_error_no_access else R.string.library_error_scan_failed,
+                )
                 _state.update {
                     it.copy(
                         folderName = it.folderName ?: folder.lastPathSegment,
