@@ -4,7 +4,10 @@ import android.app.Application
 import android.content.ComponentName
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.Util
@@ -185,8 +188,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         MediaController.releaseFuture(controllerFuture)
     }
 
-    private companion object {
-        const val TAG = "PlayerViewModel"
-        const val PROGRESS_INTERVAL_MS = 500L
+    companion object {
+        /** Creates the view model from the [Application] in its creation extras. */
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer { PlayerViewModel(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]!!) }
+        }
+
+        private const val TAG = "PlayerViewModel"
+        private const val PROGRESS_INTERVAL_MS = 500L
     }
 }

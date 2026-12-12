@@ -47,8 +47,8 @@ object Routes {
  */
 @Composable
 fun MusicApp(
-    libraryViewModel: LibraryViewModel = viewModel(),
-    playerViewModel: PlayerViewModel = viewModel(),
+    libraryViewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
+    playerViewModel: PlayerViewModel = viewModel(factory = PlayerViewModel.Factory),
     navController: NavHostController = rememberNavController(),
 ) {
     val library by libraryViewModel.state.collectAsStateWithLifecycle()

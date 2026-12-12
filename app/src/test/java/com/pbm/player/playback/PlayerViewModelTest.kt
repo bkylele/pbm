@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Looper
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.media3.common.Player
 import com.pbm.player.data.Track
 import com.pbm.player.testing.startBindablePlaybackService
@@ -54,8 +55,10 @@ class PlayerViewModelTest {
 
     private val servicePlayer: Player get() = service.get().sessions.single().player
 
-    private fun newViewModel(): PlayerViewModel =
-        ViewModelProvider(viewModels, ViewModelProvider.AndroidViewModelFactory.getInstance(app))[PlayerViewModel::class.java]
+    private fun newViewModel(): PlayerViewModel {
+        val extras = MutableCreationExtras().apply { set(ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY, app) }
+        return ViewModelProvider(viewModels, PlayerViewModel.Factory, extras)[PlayerViewModel::class.java]
+    }
 
     private fun waitUntil(condition: () -> Boolean) {
         repeat(300) {

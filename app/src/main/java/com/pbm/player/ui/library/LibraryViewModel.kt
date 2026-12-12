@@ -5,7 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pbm.player.R
 import com.pbm.player.data.FolderTrackSource
 import com.pbm.player.data.LibraryPreferences
@@ -134,10 +137,18 @@ class LibraryViewModel(
         }
     }
 
-    private companion object {
-        const val TAG = "LibraryViewModel"
+    companion object {
+        /**
+         * Creates the view model from the [Application] in its creation extras. Extension point:
+         * a dependency-injection setup would provide `sourceFor` (and more) here.
+         */
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer { LibraryViewModel(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]!!) }
+        }
 
-        fun ScanProgress?.coerceAtLeastDone(next: ScanProgress): ScanProgress =
+        private const val TAG = "LibraryViewModel"
+
+        private fun ScanProgress?.coerceAtLeastDone(next: ScanProgress): ScanProgress =
             if (this != null && total == next.total && done > next.done) this else next
     }
 }
