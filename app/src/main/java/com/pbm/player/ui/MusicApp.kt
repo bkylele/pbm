@@ -49,6 +49,7 @@ import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.player.MiniPlayer
+import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestures
 import com.pbm.player.ui.player.NowPlayingScreen
 import kotlinx.coroutines.delay
@@ -81,6 +82,8 @@ fun MusicApp(
     navController: NavHostController = rememberNavController(),
     /** What swipes and taps on the player do. Extension point: a settings screen supplies these. */
     playerGestures: PlayerGestures = PlayerGestures.Default,
+    /** Optional player buttons (hidden by default; the gestures do their jobs). */
+    playerButtons: PlayerButtons = PlayerButtons.Default,
 ) {
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
     // The player state changes every half second while playing (position). Read it only where the
@@ -129,6 +132,7 @@ fun MusicApp(
                     actions = playerViewModel,
                     onClick = openNowPlaying,
                     gestures = playerGestures,
+                    buttons = playerButtons,
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                         .padding(bottom = 8.dp),
@@ -209,6 +213,7 @@ fun MusicApp(
                     actions = playerViewModel,
                     onCollapse = { navController.popBackStack() },
                     gestures = playerGestures,
+                    buttons = playerButtons,
                     // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
                     onShowAlbum = {
                         playerState.value.currentTrackId?.let(library.library::albumOf)

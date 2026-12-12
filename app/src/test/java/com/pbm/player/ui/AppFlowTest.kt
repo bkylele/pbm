@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.provider.DocumentsContract
 import androidx.activity.BackEventCompat
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import com.pbm.player.MainActivity
@@ -43,6 +45,7 @@ import org.robolectric.shadows.util.DataSource
  * the UI: library -> tap a song -> mini player -> Now Playing -> back, and the tabs, sorting and
  * album / artist pages built from fake tags.
  */
+@OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
 class AppFlowTest {
@@ -86,10 +89,11 @@ class AppFlowTest {
             // The mini player opens Now Playing; collapsing returns to the library.
             compose.onNodeWithContentDescription("Album artwork").performClick()
             compose.waitUntil(TIMEOUT_MS) {
-                compose.onAllNodes(hasContentDescription("Collapse player")).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Now playing").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Collapse player").performClick()
+            // The close arrow is hidden by default; the title offers closing as a screen-reader action.
+            compose.onNodeWithText("Now playing").performCustomAccessibilityActionWithLabel("Collapse player")
             compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
         }
     }
@@ -183,13 +187,13 @@ class AppFlowTest {
             openPlayer()
 
             // Halfway through a back swipe the player has followed the finger down...
-            val restingTop = topOfDescription("Collapse player")
+            val restingTop = top("Now playing")
             scenario.backGesture(progress = 0.5f)
-            assertTrue(topOfDescription("Collapse player") > restingTop + 50)
+            assertTrue(top("Now playing") > restingTop + 50)
             // ...and letting go finishes the slide back to the library.
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.waitUntil(TIMEOUT_MS) {
-                compose.onAllNodes(hasContentDescription("Collapse player")).fetchSemanticsNodes().isEmpty()
+                compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isEmpty()
             }
 
             // An album page moves aside with the swipe too.
@@ -216,9 +220,6 @@ class AppFlowTest {
         compose.waitForIdle()
     }
 
-    private fun topOfDescription(contentDescription: String): Float =
-        compose.onNodeWithContentDescription(contentDescription).fetchSemanticsNode().positionInRoot.y
-
     private fun leftOfDescription(contentDescription: String): Float =
         compose.onNodeWithContentDescription(contentDescription).fetchSemanticsNode().positionInRoot.x
 
@@ -229,7 +230,7 @@ class AppFlowTest {
         }
         compose.onNodeWithContentDescription("Album artwork").performClick()
         compose.waitUntil(TIMEOUT_MS) {
-            compose.onAllNodes(hasContentDescription("Collapse player")).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
     }

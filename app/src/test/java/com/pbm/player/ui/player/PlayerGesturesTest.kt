@@ -1,18 +1,25 @@
 package com.pbm.player.ui.player
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
@@ -32,6 +39,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** Gesture wiring of the Now Playing artwork/screen and the mini player, with the default and custom configs. */
+@OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -128,7 +136,7 @@ class PlayerGesturesTest {
     fun aSwipeDownKeepsItsMomentumAfterLettingGo() {
         nowPlaying()
         compose.mainClock.autoAdvance = false
-        val collapse = compose.onNodeWithContentDescription("Collapse player")
+        val collapse = compose.onNodeWithText("Now playing")
         val start = collapse.fetchSemanticsNode().positionInRoot.y
         // A quick flick: half the screen in 60 ms, then let go.
         compose.onRoot().performTouchInput {
@@ -145,6 +153,42 @@ class PlayerGesturesTest {
         // Right after release the screen is still travelling down at speed, not pausing.
         assertTrue("kept moving: $atRelease -> $shortlyAfter", shortlyAfter > atRelease + 40)
         assertEquals(listOf("collapse"), calls)
+    }
+
+    @Test
+    fun theCloseArrowIsHiddenByDefaultButClosingStaysReachable() {
+        nowPlaying()
+        compose.onAllNodesWithContentDescription("Collapse player").assertCountEquals(0)
+        compose.onNodeWithText("Now playing").performCustomAccessibilityActionWithLabel("Collapse player")
+        assertEquals(listOf("collapse"), calls)
+    }
+
+    @Test
+    fun theMiniPlayerSkipButtonIsHiddenByDefaultButSkippingStaysReachable() {
+        miniPlayer()
+        compose.onAllNodesWithContentDescription("Next track").assertCountEquals(0)
+        mini.performCustomAccessibilityActionWithLabel("Next track")
+        assertEquals(listOf("next"), calls)
+    }
+
+    @Test
+    fun optionalButtonsCanBeShown() {
+        compose.setContent {
+            PbmTheme {
+                Column {
+                    NowPlayingScreen(
+                        state, actions, onCollapse = { calls += "collapse" },
+                        modifier = Modifier.weight(1f),
+                        buttons = PlayerButtons(nowPlayingClose = true),
+                    )
+                    MiniPlayer(state, actions, onClick = {}, buttons = PlayerButtons(miniPlayerSkipNext = true))
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Collapse player").performClick()
+        // Now Playing's controls have a "Next track" too; the mini player's is the second.
+        compose.onAllNodesWithContentDescription("Next track").assertCountEquals(2)[1].performClick()
+        assertEquals(listOf("collapse", "next"), calls)
     }
 
     @Test

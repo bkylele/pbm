@@ -30,6 +30,9 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   finger away from the edge while dragging to slow down for precise positioning
   (like YouTube's precise seeking). When the list is sorted by name, a bubble
   shows the current letter (or the year when sorted by year).
+- **A clean player**: Now Playing has no close arrow and the mini player no
+  skip button; the gestures below do their jobs (screen readers still get them as
+  actions). Both can be turned back on in `PlayerButtons`.
 - **Gestures on the player** (all configurable in one place, `PlayerGestures`):
   on the Now Playing artwork, tap to play/pause, double-tap to open the album,
   press and hold to open the artist, swipe left/right for the next/previous
@@ -323,6 +326,9 @@ Reported on a phone with a 2000+ song library; not started yet.
 - [ ] **Gesture settings.** Let the user choose what each player gesture does.
   Start here: `PlayerGestures` (pass a different value to `MusicApp`'s
   `playerGestures`); the actions are `PlayerGestureAction`.
+- [ ] **Button settings.** Let the user show Now Playing's close arrow and the
+  mini player's skip button again. Start here: `PlayerButtons` (`MusicApp`'s
+  `playerButtons`).
 
 - [ ] **Choose between folder images and embedded pictures** (folder images
   win today), or more cover file names.

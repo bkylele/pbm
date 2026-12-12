@@ -56,6 +56,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -92,6 +95,7 @@ fun NowPlayingScreen(
     gestures: PlayerGestures = PlayerGestures.Default,
     onShowAlbum: () -> Unit = {},
     onShowArtist: () -> Unit = {},
+    buttons: PlayerButtons = PlayerButtons.Default,
     topBarActions: @Composable RowScope.() -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
@@ -135,7 +139,7 @@ fun NowPlayingScreen(
             }
             .safeDrawingPadding(),
     ) {
-        NowPlayingTopBar(onCollapse = onCollapse, actions = topBarActions)
+        NowPlayingTopBar(onCollapse = onCollapse, showClose = buttons.nowPlayingClose, actions = topBarActions)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             if (maxWidth > maxHeight * WIDE_LAYOUT_RATIO) {
                 // Landscape / wide windows: artwork on the left, details and controls on the right.
@@ -324,19 +328,31 @@ private fun NowPlayingDetails(state: PlayerUiState, actions: PlayerActions, modi
 fun NowPlayingTopBar(
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Show the close arrow; without it, closing is a swipe, Back, or the title's screen-reader action. */
+    showClose: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val closeLabel = stringResource(R.string.player_collapse)
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onCollapse) {
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.player_collapse))
+        if (showClose) {
+            IconButton(onClick = onCollapse) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = closeLabel)
+            }
+        } else {
+            // Keeps the title centered (the actions on the other side reserve the same width).
+            Spacer(Modifier.size(48.dp))
         }
         Text(
             text = stringResource(R.string.player_now_playing),
             style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics {
+                if (!showClose) {
+                    customActions = listOf(CustomAccessibilityAction(closeLabel) { onCollapse(); true })
+                }
+            },
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         Row(

@@ -25,6 +25,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -58,8 +61,10 @@ fun MiniPlayer(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     gestures: PlayerGestures = PlayerGestures.Default,
+    buttons: PlayerButtons = PlayerButtons.Default,
 ) {
     val none = PlayerGestureAction.None
+    val nextLabel = stringResource(R.string.player_next)
     val onAction = remember(actions, onClick) {
         { action: PlayerGestureAction -> performPlayerGesture(action, actions, onOpenPlayer = onClick) }
     }
@@ -71,6 +76,12 @@ fun MiniPlayer(
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .testTag(MINI_PLAYER_TAG)
+            .semantics {
+                // Without the skip button, screen readers still offer skipping as an action.
+                if (!buttons.miniPlayerSkipNext) {
+                    customActions = listOf(CustomAccessibilityAction(nextLabel) { actions.skipToNext(); true })
+                }
+            }
             .horizontalSwipe(
                 offset = horizontal,
                 canSwipeLeft = gestures.miniPlayerSwipeLeft != none,
@@ -144,7 +155,7 @@ fun MiniPlayer(
                 IconButton(onClick = actions::togglePlayPause) {
                     AnimatedPlayPauseIcon(state.isPlaying, iconModifier = Modifier.size(32.dp))
                 }
-                SkipNextButton(actions::skipToNext)
+                if (buttons.miniPlayerSkipNext) SkipNextButton(actions::skipToNext)
             }
             // Glides between the player's position updates instead of stepping.
             val position = rememberSmoothPosition(state.positionMs)
