@@ -295,4 +295,30 @@ class LibrarySortTest {
         )
         assertEquals(listOf("A", "B", "P", "S", "W"), sorted.map { sectionLabel(it, ArtistSortKey.Name, library.artistNames) })
     }
+
+    @Test
+    fun songAndAlbumTitlesSkipLeadingArticlesEllipsesAndQuotes() {
+        val library = MusicLibrary(
+            listOf(
+                song("1", title = "The Wall", album = "The Wall", year = 1979, path = "w/1.mp3"),
+                song("2", title = "A Day in the Life", album = "A Night at the Opera", path = "n/1.mp3"),
+                song("3", title = "...Baby One More Time", album = "...Baby One More Time", path = "b/1.mp3"),
+                song("4", title = "\"Heroes\"", album = "\"Heroes\"", path = "h/1.mp3"),
+                song("5", title = "Abba-esque", album = "Clocks", path = "c/1.mp3"),
+            ),
+        )
+        val songs = sortSongs(library.tracks, SortOrder(SongSortKey.Title), library.artistNames, library.titleSortPrefixes)
+        assertEquals(listOf("Abba-esque", "...Baby One More Time", "A Day in the Life", "\"Heroes\"", "The Wall"), songs.map { it.title })
+        assertEquals(listOf("A", "B", "D", "H", "W"), songs.map { sectionLabel(it, SongSortKey.Title, library.artistNames, library.titleSortPrefixes) })
+
+        val albums = sortAlbums(library.albums, SortOrder(AlbumSortKey.Title), library.artistNames, library.titleSortPrefixes)
+        assertEquals(listOf("...Baby One More Time", "Clocks", "\"Heroes\"", "A Night at the Opera", "The Wall"), albums.map { it.title })
+        assertEquals(listOf("B", "C", "H", "N", "W"), albums.map { sectionLabel(it, AlbumSortKey.Title, library.artistNames, library.titleSortPrefixes) })
+        // The library's own album order follows the same rule.
+        assertEquals(albums.map { it.id }, library.albums.map { it.id })
+
+        // Titles can have their own rules, separate from artists'.
+        val literal = MusicLibrary(library.tracks, titleSortPrefixes = SortPrefixes(words = emptyList(), symbols = emptyList()))
+        assertEquals("...Baby One More Time", sortSongs(literal.tracks, SortOrder(SongSortKey.Title), titles = literal.titleSortPrefixes).first().title)
+    }
 }

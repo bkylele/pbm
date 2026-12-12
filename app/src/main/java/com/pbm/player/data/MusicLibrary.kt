@@ -25,6 +25,8 @@ class MusicLibrary(
     val tracks: List<Track>,
     /** How artist tags are read; also used to order [artists]. */
     val rules: ArtistRules = ArtistRules.Default,
+    /** What is skipped at the start of song and album titles when sorting ("The Wall" under W). */
+    val titleSortPrefixes: SortPrefixes = SortPrefixes.Default,
 ) {
     /** How this library reads artist tags; sorting and fast-scroll letters use it too. */
     val artistNames: ArtistNames = ArtistNames(rules, tracks.flatMap { listOf(it.artist, it.albumArtist) })
@@ -34,11 +36,11 @@ class MusicLibrary(
     private val albumsByTrackId: Map<String, Album> = HashMap<String, Album>(tracks.size * 2).also { map ->
         for (album in albumList) for (track in album.tracks) map.putIfAbsent(track.id, album)
     }
-    private val artistList: List<Artist> = buildArtists(tracks, albumList, artistNames)
+    private val artistList: List<Artist> = buildArtists(tracks, albumList, artistNames, titleSortPrefixes)
     private val artistsById: Map<String, Artist> = artistList.associateBy { it.id }
 
     /** Every album, ordered by title (see [sortAlbums] for other orders). */
-    val albums: List<Album> = sortAlbums(albumList, SortOrder(AlbumSortKey.Title), artistNames)
+    val albums: List<Album> = sortAlbums(albumList, SortOrder(AlbumSortKey.Title), artistNames, titleSortPrefixes)
 
     /** Every artist, ordered by name (see [sortArtists] for other orders). */
     val artists: List<Artist> = sortArtists(artistList, SortOrder(ArtistSortKey.Name), artistNames)
@@ -172,13 +174,13 @@ private fun buildAlbums(tracks: List<Track>, names: ArtistNames): List<Album> {
     }
 }
 
-private fun buildArtists(tracks: List<Track>, albums: List<Album>, names: ArtistNames): List<Artist> {
+private fun buildArtists(tracks: List<Track>, albums: List<Album>, names: ArtistNames, titles: SortPrefixes): List<Artist> {
     val artistNames = LinkedHashMap<String, String?>() // key -> main artist as written in the first song
     for (track in tracks) artistNames.putIfAbsent(artistKey(track.artist, names), names.mainArtist(track.artist))
     val songs = HashMap<String, MutableList<Track>>()
     val artistAlbums = HashMap<String, MutableList<Album>>()
     // Walking the albums in artist-album order fills every artist's lists in the right order.
-    for (album in sortAlbumsForArtist(albums)) {
+    for (album in sortAlbumsForArtist(albums, titles)) {
         for (track in album.tracks) {
             val key = artistKey(track.artist, names)
             songs.getOrPut(key) { ArrayList() }.add(track)

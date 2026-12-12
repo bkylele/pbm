@@ -46,12 +46,12 @@ class ArtistRulesTest {
 
     @Test
     fun rulesAreValuesThatCanBeChanged() {
-        val custom = ArtistRules(featuringWords = listOf("with"), ignoredSortPrefixes = listOf("Los", "A"))
+        val custom = ArtistRules(featuringWords = listOf("with"), sortPrefixes = SortPrefixes(words = listOf("Los", "A")))
         assertEquals("X", custom.mainArtist("X with Y"))
         assertEquals("X feat. Y", custom.mainArtist("X feat. Y"))
         assertEquals("Lobos", custom.sortName("Los Lobos"))
         assertEquals("The Beatles", custom.sortName("The Beatles"))
-        val none = ArtistRules(featuringWords = emptyList(), ignoredSortPrefixes = emptyList())
+        val none = ArtistRules(featuringWords = emptyList(), sortPrefixes = SortPrefixes(words = emptyList()))
         assertEquals("X feat. Y", none.mainArtist("X feat. Y"))
         assertEquals("The Beatles", none.sortName("The Beatles"))
     }
@@ -136,10 +136,10 @@ class ArtistRulesTest {
 
     @Test
     fun sortSymbolsCanBeChanged() {
-        val none = ArtistRules(ignoredSortPrefixes = emptyList(), ignoredSortSymbols = emptyList())
+        val none = ArtistRules(sortPrefixes = SortPrefixes(words = emptyList(), symbols = emptyList()))
         assertEquals("\"Weird Al\"", none.sortName("\"Weird Al\""))
         assertEquals("A Perfect Circle", none.sortName("A Perfect Circle"))
-        val custom = ArtistRules(ignoredSortSymbols = listOf("'", "*"))
+        val custom = ArtistRules(sortPrefixes = SortPrefixes(symbols = listOf("'", "*")))
         assertEquals("Til Tuesday", custom.sortName("'Til Tuesday"))
         assertEquals("NSYNC", custom.sortName("*NSYNC"))
     }

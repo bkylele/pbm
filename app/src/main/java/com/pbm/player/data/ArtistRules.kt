@@ -24,13 +24,8 @@ data class ArtistRules(
     val maybeSeparators: List<String> = listOf(",", "&"),
     /** Artist names never split, whatever they contain (any case). */
     val neverSplit: List<String> = emptyList(),
-    /** Leading words skipped when sorting by artist: "The Beatles" and "A Perfect Circle" sort under B and P. Any case. */
-    val ignoredSortPrefixes: List<String> = listOf("The", "A"),
-    /**
-     * Leading symbols skipped when sorting by artist: ellipses ("...And You Will Know Us…" sorts
-     * under A) and double quotes ("\"Weird Al\" Yankovic" sorts under W), straight or curly.
-     */
-    val ignoredSortSymbols: List<String> = listOf("...", "\u2026", "\"", "\u201C", "\u201D", "\u201E"),
+    /** What is skipped at the start of a name when sorting ("The Beatles" under B, "A Perfect Circle" under P). */
+    val sortPrefixes: SortPrefixes = SortPrefixes.Default,
 ) {
     // " feat. Y…", " (ft Y…)", " [featuring Y…]": the featuring word, then a dot or a space and
     // at least one more character, so a name that merely ends in such a word ("Little Feat") stays.
@@ -63,31 +58,8 @@ data class ArtistRules(
         return if (first != credited && isArtist(first)) first else credited
     }
 
-    /**
-     * The text an artist sorts by: leading [ignoredSortSymbols] and [ignoredSortPrefixes] removed,
-     * in any order ("The Beatles" → "Beatles", "\"The Cure\"" → "Cure\""). A name made only of
-     * them stays as it is ("The", "...").
-     */
-    fun sortName(name: String): String {
-        val trimmed = name.trim()
-        var rest = trimmed
-        while (true) {
-            val next = rest.withoutLeadingSymbol() ?: rest.withoutLeadingWord() ?: break
-            rest = next
-        }
-        return rest.ifEmpty { trimmed }
-    }
-
-    /** [this] without one leading ignored symbol, or null if it doesn't start with one. */
-    private fun String.withoutLeadingSymbol(): String? =
-        ignoredSortSymbols.firstOrNull { it.isNotEmpty() && startsWith(it) }
-            ?.let { substring(it.length).trimStart() }
-
-    /** [this] without one leading ignored word (a whole word, so "A-ha" stays), or null. */
-    private fun String.withoutLeadingWord(): String? =
-        ignoredSortPrefixes.firstOrNull { prefix ->
-            length > prefix.length + 1 && startsWith(prefix, ignoreCase = true) && this[prefix.length].isWhitespace()
-        }?.let { substring(it.length).trimStart() }
+    /** The text an artist sorts by: "The Beatles" → "Beatles" (see [sortPrefixes]). */
+    fun sortName(name: String): String = sortPrefixes.strip(name)
 
     companion object {
         /** The rules the app uses until they become settings. */

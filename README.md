@@ -26,6 +26,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 - **Sorting** on every tab, remembered across launches, each reversible:
   songs by title, album, artist, date added or year; albums by name, artist,
   date added or year; artists by name, number of songs or number of albums.
+  Titles and names sort without a leading "The" or "A", ellipsis or double
+  quote ("The Wall" under W, "...Baby One More Time" under B, `"Heroes"` under H).
 - **Fast scrolling** on every list: drag along the right edge to jump to the
   same point of the list (bottom of the screen = end of the list). Move the
   finger away from the edge while dragging to slow down for precise positioning
@@ -225,8 +227,9 @@ background thread, and only again when the songs or a sort order change.
 - `MusicLibraryTest`, `LibrarySortTest`: album and artist grouping rules, album
   track order, every sort key in both directions, and a 10,000-song speed check.
 - `DateAddedTest`: songs keep their "date added" across rescans.
-- `ArtistRulesTest`: featuring words, separators (always and "only for artists
-  on their own"), names never split, "The" prefixes, index letters.
+- `ArtistRulesTest`, `SortPrefixesTest`: featuring words, separators (always and
+  "only for artists on their own"), names never split, the words and symbols
+  skipped when sorting, index letters.
 - `PlayerGesturesTest`: every player gesture and its configuration (including
   turning one off); `ArtworkColorTest`: a cover's main color.
 - `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
@@ -302,7 +305,10 @@ Reported on a phone with a 2000+ song library; not started yet.
 - [ ] **Artist settings**: let the user edit the featuring words, separators,
   "maybe" separators, names never split, and the words and symbols ignored when
   sorting ("The", "A", other languages' articles, quotes, ellipses); or list a
-  song under every artist it names, or group by album artist.
+  song under every artist it names, or group by album artist. The same sort
+  words and symbols for song and album titles are a `SortPrefixes` value too
+  (`MusicLibrary.titleSortPrefixes`, set through `LibraryViewModel`'s
+  `Input.titleSortPrefixes`).
   Start here: `ArtistRules` (every rule is a list there; pass the chosen rules
   through `LibraryViewModel`'s `Input.artistRules`); grouping is in `MusicLibrary`.
 - [ ] **Artist pictures** (today an artist shows their first album's cover).
@@ -405,7 +411,8 @@ Reported on a phone with a 2000+ song library; not started yet.
 15. Songs tagged "X feat. Y", "X; Y", "X w/ Y", "X × Y" appear on X's artist
     page, and "X & Y" / "X, Y" too when X has songs of their own; band names
     like "Simon & Garfunkel" stay whole; "The Beatles", "A Perfect Circle" and
-    "...And You Will Know Us" are listed under B, P and A.
+    "...And You Will Know Us" are listed under B, P and A; songs and albums named
+    "The Wall", "...Baby One More Time" or `"Heroes"` under W, B and H.
 16. Now Playing: tap the artwork (pause/play with a round badge), double-tap
     (album opens, the player slides away), press and hold (artist opens), swipe
     left/right (next/previous, the art slides with the finger); swipe the screen
