@@ -19,8 +19,9 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaSessionService`).
 - Pauses when headphones are unplugged; skips files that fail to play.
-- Remembers the queue, position, shuffle and repeat, and restores them
-  (paused) when the app is opened again, even after Android killed it.
+- Remembers the queue, position, shuffle (including the shuffled order) and
+  repeat, and restores them (paused) when the app is opened again, even after
+  Android killed it.
 - Portrait and landscape layouts for the Now Playing screen.
 
 In the library header, **Shuffle** plays everything shuffled and **Play** plays
@@ -134,6 +135,18 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 - `ScreenRenderTest`: renders the library, mini player and now playing screens
   with Robolectric, checks the controls are wired, and writes screenshots to
   `app/build/screenshots/` so UI changes can be eyeballed without a device.
+
+## Known limitations
+
+- A headset/Bluetooth play button does nothing once the player service has
+  stopped (app swiped away while paused); opening the app restores the queue.
+  To add it: declare `androidx.media3.session.MediaButtonReceiver` in the
+  manifest and implement `MediaSession.Callback.onPlaybackResumption` from
+  `QueueStore`. Media3 requires playback to actually start once the receiver
+  launches the service (otherwise Android stops the app), so test it with
+  unplayable saved queues on a device before shipping.
+- Only one music folder at a time; no sorting, filtering or playlists (by design).
+- The library list shows a placeholder instead of per-song album art.
 
 ## Manual test checklist (on a device)
 
