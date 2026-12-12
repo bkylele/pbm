@@ -54,7 +54,12 @@ android {
         // Robolectric UI tests need the app's resources (strings, themes).
         unitTests.isIncludeAndroidResources = true
         // A hung test fails the build instead of stalling it (and CI) indefinitely.
-        unitTests.all { it.timeout.set(Duration.ofMinutes(10)) }
+        unitTests.all {
+            it.timeout.set(Duration.ofMinutes(10))
+            // Robolectric downloads Android runtime jars itself; use the same Maven Central mirror
+            // as the build (see settings.gradle.kts) to stay clear of rate limits.
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        }
     }
 }
 
