@@ -48,8 +48,14 @@ class PlaybackServiceTest {
         controller?.destroy()
     }
 
-    private fun startService(): Player {
-        controller = Robolectric.buildService(PlaybackService::class.java).create()
+    /**
+     * Creates the service. With [runPendingWork] false, nothing queued on the main thread (such
+     * as the end of the queue restore) runs until the test idles the main looper itself.
+     */
+    private fun startService(runPendingWork: Boolean = true): Player {
+        controller = Robolectric.buildService(PlaybackService::class.java).apply {
+            if (runPendingWork) create() else get().onCreate()
+        }
         val testController = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
             context.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true,
         )
@@ -88,7 +94,7 @@ class PlaybackServiceTest {
             saveTracks(tracks)
             savePosition(tracks[1].id, index = 1, positionMs = 0, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
         }
-        val player = startService()
+        val player = startService(runPendingWork = false)
         // The restore finishes on the main thread, which hasn't run yet: act before it does.
         player.repeatMode = Player.REPEAT_MODE_ONE
         repeat(50) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }

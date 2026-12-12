@@ -124,6 +124,23 @@ class ScreenRenderTest {
     }
 
     @Test
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    fun nowPlayingLandscape() {
+        render("now_playing_landscape", darkTheme = false) {
+            NowPlayingScreen(state = playing.copy(artworkData = sampleArtwork()), actions = NoOpPlayerActions, onCollapse = {})
+        }
+        compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Repeat").assertIsDisplayed()
+    }
+
+    /** A small PNG standing in for embedded album art. */
+    private fun sampleArtwork(): ByteArray {
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        for (x in 0 until 64) for (y in 0 until 64) bitmap.setPixel(x, y, android.graphics.Color.rgb(x * 4, 80, y * 4))
+        return java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    @Test
     fun miniPlayer() {
         var expanded = false
         render("mini_player", darkTheme = false, fullScreen = false) {

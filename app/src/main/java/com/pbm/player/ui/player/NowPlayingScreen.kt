@@ -88,12 +88,11 @@ fun NowPlayingScreen(
                     }
                 }
             } else {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                    verticalArrangement = Arrangement.Bottom,
-                ) {
+                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+                    // The artwork is centered in whatever height the details leave, and shrinks
+                    // on short screens.
                     Box(
-                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
                         NowPlayingArtwork(

@@ -70,11 +70,15 @@ private fun ArtworkPlaceholder(modifier: Modifier, contentDescription: String?) 
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = contentDescription,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxSize(PLACEHOLDER_ICON_FRACTION),
         )
     }
 }
 
 private const val FALLBACK_SIZE_PX = 1024
+
+/** The placeholder note's share of the artwork's size. */
+private const val PLACEHOLDER_ICON_FRACTION = 0.4f
 
 /** Decodes off the main thread, downsampled by powers of two while staying >= [targetPx]. */
 private suspend fun decodeSampled(data: ByteArray, targetPx: Int): ImageBitmap? =
