@@ -240,14 +240,14 @@ private fun TrackList(
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     LazyColumn(modifier = modifier, contentPadding = contentPadding) {
-        item(key = "header") {
+        item(key = "header", contentType = "header") {
             LibraryHeader(
                 trackCount = tracks.size,
                 onShufflePlay = onShufflePlay,
                 onPlay = onPlayAll,
             )
         }
-        itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+        itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
             TrackRow(
                 track = track,
                 isCurrent = track.id == currentTrackId,
