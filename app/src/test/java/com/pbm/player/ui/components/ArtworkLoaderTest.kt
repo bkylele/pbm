@@ -7,6 +7,7 @@ import coil3.request.Options
 import coil3.toCoilUri
 import com.pbm.player.data.ArtworkSource
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -77,9 +78,13 @@ class ArtworkLoaderTest {
 
     @Test
     fun cancelledRequestsReleaseTheirPermit() = runBlocking {
+        val reading = CountDownLatch(1)
         val gate = CountDownLatch(1)
-        val single = EmbeddedPictures(read = { gate.await(); picture }, maxConcurrent = 1)
+        val single = EmbeddedPictures(read = { reading.countDown(); gate.await(); picture }, maxConcurrent = 1)
         val running = async(Dispatchers.Default) { single.load(withPicture) }
+        // Only queue the second request once the first holds the only permit: a request that is
+        // already reading can't be cancelled (the read blocks), so the order must be certain.
+        runInterruptible(Dispatchers.IO) { reading.await() }
         val waiting = async(Dispatchers.Default) { single.load(withPicture) }
         delay(200) // Let the second request queue behind the first.
         waiting.cancelAndJoin()

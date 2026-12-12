@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -51,6 +53,8 @@ android {
     testOptions {
         // Robolectric UI tests need the app's resources (strings, themes).
         unitTests.isIncludeAndroidResources = true
+        // A hung test fails the build instead of stalling it (and CI) indefinitely.
+        unitTests.all { it.timeout.set(Duration.ofMinutes(10)) }
     }
 }
 
