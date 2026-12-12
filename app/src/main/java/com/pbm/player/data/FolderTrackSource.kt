@@ -23,7 +23,19 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
 
     private val context = context.applicationContext
 
-    private class Entry(val path: String, val documentId: String, val name: String)
+    /** A listed folder; [cover] is its best cover image (see [coverPriority]). */
+    private class Folder(val name: String, val parent: Folder?) {
+        var cover: String? = null
+        var coverPriority = Int.MAX_VALUE
+    }
+
+    private class Entry(
+        val path: String,
+        val documentId: String,
+        val name: String,
+        val folder: Folder,
+        val lastModifiedMs: Long,
+    )
 
     override suspend fun loadTracks(onProgress: (ScanProgress) -> Unit): List<Track> = coroutineScope {
         val entries = withContext(Dispatchers.IO) { scan() }
@@ -57,17 +69,17 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
     private suspend fun scan(): List<Entry> {
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         val found = mutableListOf<Entry>()
-        // Pairs of (document id, relative folder path prefix).
-        val pending = ArrayDeque<Pair<String, String>>()
-        pending.add(rootId to "")
+        // Triples of (document id, relative folder path prefix, folder).
+        val pending = ArrayDeque<Triple<String, String, Folder>>()
+        pending.add(Triple(rootId, "", Folder("", null)))
         // Providers with links can contain folder loops; list each folder once.
         val visited = mutableSetOf<String>()
         while (pending.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
-            val (dirId, prefix) = pending.removeFirst()
+            val (dirId, prefix, folder) = pending.removeFirst()
             if (!visited.add(dirId)) continue
             try {
-                listChildren(dirId, prefix, found, pending)
+                listChildren(dirId, prefix, folder, found, pending)
             } catch (e: SecurityException) {
                 if (dirId == rootId) throw e
             } catch (e: IllegalArgumentException) {
@@ -80,14 +92,16 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
     private suspend fun listChildren(
         dirId: String,
         prefix: String,
+        folder: Folder,
         found: MutableList<Entry>,
-        pending: ArrayDeque<Pair<String, String>>,
+        pending: ArrayDeque<Triple<String, String, Folder>>,
     ) {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
         // The Bundle-based query is what document providers implement since Android 8 (minSdk).
         val cursor = context.contentResolver.query(childrenUri, projection, null, null)
@@ -100,9 +114,16 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
                 val mime = it.getString(2)
                 if (name.startsWith(".")) continue
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                    pending.add(id to "$prefix$name/")
+                    pending.add(Triple(id, "$prefix$name/", Folder(name, folder)))
                 } else if (isAudioFile(name, mime)) {
-                    found.add(Entry("$prefix$name", id, name))
+                    val modified = if (it.isNull(3)) 0L else it.getLong(3)
+                    found.add(Entry("$prefix$name", id, name, folder, modified.coerceAtLeast(0L)))
+                } else {
+                    val priority = coverPriority(name)
+                    if (priority < folder.coverPriority) {
+                        folder.coverPriority = priority
+                        folder.cover = id
+                    }
                 }
             }
         }
@@ -115,6 +136,10 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         var artist: String? = null
         var album: String? = null
         var duration = 0L
+        var albumArtist: String? = null
+        var trackNumber: Int? = null
+        var discNumber: Int? = null
+        var year: Int? = null
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
@@ -123,6 +148,13 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
             album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
             duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull() ?: 0L
+            albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+            trackNumber = parseNumber(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER))
+            discNumber = parseNumber(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER))
+            year = parseYear(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR),
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
+            )
         } catch (e: RuntimeException) {
             // Unreadable tags: keep fallback values.
         } finally {
@@ -135,8 +167,22 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
             artist = artist?.takeIf { it.isNotBlank() },
             album = album?.takeIf { it.isNotBlank() },
             durationMs = duration,
+            albumArtist = albumArtist?.trim()?.takeIf { it.isNotEmpty() },
+            trackNumber = trackNumber,
+            discNumber = discNumber,
+            year = year,
+            path = entry.path,
+            dateAddedMs = entry.lastModifiedMs,
+            artworkUri = coverOf(entry.folder)?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it) },
         )
     }
+
+    /**
+     * The cover document id for songs in [folder]: its own cover, else (for "CD1"-style disc
+     * folders only) the parent's. Resolved after the scan, so listing order does not matter.
+     */
+    private fun coverOf(folder: Folder): String? =
+        folder.cover ?: folder.parent?.takeIf { isDiscFolderName(folder.name) }?.cover
 
     internal companion object {
         private val AUDIO_EXTENSIONS = setOf(
@@ -156,6 +202,30 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
             }
             left.size - right.size
         }
+
+        private val COVER_NAMES = listOf("cover", "folder", "front", "album", "albumart")
+        private val COVER_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
+        private val DISC_FOLDER = Regex("^(cd|dis[ck])\\s*[0-9]+", RegexOption.IGNORE_CASE)
+
+        /** Index of [name] in [COVER_NAMES] (lower is better), or [Int.MAX_VALUE] if it is no cover image. */
+        internal fun coverPriority(name: String): Int {
+            val extension = name.substringAfterLast('.', "").lowercase()
+            if (extension !in COVER_EXTENSIONS) return Int.MAX_VALUE
+            val index = COVER_NAMES.indexOf(name.substringBeforeLast('.').lowercase())
+            return if (index < 0) Int.MAX_VALUE else index
+        }
+
+        /** True for folders like "CD1", "disc 02" or "Disk2 (bonus)" that split one album. */
+        internal fun isDiscFolderName(name: String): Boolean = DISC_FOLDER.containsMatchIn(name)
+
+        /** "3" or "3/12" -> 3; null for blank, garbage, zero or negative values. */
+        internal fun parseNumber(value: String?): Int? =
+            value?.trim()?.substringBefore('/')?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+
+        /** [year] if it is a positive number, else the leading 4-digit year of [date] ("20040101T..." -> 2004). */
+        internal fun parseYear(year: String?, date: String?): Int? =
+            year?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+                ?: date?.trim()?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }?.toInt()?.takeIf { it > 0 }
 
         /** Playlist formats report audio mime types (e.g. audio/x-mpegurl) but are not songs. */
         private val PLAYLIST_EXTENSIONS = setOf("m3u", "m3u8", "pls", "wpl", "xspf", "cue")

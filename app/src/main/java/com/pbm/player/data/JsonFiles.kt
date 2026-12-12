@@ -55,7 +55,15 @@ internal fun List<Track>.toJsonArray(): JSONArray = JSONArray().also { array ->
                 .put("title", track.title)
                 .put("artist", track.artist)
                 .put("album", track.album)
-                .put("durationMs", track.durationMs),
+                .put("durationMs", track.durationMs)
+                // Newer fields: null / default values are left out to keep big libraries small.
+                .put("albumArtist", track.albumArtist)
+                .put("trackNumber", track.trackNumber)
+                .put("discNumber", track.discNumber)
+                .put("year", track.year)
+                .put("path", track.path.takeIf { it.isNotEmpty() })
+                .put("dateAddedMs", track.dateAddedMs.takeIf { it != 0L })
+                .put("artworkUri", track.artworkUri?.toString()),
         )
     }
 }
@@ -70,8 +78,18 @@ internal fun JSONArray.toTracks(): List<Track> = List(length()) { i ->
         artist = json.optStringOrNull("artist"),
         album = json.optStringOrNull("album"),
         durationMs = json.optLong("durationMs", 0L),
+        // Absent in files written by older versions: fall back to the defaults.
+        albumArtist = json.optStringOrNull("albumArtist"),
+        trackNumber = json.optIntOrNull("trackNumber"),
+        discNumber = json.optIntOrNull("discNumber"),
+        year = json.optIntOrNull("year"),
+        path = json.optStringOrNull("path").orEmpty(),
+        dateAddedMs = json.optLong("dateAddedMs", 0L),
+        artworkUri = json.optStringOrNull("artworkUri")?.toUri(),
     )
 }
 
 /** org.json's optString turns a missing or null value into "" or "null"; keep it null. */
 internal fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else optString(key)
+
+private fun JSONObject.optIntOrNull(key: String): Int? = if (isNull(key)) null else optInt(key)

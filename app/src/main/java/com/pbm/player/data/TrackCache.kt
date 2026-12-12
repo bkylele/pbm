@@ -57,7 +57,7 @@ class TrackCache(context: Context) {
     private companion object {
         const val FILE_NAME = "library_cache.json"
         /** Bump when the format changes; older caches are then ignored and rebuilt. */
-        const val VERSION = 1
+        const val VERSION = 2
         const val KEY_VERSION = "version"
         const val KEY_FOLDER = "folder"
         const val KEY_FOLDER_NAME = "folderName"

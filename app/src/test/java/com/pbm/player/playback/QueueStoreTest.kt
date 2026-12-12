@@ -31,6 +31,13 @@ class QueueStoreTest {
             artist = if (n == 2) null else "Artist",
             album = null,
             durationMs = n * 1_000L,
+            albumArtist = if (n == 1) "Various" else null,
+            trackNumber = n,
+            discNumber = if (n == 3) 2 else null,
+            year = if (n == 2) null else 2000 + n,
+            path = if (n == 1) "" else "Artist/Album/0$n Song.mp3",
+            dateAddedMs = if (n == 1) 0L else n * 1_000_000L,
+            artworkUri = if (n == 2) null else Uri.parse("content://docs/document/cover$n"),
         )
     }
 
@@ -105,6 +112,15 @@ class QueueStoreTest {
     @Test
     fun mediaItemMappingRoundTrips() {
         tracks.forEach { assertEquals(it, it.toMediaItem().toTrack()) }
+    }
+
+    @Test
+    fun loadsAQueueSavedBeforeTheNewFields() {
+        File(context.filesDir, "queue.json").writeText(
+            """{"version":1,"tracks":[{"id":"content://docs/document/old","title":"Old","artist":"A","durationMs":5}]}""",
+        )
+        val saved = store.load()!!
+        assertEquals(listOf(Track("content://docs/document/old", Uri.parse("content://docs/document/old"), "Old", "A", null, 5)), saved.tracks)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.pbm.player.playback
 
+import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.pbm.player.data.Track
@@ -15,9 +16,28 @@ fun Track.toMediaItem(): MediaItem =
                 .setArtist(artist)
                 .setAlbumTitle(album)
                 .setDurationMs(durationMs.takeIf { it > 0 })
+                .setAlbumArtist(albumArtist)
+                .setTrackNumber(trackNumber)
+                .setDiscNumber(discNumber)
+                .setRecordingYear(year)
+                // Wins over the picture ExoPlayer extracts from the file: folder covers are intended.
+                .setArtworkUri(artworkUri)
+                .setExtras(extras())
                 .build(),
         )
         .build()
+
+/** What MediaMetadata has no field for; null when everything is default. */
+private fun Track.extras(): Bundle? {
+    if (path.isEmpty() && dateAddedMs == 0L) return null
+    return Bundle().apply {
+        if (path.isNotEmpty()) putString(EXTRA_PATH, path)
+        if (dateAddedMs != 0L) putLong(EXTRA_DATE_ADDED_MS, dateAddedMs)
+    }
+}
+
+private const val EXTRA_PATH = "path"
+private const val EXTRA_DATE_ADDED_MS = "dateAddedMs"
 
 /** The [Track] a media item was built from, or null if it has no playable uri. */
 fun MediaItem.toTrack(): Track? {
@@ -29,5 +49,12 @@ fun MediaItem.toTrack(): Track? {
         artist = mediaMetadata.artist?.toString(),
         album = mediaMetadata.albumTitle?.toString(),
         durationMs = mediaMetadata.durationMs ?: 0L,
+        albumArtist = mediaMetadata.albumArtist?.toString(),
+        trackNumber = mediaMetadata.trackNumber,
+        discNumber = mediaMetadata.discNumber,
+        year = mediaMetadata.recordingYear,
+        path = mediaMetadata.extras?.getString(EXTRA_PATH).orEmpty(),
+        dateAddedMs = mediaMetadata.extras?.getLong(EXTRA_DATE_ADDED_MS) ?: 0L,
+        artworkUri = mediaMetadata.artworkUri,
     )
 }

@@ -8,6 +8,8 @@ import android.provider.DocumentsContract.Document
 import com.pbm.player.testing.FakeDocuments
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -112,6 +114,119 @@ class FolderTrackSourceTest {
     @Test
     fun namesTheFolder() {
         assertEquals("Music", runBlocking { FolderTrackSource(context, tree).name() })
+    }
+
+    private fun tag(id: String, key: Int, value: String) =
+        ShadowMediaMetadataRetriever.addMetadata(DataSource.toDataSource(context, docUri(id)), key, value)
+
+    @Test
+    fun readsTheNewTags() {
+        tag("root/b.mp3", MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST, " Various ")
+        tag("root/b.mp3", MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER, "3/12")
+        tag("root/b.mp3", MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER, "1/2")
+        tag("root/b.mp3", MediaMetadataRetriever.METADATA_KEY_YEAR, "1999")
+        tag("root/odd.ogg", MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST, "  ")
+        tag("root/odd.ogg", MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER, "0")
+        tag("root/odd.ogg", MediaMetadataRetriever.METADATA_KEY_DATE, "20040101T000000.000Z")
+        val byName = load().associateBy { it.title }
+        with(byName.getValue("b")) {
+            assertEquals("Various", albumArtist)
+            assertEquals(3, trackNumber)
+            assertEquals(1, discNumber)
+            assertEquals(1999, year)
+        }
+        with(byName.getValue("odd")) {
+            assertNull(albumArtist)
+            assertNull(trackNumber)
+            assertNull(discNumber)
+            assertEquals(2004, year)
+        }
+    }
+
+    @Test
+    fun fillsPathAndDateFromTheLastModifiedTime() {
+        FakeDocuments.modified("root/Album/Disc 2/x.m4a", 1_700_000_000_000L)
+        val byName = load().associateBy { it.title }
+        assertEquals("Album/Disc 2/x.m4a", byName.getValue("x").path)
+        assertEquals("b.mp3", byName.getValue("b").path)
+        assertEquals(1_700_000_000_000L, byName.getValue("x").dateAddedMs)
+        assertEquals(0L, byName.getValue("b").dateAddedMs)
+    }
+
+    private fun covers(): Map<String, Uri?> = load().associate { it.title to it.artworkUri }
+
+    @Test
+    fun usesTheFoldersOwnCoverAndTheHighestPriorityName() {
+        FakeDocuments.dir("root", "Music", "b.mp3" to MP3, "Album" to DIR)
+        FakeDocuments.dir(
+            "root/Album", "Album", "01 first.mp3" to MP3,
+            "Album.png" to "image/png", "FOLDER.JPEG" to "image/jpeg", "Front.webp" to "image/webp", "notes.jpg" to "image/jpeg",
+        )
+        val covers = covers()
+        assertEquals(docUri("root/Album/FOLDER.JPEG"), covers["01 first"])
+        assertNull(covers["b"])
+    }
+
+    @Test
+    fun acceptsEveryNameAndExtension() {
+        listOf("Cover.JPG", "folder.png", "front.webp", "album.jpeg", "AlbumArt.jpg").forEach { image ->
+            FakeDocuments.dir("root", "Music", "a.mp3" to MP3, image to "image/jpeg")
+            assertEquals(image, docUri("root/$image"), covers()["a"])
+        }
+        FakeDocuments.dir("root", "Music", "a.mp3" to MP3, "cover.gif" to "image/gif", "cover.jpg.txt" to "text/plain")
+        assertNull(covers()["a"])
+    }
+
+    @Test
+    fun discFolderFallsBackToTheParentCoverButOnlyOneLevel() {
+        FakeDocuments.dir("root", "Music", "Artist" to DIR, "folder.jpg" to "image/jpeg")
+        FakeDocuments.dir("root/Artist", "Artist", "Album" to DIR, "Single" to DIR)
+        FakeDocuments.dir("root/Artist/Album", "Album", "CD1" to DIR, "cd 2" to DIR, "Bonus" to DIR, "cover.png" to "image/png")
+        FakeDocuments.dir("root/Artist/Album/CD1", "CD1", "one.mp3" to MP3)
+        FakeDocuments.dir("root/Artist/Album/cd 2", "cd 2", "two.mp3" to MP3, "front.jpg" to "image/jpeg")
+        FakeDocuments.dir("root/Artist/Album/Bonus", "Bonus", "bonus.mp3" to MP3)
+        FakeDocuments.dir("root/Artist/Single", "Single", "single.mp3" to MP3)
+        val covers = covers()
+        assertEquals(docUri("root/Artist/Album/cover.png"), covers["one"]) // disc folder inherits
+        assertEquals(docUri("root/Artist/Album/cd 2/front.jpg"), covers["two"]) // own cover wins
+        assertNull(covers["bonus"]) // not a disc folder name
+        assertNull(covers["single"]) // the artist's folder.jpg is not inherited
+    }
+
+    @Test
+    fun coverFilesAreNotTracks() {
+        FakeDocuments.dir("root", "Music", "a.mp3" to MP3, "cover.jpg" to "image/jpeg")
+        assertEquals(listOf("a"), load().map { it.title })
+    }
+
+    @Test
+    fun discFolderNamesAreRecognised() {
+        listOf("CD1", "cd 2", "Disc 01", "Disk2 (bonus)", "DISC3").forEach { assertTrue(it, FolderTrackSource.isDiscFolderName(it)) }
+        listOf("Discography", "CD", "Album CD1", "Disc", "Bonus").forEach { assertFalse(it, FolderTrackSource.isDiscFolderName(it)) }
+    }
+
+    @Test
+    fun parsesTagNumbersLeniently() {
+        assertEquals(3, FolderTrackSource.parseNumber("3"))
+        assertEquals(3, FolderTrackSource.parseNumber(" 3/12 "))
+        assertNull(FolderTrackSource.parseNumber(null))
+        assertNull(FolderTrackSource.parseNumber(""))
+        assertNull(FolderTrackSource.parseNumber("abc"))
+        assertNull(FolderTrackSource.parseNumber("0"))
+        assertNull(FolderTrackSource.parseNumber("-2"))
+        assertNull(FolderTrackSource.parseNumber("/12"))
+    }
+
+    @Test
+    fun parsesYearsWithFallbackToTheDate() {
+        assertEquals(1999, FolderTrackSource.parseYear("1999", null))
+        assertEquals(2004, FolderTrackSource.parseYear(null, "20040101T000000.000Z"))
+        assertEquals(2004, FolderTrackSource.parseYear("0", "2004-05-06"))
+        assertEquals(2004, FolderTrackSource.parseYear(" ", " 2004"))
+        assertNull(FolderTrackSource.parseYear(null, "abcd"))
+        assertNull(FolderTrackSource.parseYear(null, "20"))
+        assertNull(FolderTrackSource.parseYear("-5", "0000"))
+        assertNull(FolderTrackSource.parseYear(null, null))
     }
 
     private companion object {
