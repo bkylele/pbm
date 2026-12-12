@@ -42,6 +42,12 @@ class FakeDocuments : DocumentsProvider() {
             Robolectric.buildContentProvider(FakeDocuments::class.java).create(info)
         }
 
+        /** Also lists the existing document [targetId] inside folder [parentId] (a link). */
+        fun link(parentId: String, targetId: String) {
+            val parent = docs.getValue(parentId)
+            docs[parentId] = Doc(parent.name, parent.mime, parent.children + targetId)
+        }
+
         fun dir(id: String, name: String, vararg children: Pair<String, String>) {
             docs[id] = Doc(name, Document.MIME_TYPE_DIR, children.map { "$id/${it.first}" })
             children.filter { it.second != Document.MIME_TYPE_DIR }.forEach { (child, mime) ->

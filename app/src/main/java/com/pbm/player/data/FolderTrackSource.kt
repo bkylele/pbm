@@ -60,9 +60,12 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         // Pairs of (document id, relative folder path prefix).
         val pending = ArrayDeque<Pair<String, String>>()
         pending.add(rootId to "")
+        // Providers with links can contain folder loops; list each folder once.
+        val visited = mutableSetOf<String>()
         while (pending.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             val (dirId, prefix) = pending.removeFirst()
+            if (!visited.add(dirId)) continue
             try {
                 listChildren(dirId, prefix, found, pending)
             } catch (e: SecurityException) {

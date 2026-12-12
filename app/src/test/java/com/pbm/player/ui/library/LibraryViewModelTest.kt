@@ -78,6 +78,23 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun aSavedFolderStartsInTheLoadingStateWithoutFlashingTheNoFolderScreen() {
+        val vm = viewModel()
+        // Nothing has run on the main thread yet.
+        assertTrue(vm.state.value.isLoading)
+        next.complete(tracks)
+        waitUntil { vm.state.value.tracks == tracks }
+    }
+
+    @Test
+    fun duplicateIdsAreListedOnce() {
+        next.complete(tracks + tracks.first().copy(title = "Same file, other folder"))
+        val vm = viewModel()
+        waitUntil { !vm.state.value.isLoading }
+        assertEquals(tracks, vm.state.value.tracks)
+    }
+
+    @Test
     fun firstScanShowsProgressThenTracksAndCachesThem() {
         val vm = viewModel()
         waitUntil { vm.state.value.isLoading && vm.state.value.scanProgress != null }

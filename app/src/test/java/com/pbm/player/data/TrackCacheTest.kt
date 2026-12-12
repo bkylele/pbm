@@ -64,6 +64,13 @@ class TrackCacheTest {
     }
 
     @Test
+    fun keepsAUriThatDiffersFromTheId() = runBlocking {
+        val track = Track("custom-id-1", Uri.parse("content://elsewhere/song.mp3"), "Song")
+        cache.save(folder, "Music", listOf(track))
+        assertEquals(listOf(track), cache.load(folder)!!.tracks)
+    }
+
+    @Test
     fun ignoresCacheOfAnotherFolder() = runBlocking {
         cache.save(folder, "Music", tracks)
         assertNull(cache.load(Uri.parse("content://com.android.externalstorage.documents/tree/primary%3APodcasts")))

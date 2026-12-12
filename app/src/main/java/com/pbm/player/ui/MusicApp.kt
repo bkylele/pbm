@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
+import kotlinx.coroutines.delay
 
 /** Navigation destinations. Extension point: new screens (settings, albums, ...) get a route here. */
 object Routes {
@@ -59,6 +61,15 @@ fun MusicApp(
     val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val showMiniPlayer = hasTrack && backStackEntry?.destination?.route != Routes.NOW_PLAYING
+
+    // After Android recreates the app, the back stack can reopen on Now Playing before the saved
+    // queue is back, or with none at all: return to the library if no song shows up soon.
+    LaunchedEffect(hasTrack) {
+        if (!hasTrack) {
+            delay(EMPTY_NOW_PLAYING_GRACE_MS)
+            if (navController.currentDestination?.route == Routes.NOW_PLAYING) navController.popBackStack()
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(libraryViewModel::onFolderSelected)
@@ -120,3 +131,5 @@ fun MusicApp(
         }
     }
 }
+
+private const val EMPTY_NOW_PLAYING_GRACE_MS = 1_500L

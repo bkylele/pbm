@@ -83,6 +83,12 @@ class FolderTrackSourceTest {
     }
 
     @Test
+    fun survivesAFolderLoop() {
+        FakeDocuments.link("root/Album/Disc 2", "root")
+        assertEquals(listOf("01 first", "02 second", "x", "b", "odd"), load().map { it.title })
+    }
+
+    @Test
     fun skipsAnUnreadableSubfolder() {
         FakeDocuments.failing += "root/Album"
         assertEquals(listOf("b", "odd"), load().map { it.title })

@@ -52,7 +52,11 @@ class LibraryViewModel(
     private var shownFolder: Uri? = null
 
     init {
-        preferences.folderUri?.let { scan(it) }
+        preferences.folderUri?.let { folder ->
+            // Show "loading" right away instead of the no-folder screen while the cache is read.
+            _state.value = LibraryUiState(isLoading = true)
+            scan(folder)
+        }
     }
 
     /** Called with the tree uri returned by the system folder picker. */
@@ -103,13 +107,15 @@ class LibraryViewModel(
             try {
                 val name = source.name() ?: folder.lastPathSegment
                 _state.update { it.copy(folderName = name) }
+                // Ids must be unique (they key the list and the queue); a provider can list one
+                // document in several folders (e.g. cloud drives), so keep the first of each.
                 val tracks = source.loadTracks { progress ->
                     // Reported from worker threads, possibly late or out of order: ignore a
                     // cancelled scan and never move the progress backwards.
                     if (thisScan.isActive) {
                         _state.update { it.copy(scanProgress = it.scanProgress.coerceAtLeastDone(progress)) }
                     }
-                }
+                }.distinctBy { it.id }
                 _state.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
                 // An empty result (e.g. an unmounted SD card) must not replace a good cache.
                 if (tracks.isNotEmpty()) cache.save(folder, name, tracks)

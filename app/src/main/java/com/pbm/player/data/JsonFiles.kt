@@ -50,7 +50,8 @@ internal fun List<Track>.toJsonArray(): JSONArray = JSONArray().also { array ->
         array.put(
             JSONObject()
                 .put("id", track.id)
-                .put("uri", track.uri.toString())
+                // Usually the id is the uri itself; store it once to keep big libraries small.
+                .put("uri", track.uri.toString().takeIf { it != track.id })
                 .put("title", track.title)
                 .put("artist", track.artist)
                 .put("album", track.album)
@@ -64,7 +65,7 @@ internal fun JSONArray.toTracks(): List<Track> = List(length()) { i ->
     val json = getJSONObject(i)
     Track(
         id = json.getString("id"),
-        uri = json.getString("uri").toUri(),
+        uri = (json.optStringOrNull("uri") ?: json.getString("id")).toUri(),
         title = json.getString("title"),
         artist = json.optStringOrNull("artist"),
         album = json.optStringOrNull("album"),
