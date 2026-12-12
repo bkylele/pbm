@@ -2,10 +2,14 @@ package com.pbm.player.ui
 
 import android.app.Application
 import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.provider.DocumentsContract
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +21,7 @@ import com.pbm.player.testing.FakeDocuments
 import com.pbm.player.testing.startBindablePlaybackService
 import java.io.File
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -25,11 +30,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowMediaMetadataRetriever
+import org.robolectric.shadows.util.DataSource
 
 /**
  * The whole app under Robolectric: the real activity, view models and playback service, with a
- * folder served by [FakeDocuments]. Songs can't actually be decoded here, so the flow checks
- * the UI: library -> tap a song -> mini player -> Now Playing -> back.
+ * folder served by [FakeDocuments]. Songs can't actually be decoded here, so the flows check
+ * the UI: library -> tap a song -> mini player -> Now Playing -> back, and the tabs, sorting and
+ * album / artist pages built from fake tags.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -81,6 +89,72 @@ class AppFlowTest {
             compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
         }
     }
+
+    @Test
+    fun browseAlbumsAndArtistsAndSortSongs() {
+        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR, "Gamma.mp3" to "audio/mpeg")
+        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")
+        // An album title with characters that need escaping in a navigation route.
+        tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold/Silver 100%", track = 2)
+        tag("music/Gold/b.mp3", "Beta", "Amy", "Gold/Silver 100%", track = 1)
+        tag("music/Gamma.mp3", "Gamma", "Zed", "Other", track = 1)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("3 songs")
+
+            // Reversing the title order puts Gamma above Alpha.
+            assertTrue(top("Alpha") < top("Gamma"))
+            compose.onNodeWithContentDescription("Sort by Title, ascending").performClick()
+            compose.onNodeWithText("Reverse order").performClick()
+            compose.waitUntil(TIMEOUT_MS) { top("Gamma") < top("Alpha") }
+
+            // Albums tab -> album: songs in track-number order, with the artist linked.
+            compose.onNodeWithText("Albums").performClick()
+            waitForText("2 albums")
+            compose.onNodeWithText("Gold/Silver 100%").performClick()
+            waitForText("Beta")
+            assertTrue(top("Beta") < top("Alpha"))
+            compose.onNodeWithText("Play").performClick()
+            // The mini player (with its own artwork) appears under the album's cover.
+            compose.waitUntil(TIMEOUT_MS) {
+                compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().size == 2
+            }
+
+            // Album -> its artist: their album and both songs.
+            // (The first "Amy" is the album's artist line; the rows and mini player show it too.)
+            compose.onAllNodesWithText("Amy").onFirst().performClick()
+            waitForText("1 album · 2 songs")
+            compose.onNodeWithText("Songs").assertIsDisplayed()
+
+            // Back twice to the library, then the Artists tab.
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForText("Gold/Silver 100%")
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForText("2 albums")
+            compose.onNodeWithText("Artists").performClick()
+            waitForText("2 artists")
+            compose.onNodeWithText("Zed").performClick()
+            waitForText("Gamma")
+            compose.onNodeWithText("1 album · 1 song").assertIsDisplayed()
+        }
+    }
+
+    private fun tag(id: String, title: String, artist: String, album: String, track: Int) {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(FakeDocuments.treeUri("music"), id)
+        val source = DataSource.toDataSource(app, uri)
+        mapOf(
+            MediaMetadataRetriever.METADATA_KEY_TITLE to title,
+            MediaMetadataRetriever.METADATA_KEY_ARTIST to artist,
+            MediaMetadataRetriever.METADATA_KEY_ALBUM to album,
+            MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER to "$track",
+        ).forEach { (key, value) -> ShadowMediaMetadataRetriever.addMetadata(source, key, value) }
+    }
+
+    private fun waitForText(text: String) =
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Vertical position of the node showing [text], to check the order of list rows. */
+    private fun top(text: String): Float = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
 
     private companion object {
         const val TIMEOUT_MS = 10_000L

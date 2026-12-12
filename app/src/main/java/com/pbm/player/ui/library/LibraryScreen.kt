@@ -1,6 +1,7 @@
 package com.pbm.player.ui.library
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -32,9 +41,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -43,15 +55,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
+import com.pbm.player.data.Album
+import com.pbm.player.data.AlbumSortKey
+import com.pbm.player.data.Artist
+import com.pbm.player.data.ArtistSortKey
+import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
+import com.pbm.player.data.SongSortKey
+import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.ui.theme.PbmTheme
+import kotlinx.coroutines.launch
 
 /**
- * Library screen: top bar plus one of the states below. Stateless.
+ * Library screen: top bar, then either a status (no folder, scanning, error, no songs) or the
+ * Songs / Albums / Artists tabs. Stateless.
  *
- * Extension points: top bar actions, [LibraryHeader] (sort/filter chips), the per-state
- * composables, and [TrackRow]'s trailing slot.
+ * Extension points: top bar actions, [LibraryTab] (new tabs such as Folders or Genres), each
+ * tab's header row, and the row composables ([TrackRow], [AlbumCard], [ArtistRow]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +85,11 @@ fun LibraryScreen(
     onShufflePlay: () -> Unit,
     onPlayAll: () -> Unit,
     modifier: Modifier = Modifier,
+    onAlbumClick: (Album) -> Unit = {},
+    onArtistClick: (Artist) -> Unit = {},
+    onSongSortChange: (SortOrder<SongSortKey>) -> Unit = {},
+    onAlbumSortChange: (SortOrder<AlbumSortKey>) -> Unit = {},
+    onArtistSortChange: (SortOrder<ArtistSortKey>) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     // Side insets (navigation bar or camera cutout in landscape) for everything; the top bar
@@ -101,15 +127,29 @@ fun LibraryScreen(
             state.errorMessage != null ->
                 ErrorState(state.errorMessage, onRescan, onChooseFolder, bodyModifier, contentPadding)
             state.tracks.isEmpty() -> NoTracksState(onChooseFolder, bodyModifier, contentPadding)
-            else -> TrackList(
-                tracks = state.tracks,
-                currentTrackId = currentTrackId,
-                onTrackClick = onTrackClick,
-                onShufflePlay = onShufflePlay,
-                onPlayAll = onPlayAll,
-                modifier = bodyModifier,
-                contentPadding = contentPadding,
-            )
+            else -> {
+                val pagerState = rememberPagerState { LibraryTab.entries.size }
+                LibraryTabRow(pagerState)
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = bodyModifier,
+                    key = { LibraryTab.entries[it].name },
+                ) { page ->
+                    when (LibraryTab.entries[page]) {
+                        LibraryTab.Songs -> SongsTab(
+                            state = state,
+                            currentTrackId = currentTrackId,
+                            onTrackClick = onTrackClick,
+                            onShufflePlay = onShufflePlay,
+                            onPlayAll = onPlayAll,
+                            onSortChange = onSongSortChange,
+                            contentPadding = contentPadding,
+                        )
+                        LibraryTab.Albums -> AlbumsTab(state, onAlbumClick, onAlbumSortChange, contentPadding)
+                        LibraryTab.Artists -> ArtistsTab(state, onArtistClick, onArtistSortChange, contentPadding)
+                    }
+                }
+            }
         }
     }
 }
@@ -229,36 +269,135 @@ private fun NoTracksState(
     }
 }
 
+/** The library's tabs, in order. Extension point: a new tab is a new entry plus its page. */
+enum class LibraryTab(@param:StringRes val title: Int) {
+    Songs(R.string.library_tab_songs),
+    Albums(R.string.library_tab_albums),
+    Artists(R.string.library_tab_artists),
+}
+
 @Composable
-private fun TrackList(
-    tracks: List<Track>,
-    currentTrackId: String?,
-    onTrackClick: (Int) -> Unit,
-    onShufflePlay: () -> Unit,
-    onPlayAll: () -> Unit,
-    modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(),
-) {
-    LazyColumn(modifier = modifier, contentPadding = contentPadding) {
-        item(key = "header", contentType = "header") {
-            LibraryHeader(
-                trackCount = tracks.size,
-                onShufflePlay = onShufflePlay,
-                onPlay = onPlayAll,
-            )
-        }
-        itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-            TrackRow(
-                track = track,
-                isCurrent = track.id == currentTrackId,
-                onClick = { onTrackClick(index) },
+private fun LibraryTabRow(pagerState: PagerState) {
+    val scope = rememberCoroutineScope()
+    PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
+        LibraryTab.entries.forEachIndexed { index, tab ->
+            Tab(
+                selected = pagerState.currentPage == index,
+                onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                text = { Text(stringResource(tab.title)) },
             )
         }
     }
 }
 
+@Composable
+private fun SongsTab(
+    state: LibraryUiState,
+    currentTrackId: String?,
+    onTrackClick: (Int) -> Unit,
+    onShufflePlay: () -> Unit,
+    onPlayAll: () -> Unit,
+    onSortChange: (SortOrder<SongSortKey>) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item(key = "header", contentType = "header") {
+            LibraryHeader(
+                trackCount = state.tracks.size,
+                onShufflePlay = onShufflePlay,
+                onPlay = onPlayAll,
+                sortButton = {
+                    SortButton(state.songSort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
+                },
+            )
+        }
+        itemsIndexed(state.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
+            TrackRow(
+                track = track,
+                isCurrent = track.id == currentTrackId,
+                onClick = { onTrackClick(index) },
+                artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlbumsTab(
+    state: LibraryUiState,
+    onAlbumClick: (Album) -> Unit,
+    onSortChange: (SortOrder<AlbumSortKey>) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 150.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 8.dp,
+            end = 8.dp,
+            bottom = contentPadding.calculateBottomPadding(),
+        ),
+    ) {
+        item(key = "header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) {
+            CountAndSortRow(
+                count = pluralStringResource(R.plurals.library_album_count, state.albums.size, state.albums.size),
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                SortButton(state.albumSort, AlbumSortKey.entries, { sortLabel(it) }, onSortChange)
+            }
+        }
+        items(state.albums, key = { it.id }, contentType = { "album" }) { album ->
+            AlbumCard(album = album, onClick = { onAlbumClick(album) })
+        }
+    }
+}
+
+@Composable
+private fun ArtistsTab(
+    state: LibraryUiState,
+    onArtistClick: (Artist) -> Unit,
+    onSortChange: (SortOrder<ArtistSortKey>) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item(key = "header", contentType = "header") {
+            CountAndSortRow(
+                count = pluralStringResource(R.plurals.library_artist_count, state.artists.size, state.artists.size),
+                modifier = Modifier.padding(start = 16.dp),
+            ) {
+                SortButton(state.artistSort, ArtistSortKey.entries, { sortLabel(it) }, onSortChange)
+            }
+        }
+        items(state.artists, key = { it.id }, contentType = { "artist" }) { artist ->
+            ArtistRow(artist = artist, onClick = { onArtistClick(artist) })
+        }
+    }
+}
+
+/** A count ("120 albums") on the left and a sort button on the right; the first row of each tab. */
+@Composable
+fun CountAndSortRow(
+    count: String,
+    modifier: Modifier = Modifier,
+    sortButton: @Composable () -> Unit,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            count,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        sortButton()
+    }
+}
+
 /**
- * Song count plus Shuffle / Play buttons. Extension point: sort and filter chips go here.
+ * The Songs tab's header: song count, sort button, and Shuffle / Play buttons.
+ * Extension point: filter chips go here.
  */
 @Composable
 fun LibraryHeader(
@@ -266,27 +405,34 @@ fun LibraryHeader(
     onShufflePlay: () -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
+    sortButton: @Composable () -> Unit = {},
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            pluralStringResource(R.plurals.library_song_count, trackCount, trackCount),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Column(modifier = modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        CountAndSortRow(
+            count = pluralStringResource(R.plurals.library_song_count, trackCount, trackCount),
+            modifier = Modifier.padding(start = 16.dp),
+            sortButton = sortButton,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onShufflePlay, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.Shuffle, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.library_shuffle))
-            }
-            FilledTonalButton(onClick = onPlay, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.library_play))
-            }
+        PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlay)
+    }
+}
+
+/** Shuffle and Play side by side, for the library, an album or an artist. */
+@Composable
+fun PlayButtons(onShufflePlay: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Button(onClick = onShufflePlay, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.Shuffle, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.library_shuffle))
+        }
+        FilledTonalButton(onClick = onPlay, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.library_play))
         }
     }
 }
@@ -297,12 +443,15 @@ private val previewTracks = listOf(
     Track("3", Uri.EMPTY, "Untitled", null, null, 0),
 )
 
-private val previewState = LibraryUiState(
-    folderName = "Music",
-    tracks = previewTracks,
-    isLoading = false,
-    errorMessage = null,
-)
+private val previewState = MusicLibrary(previewTracks).let { library ->
+    LibraryUiState(
+        folderName = "Music",
+        library = library,
+        tracks = previewTracks,
+        albums = library.albums,
+        artists = library.artists,
+    )
+}
 
 @Composable
 private fun PreviewLibrary(state: LibraryUiState) {

@@ -27,11 +27,11 @@ import com.pbm.player.ui.components.formatDuration
 import com.pbm.player.ui.theme.PbmTheme
 
 /**
- * One song in the library list.
+ * One song in a list: artwork, title, "artist • album" and duration.
  *
- * Extension points: [trailingContent] (e.g. a "more" menu button), [onLongClick] (e.g. a
- * context menu), and the leading [Artwork]
- * (pass real embedded art once the data layer provides it).
+ * Extension points: [leadingContent] (the album screen shows track numbers there),
+ * [subtitle], [trailingContent] (e.g. a "more" menu button) and [onLongClick] (e.g. a context
+ * menu).
  */
 @Composable
 fun TrackRow(
@@ -40,6 +40,15 @@ fun TrackRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    subtitle: String = defaultSubtitle(track),
+    /** What [Artwork] shows. Lists pass the album's artwork so one album's songs share one image. */
+    artwork: Any? = track.artwork,
+    leadingContent: @Composable () -> Unit = {
+        Artwork(
+            model = artwork,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+        )
+    },
     trailingContent: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -63,22 +72,11 @@ fun TrackRow(
         }
     },
 ) {
-    val unknownArtist = stringResource(R.string.library_unknown_artist)
-    val subtitle = listOfNotNull(
-        track.artist?.takeIf { it.isNotBlank() },
-        track.album?.takeIf { it.isNotBlank() },
-    ).joinToString(" • ").ifEmpty { unknownArtist }
-
     ListItem(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier,
-        leadingContent = {
-            Artwork(
-                model = track.artwork,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
-            )
-        },
+        leadingContent = leadingContent,
         supportingContent = {
             Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
@@ -91,6 +89,13 @@ fun TrackRow(
             color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified,
         )
     }
+}
+
+/** "Artist • Album", or "Unknown artist" when the song has neither tag. */
+@Composable
+private fun defaultSubtitle(track: Track): String {
+    val unknownArtist = stringResource(R.string.library_unknown_artist)
+    return listOfNotNull(track.artist, track.album).joinToString(" • ").ifEmpty { unknownArtist }
 }
 
 @Preview(showBackground = true)

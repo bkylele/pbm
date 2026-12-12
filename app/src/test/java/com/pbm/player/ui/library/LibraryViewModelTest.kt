@@ -5,8 +5,12 @@ import android.content.Context
 import android.net.Uri
 import android.os.Looper
 import com.pbm.player.R
+import com.pbm.player.data.AlbumSortKey
+import com.pbm.player.data.ArtistSortKey
 import com.pbm.player.data.LibraryPreferences
 import com.pbm.player.data.ScanProgress
+import com.pbm.player.data.SongSortKey
+import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.data.TrackCache
 import com.pbm.player.data.TrackSource
@@ -127,8 +131,13 @@ class LibraryViewModelTest {
         waitUntil { vm.state.value.isRefreshing }
         assertEquals(tracks.take(2), vm.state.value.tracks)
         assertFalse(vm.state.value.isLoading)
+        val before = System.currentTimeMillis()
         next.complete(tracks)
-        waitUntil { vm.state.value.tracks == tracks && !vm.state.value.isRefreshing }
+        waitUntil { vm.state.value.tracks.map { it.id } == tracks.map { it.id } && !vm.state.value.isRefreshing }
+        // The song that wasn't in the cache joined the library just now; the others keep theirs.
+        val (first, second, third) = vm.state.value.tracks
+        assertEquals(listOf(0L, 0L), listOf(first.dateAddedMs, second.dateAddedMs))
+        assertTrue(third.dateAddedMs >= before)
     }
 
     @Test
@@ -170,5 +179,43 @@ class LibraryViewModelTest {
         waitUntil { !vm.state.value.isRefreshing && vm.state.value.tracks.isEmpty() }
         assertTrue(vm.state.value.errorMessage == null)
         assertEquals(tracks, cachedTracks())
+    }
+
+    @Test
+    fun songsAlbumsAndArtistsFollowTheChosenSortOrdersWhichAreRemembered() {
+        fun song(n: Int, title: String, artist: String, album: String, year: Int) =
+            Track("content://test/s$n", Uri.parse("content://test/s$n"), title, artist, album, year = year, path = "$album/$n.mp3")
+        val songs = listOf(
+            song(1, "Bravo", "Zed", "Late", 2020),
+            song(2, "Alpha", "Amy", "Early", 1999),
+            song(3, "Charlie", "Amy", "Middle", 2010),
+        )
+        val vm = viewModel()
+        next.complete(songs)
+        waitUntil { vm.state.value.tracks.size == 3 }
+        with(vm.state.value) {
+            assertEquals(listOf("Alpha", "Bravo", "Charlie"), tracks.map { it.title })
+            assertEquals(listOf("Early", "Late", "Middle"), albums.map { it.title })
+            assertEquals(listOf("Amy", "Zed"), artists.map { it.name })
+            assertEquals(3, library.tracks.size)
+        }
+
+        vm.setSongSort(SortOrder(SongSortKey.Year, reversed = true))
+        vm.setAlbumSort(SortOrder(AlbumSortKey.Year))
+        vm.setArtistSort(SortOrder(ArtistSortKey.SongCount, reversed = true))
+        waitUntil { vm.state.value.tracks.first().title == "Bravo" }
+        with(vm.state.value) {
+            assertEquals(listOf("Bravo", "Charlie", "Alpha"), tracks.map { it.title })
+            assertEquals(listOf("Early", "Middle", "Late"), albums.map { it.title })
+            assertEquals(listOf("Amy", "Zed"), artists.map { it.name })
+        }
+
+        // A new view model (e.g. after the app restarts) starts with the same orders.
+        val restarted = LibraryViewModel(app) { source }
+        with(restarted.state.value) {
+            assertEquals(SortOrder(SongSortKey.Year, reversed = true), songSort)
+            assertEquals(SortOrder(AlbumSortKey.Year), albumSort)
+            assertEquals(SortOrder(ArtistSortKey.SongCount, reversed = true), artistSort)
+        }
     }
 }

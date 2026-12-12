@@ -42,6 +42,12 @@ class MusicLibrary(
     /** The artist with [id], or null if there is none (for example after a rescan). */
     fun artist(id: String): Artist? = artistsById[id]
 
+    /**
+     * The artist whose tag is [name] (ignoring case and surrounding whitespace), or null if no
+     * song has it. For linking an album's artist to their page.
+     */
+    fun artistNamed(name: String?): Artist? = name.cleaned()?.let { artist(artistKey(it)) }
+
     /** The album [track] belongs to, or null if [track] is not in this library. */
     fun albumOf(track: Track): Album? = albumsByTrackId[track.id]
 
@@ -108,8 +114,8 @@ internal fun albumKey(track: Track): String {
     return track.album.normalized() + KEY_SEPARATOR + owner
 }
 
-/** Which artist [track] belongs to; "" for the unknown artist. */
-private fun artistKey(track: Track): String = track.artist.normalized()
+/** The id of the artist tagged [artist]. Prefixed so even the unknown artist's id is not empty (ids go into navigation routes). */
+private fun artistKey(artist: String?): String = "artist:" + artist.normalized()
 
 /** Control character that cannot appear in a title, so two keys never run together ambiguously. */
 private const val KEY_SEPARATOR = "\u001F"
@@ -153,13 +159,13 @@ private fun buildAlbums(tracks: List<Track>): List<Album> {
 
 private fun buildArtists(tracks: List<Track>, albums: List<Album>): List<Artist> {
     val names = LinkedHashMap<String, String?>() // key -> name as written in the first song
-    for (track in tracks) names.putIfAbsent(artistKey(track), track.artist.cleaned())
+    for (track in tracks) names.putIfAbsent(artistKey(track.artist), track.artist.cleaned())
     val songs = HashMap<String, MutableList<Track>>()
     val artistAlbums = HashMap<String, MutableList<Album>>()
     // Walking the albums in artist-album order fills every artist's lists in the right order.
     for (album in sortAlbumsForArtist(albums)) {
         for (track in album.tracks) {
-            val key = artistKey(track)
+            val key = artistKey(track.artist)
             songs.getOrPut(key) { ArrayList() }.add(track)
             val list = artistAlbums.getOrPut(key) { ArrayList() }
             if (list.lastOrNull() !== album) list.add(album)

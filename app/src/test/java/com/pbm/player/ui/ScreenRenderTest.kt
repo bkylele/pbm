@@ -16,16 +16,26 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import com.pbm.player.data.Album
+import com.pbm.player.data.Artist
+import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
+import com.pbm.player.data.SongSortKey
+import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
+import com.pbm.player.data.sortSongs
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.RepeatMode
+import com.pbm.player.ui.library.AlbumScreen
+import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.player.MiniPlayer
@@ -33,10 +43,12 @@ import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -74,10 +86,11 @@ class ScreenRenderTest {
         var clickedIndex = -1
         var shuffled = false
         var playedAll = false
+        val state = libraryState()
         render("library", darkTheme = false) {
             LibraryScreen(
-                state = LibraryUiState(folderName = "Music", tracks = tracks),
-                currentTrackId = "2",
+                state = state,
+                currentTrackId = state.tracks[1].id,
                 onChooseFolder = {},
                 onRescan = {},
                 onTrackClick = { clickedIndex = it },
@@ -85,13 +98,117 @@ class ScreenRenderTest {
                 onPlayAll = { playedAll = true },
             )
         }
-        compose.onNodeWithText("3 songs").assertIsDisplayed()
+        compose.onNodeWithText("${state.tracks.size} songs").assertIsDisplayed()
         compose.onNodeWithText("Shuffle").performClick()
         compose.onNodeWithText("Play").performClick()
-        compose.onNodeWithText("First Song").performClick()
+        compose.onNodeWithText(state.tracks[0].title).performClick()
         assertEquals(true, shuffled)
         assertEquals(true, playedAll)
         assertEquals(0, clickedIndex)
+    }
+
+    @Test
+    fun sortMenu() {
+        var order: SortOrder<SongSortKey>? = null
+        compose.setContent {
+            PbmTheme(darkTheme = false, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    LibraryScreen(libraryState(), null, {}, {}, {}, {}, {}, onSongSortChange = { order = it })
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Sort by Title, ascending").performClick()
+        snapshot("library_sort_menu", waitForImages = true)
+        compose.onNodeWithText("Year").performClick()
+        assertEquals(SortOrder(SongSortKey.Year), order)
+        compose.onNodeWithContentDescription("Sort by Title, ascending").performClick()
+        compose.onNodeWithText("Reverse order").performClick()
+        assertEquals(SortOrder(SongSortKey.Title, reversed = true), order)
+    }
+
+    @Test
+    fun libraryAlbumsAndArtistsTabs() {
+        var album: Album? = null
+        var artist: Artist? = null
+        val state = libraryState()
+        compose.setContent {
+            PbmTheme(darkTheme = true, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    LibraryScreen(
+                        state, null, {}, {}, {}, {}, {},
+                        onAlbumClick = { album = it },
+                        onArtistClick = { artist = it },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Albums").performClick()
+        compose.onNodeWithText("${state.albums.size} albums").assertIsDisplayed()
+        snapshot("library_albums", waitForImages = true)
+        compose.onNodeWithText("Northern Lights").performClick()
+        assertEquals("Northern Lights", album?.title)
+
+        compose.onNodeWithText("Artists").performClick()
+        compose.onNodeWithText("${state.artists.size} artists").assertIsDisplayed()
+        snapshot("library_artists", waitForImages = true)
+        compose.onNodeWithText("The Coastlines").performClick()
+        assertEquals("The Coastlines", artist?.name)
+    }
+
+    @Test
+    fun albumScreen() {
+        val album = libraryState().library.albums.first { it.title == "Northern Lights" }
+        var played = -1
+        var openedArtist = false
+        render("album", darkTheme = false, waitForImages = true) {
+            AlbumScreen(
+                album = album,
+                loading = false,
+                currentTrackId = album.tracks[1].id,
+                onBack = {},
+                onTrackClick = { played = it },
+                onShufflePlay = {},
+                onPlayAll = {},
+                onArtistClick = { openedArtist = true },
+            )
+        }
+        compose.onNodeWithText("Disc 2").assertExists()
+        compose.onNodeWithText("2019 · 4 songs · 16 min").assertIsDisplayed()
+        // The header's artist line comes first; each song row names its artist too.
+        compose.onAllNodesWithText("Aurora Fields").onFirst().performClick()
+        assertTrue(openedArtist)
+        compose.onNodeWithText("Glacier").performClick()
+        assertEquals(album.tracks.indexOfFirst { it.title == "Glacier" }, played)
+    }
+
+    @Test
+    fun albumThatIsGone() {
+        render("album_missing", darkTheme = false) {
+            AlbumScreen(null, loading = false, currentTrackId = null, onBack = {}, onTrackClick = {}, onShufflePlay = {}, onPlayAll = {})
+        }
+        compose.onNodeWithText("This isn't in your library anymore.").assertIsDisplayed()
+    }
+
+    @Test
+    fun artistScreen() {
+        val artist = libraryState().library.artists.first { it.name == "Aurora Fields" }
+        var album: Album? = null
+        render("artist", darkTheme = true, waitForImages = true) {
+            ArtistScreen(
+                artist = artist,
+                loading = false,
+                currentTrackId = null,
+                onBack = {},
+                onAlbumClick = { album = it },
+                onTrackClick = {},
+                onShufflePlay = {},
+                onPlayAll = {},
+            )
+        }
+        compose.onNodeWithText("2 albums · 6 songs").assertIsDisplayed()
+        // The album card comes before the song of the same name.
+        compose.onAllNodesWithText("Paper Boats").onFirst().performClick()
+        assertEquals("Paper Boats", album?.title)
     }
 
     @Test
@@ -190,7 +307,13 @@ class ScreenRenderTest {
         assertEquals(true, expanded)
     }
 
-    private fun render(name: String, darkTheme: Boolean, fullScreen: Boolean = true, content: @Composable () -> Unit) {
+    private fun render(
+        name: String,
+        darkTheme: Boolean,
+        fullScreen: Boolean = true,
+        waitForImages: Boolean = false,
+        content: @Composable () -> Unit,
+    ) {
         compose.setContent {
             PbmTheme(darkTheme = darkTheme, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
@@ -198,13 +321,77 @@ class ScreenRenderTest {
                 }
             }
         }
-        snapshot(name)
+        snapshot(name, waitForImages)
     }
 
-    private fun snapshot(name: String) {
+    /**
+     * Saves a screenshot. Artwork loads in the background with no signal to wait for, so
+     * [waitForImages] just gives it a moment (only the picture is affected, not the checks).
+     */
+    private fun snapshot(name: String, waitForImages: Boolean = false) {
+        if (waitForImages) {
+            repeat(20) {
+                Thread.sleep(50)
+                compose.mainClock.advanceTimeBy(100)
+            }
+            compose.waitForIdle()
+            // Coil's crossfade starts timing at an image's first draw, in real time; under the
+            // test clock that first draw can be the capture itself. Draw once, let it finish.
+            compose.onRoot().captureToImage()
+            Thread.sleep(400)
+        }
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val dir = File("build/screenshots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /**
+     * A small library with real cover images (written to files, like a folder's cover.jpg): a
+     * two-disc album, an artist with two albums, a compilation, and a song with no tags.
+     */
+    private fun libraryState(): LibraryUiState {
+        val dir = File(RuntimeEnvironment.getApplication().cacheDir, "covers").apply { mkdirs() }
+        fun cover(name: String, from: Int, to: Int): Uri {
+            val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            for (x in 0 until 96) for (y in 0 until 96) {
+                bitmap.setPixel(x, y, androidx.core.graphics.ColorUtils.blendARGB(from, to, (x + y) / 190f))
+            }
+            val file = File(dir, "$name.png")
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            return Uri.fromFile(file)
+        }
+        val northern = cover("northern", 0xFF1B3A6B.toInt(), 0xFF38D9A9.toInt())
+        val paper = cover("paper", 0xFFF2E8CF.toInt(), 0xFFBC6C25.toInt())
+        val night = cover("night", 0xFF240046.toInt(), 0xFFFF6D00.toInt())
+        val summer = cover("summer", 0xFFFFD166.toInt(), 0xFFEF476F.toInt())
+        var n = 0
+        fun song(title: String, artist: String?, album: String?, year: Int?, track: Int?, disc: Int? = null, art: Uri? = null, minutes: Int = 4) =
+            Track(
+                id = "song${++n}", uri = Uri.EMPTY, title = title, artist = artist, album = album,
+                durationMs = minutes * 60_000L, trackNumber = track, discNumber = disc, year = year,
+                path = "${album ?: "loose"}/$n.mp3", artworkUri = art,
+            )
+        val songs = listOf(
+            song("Aurora", "Aurora Fields", "Northern Lights", 2019, 1, disc = 1, art = northern),
+            song("Glacier", "Aurora Fields", "Northern Lights", 2019, 2, disc = 1, art = northern),
+            song("Polar Night", "Aurora Fields", "Northern Lights", 2019, 1, disc = 2, art = northern),
+            song("Thaw", "Aurora Fields", "Northern Lights", 2019, 2, disc = 2, art = northern),
+            song("Origami", "Aurora Fields", "Paper Boats", 2015, 1, art = paper),
+            song("Paper Boats", "Aurora Fields", "Paper Boats", 2015, 2, art = paper),
+            song("Highway Lights", "The Coastlines", "Night Drive", 2021, 1, art = night),
+            song("Exit 42", "The Coastlines", "Night Drive", 2021, 2, art = night),
+            song("Sunburn", "Lena Park", "Summer Mix", 2023, 1, art = summer),
+            song("Lemonade", "The Coastlines", "Summer Mix", 2023, 2, art = summer),
+            song("voice-memo-0412", null, null, null, null, minutes = 1),
+        )
+        val library = MusicLibrary(songs)
+        return LibraryUiState(
+            folderName = "Music",
+            library = library,
+            tracks = sortSongs(songs, SortOrder(SongSortKey.Title)),
+            albums = library.albums,
+            artists = library.artists,
+        )
     }
 
     private class RecordingActions : PlayerActions {

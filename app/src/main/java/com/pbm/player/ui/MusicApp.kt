@@ -1,5 +1,6 @@
 package com.pbm.player.ui
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -30,18 +31,32 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.pbm.player.data.Album
+import com.pbm.player.data.Artist
 import com.pbm.player.playback.PlayerViewModel
+import com.pbm.player.ui.library.AlbumScreen
+import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import kotlinx.coroutines.delay
 
-/** Navigation destinations. Extension point: new screens (settings, albums, ...) get a route here. */
+/** Navigation destinations. Extension point: new screens (settings, genres, ...) get a route here. */
 object Routes {
     const val LIBRARY = "library"
     const val NOW_PLAYING = "now_playing"
+    const val ALBUM = "album/{$ARG_ID}"
+    const val ARTIST = "artist/{$ARG_ID}"
+
+    /** Route of the album with [Album.id] [id]. Ids can hold any character, so they are encoded. */
+    fun album(id: String) = "album/${Uri.encode(id)}"
+
+    /** Route of the artist with [Artist.id] [id]. */
+    fun artist(id: String) = "artist/${Uri.encode(id)}"
 }
+
+private const val ARG_ID = "id"
 
 /**
  * Root of the UI: wires view models to the stateless screens, hosts navigation and shows the
@@ -75,6 +90,9 @@ fun MusicApp(
         uri?.let(libraryViewModel::onFolderSelected)
     }
     val openNowPlaying = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } }
+    val openAlbum = { album: Album -> navController.navigate(Routes.album(album.id)) }
+    val openArtist = { artist: Artist -> navController.navigate(Routes.artist(artist.id)) }
+    val navigateUp: () -> Unit = { navController.popBackStack() }
 
     Scaffold(
         // Each screen handles its own insets; the mini player pads for the navigation bar and cutouts.
@@ -96,13 +114,18 @@ fun MusicApp(
             }
         },
     ) { innerPadding ->
+        // Lists scroll under the mini player (when shown) and the navigation bar, but can still
+        // scroll their last item above both.
+        val bottomPadding = @Composable {
+            val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            PaddingValues(bottom = maxOf(innerPadding.calculateBottomPadding(), navigationBarPadding))
+        }
         NavHost(
             navController = navController,
             startDestination = Routes.LIBRARY,
             modifier = Modifier.fillMaxSize(),
         ) {
             composable(Routes.LIBRARY) {
-                val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 LibraryScreen(
                     state = library,
                     currentTrackId = currentTrackId,
@@ -111,9 +134,43 @@ fun MusicApp(
                     onTrackClick = { index -> playerViewModel.playTracks(library.tracks, index) },
                     onShufflePlay = { playerViewModel.shufflePlay(library.tracks) },
                     onPlayAll = { playerViewModel.playAll(library.tracks) },
-                    contentPadding = PaddingValues(
-                        bottom = maxOf(innerPadding.calculateBottomPadding(), navigationBarPadding),
-                    ),
+                    onAlbumClick = openAlbum,
+                    onArtistClick = openArtist,
+                    onSongSortChange = libraryViewModel::setSongSort,
+                    onAlbumSortChange = libraryViewModel::setAlbumSort,
+                    onArtistSortChange = libraryViewModel::setArtistSort,
+                    contentPadding = bottomPadding(),
+                )
+            }
+            composable(Routes.ALBUM) { entry ->
+                val album = entry.arguments?.getString(ARG_ID)?.let(library.library::album)
+                val artist = album?.takeUnless { it.hasVariousArtists }?.let { library.library.artistNamed(it.artist) }
+                val tracks = album?.tracks.orEmpty()
+                AlbumScreen(
+                    album = album,
+                    loading = library.isLoading || library.library.tracks.isEmpty(),
+                    currentTrackId = currentTrackId,
+                    onBack = navigateUp,
+                    onTrackClick = { index -> playerViewModel.playTracks(tracks, index) },
+                    onShufflePlay = { playerViewModel.shufflePlay(tracks) },
+                    onPlayAll = { playerViewModel.playAll(tracks) },
+                    onArtistClick = artist?.let { { openArtist(it) } },
+                    contentPadding = bottomPadding(),
+                )
+            }
+            composable(Routes.ARTIST) { entry ->
+                val artist = entry.arguments?.getString(ARG_ID)?.let(library.library::artist)
+                val tracks = artist?.tracks.orEmpty()
+                ArtistScreen(
+                    artist = artist,
+                    loading = library.isLoading || library.library.tracks.isEmpty(),
+                    currentTrackId = currentTrackId,
+                    onBack = navigateUp,
+                    onAlbumClick = openAlbum,
+                    onTrackClick = { index -> playerViewModel.playTracks(tracks, index) },
+                    onShufflePlay = { playerViewModel.shufflePlay(tracks) },
+                    onPlayAll = { playerViewModel.playAll(tracks) },
+                    contentPadding = bottomPadding(),
                 )
             }
             composable(

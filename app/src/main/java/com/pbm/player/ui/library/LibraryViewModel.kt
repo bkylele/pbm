@@ -11,27 +11,45 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.pbm.player.R
+import com.pbm.player.data.Album
+import com.pbm.player.data.AlbumSortKey
+import com.pbm.player.data.Artist
+import com.pbm.player.data.ArtistSortKey
 import com.pbm.player.data.FolderTrackSource
 import com.pbm.player.data.LibraryPreferences
+import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
+import com.pbm.player.data.SongSortKey
+import com.pbm.player.data.SortOrder
+import com.pbm.player.data.Track
 import com.pbm.player.data.TrackCache
 import com.pbm.player.data.TrackSource
+import com.pbm.player.data.sortAlbums
+import com.pbm.player.data.sortArtists
+import com.pbm.player.data.sortSongs
+import com.pbm.player.data.withDatesAddedFrom
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Holds the music folder the user picked and the tracks scanned from it.
+ * Holds the music folder the user picked, the songs scanned from it, and how the library tabs
+ * are sorted. Grouping into albums and artists and sorting run off the main thread, and only
+ * when the songs or a sort order change.
  *
- * Extension point: sorting/filtering would transform the scanned list before it reaches
- * [LibraryUiState.tracks]; another [TrackSource] can replace [FolderTrackSource] through
- * [sourceFor].
+ * Extension points: filters would narrow the lists in [derive]; another [TrackSource] can replace
+ * [FolderTrackSource] through [sourceFor].
  */
 class LibraryViewModel(
     application: Application,
@@ -44,8 +62,48 @@ class LibraryViewModel(
 
     private val preferences = LibraryPreferences(application)
     private val cache = TrackCache(application)
-    private val _state = MutableStateFlow(LibraryUiState())
-    val state: StateFlow<LibraryUiState> = _state.asStateFlow()
+
+    /**
+     * Everything [state] is derived from. The scan updates it often (progress); [derive] turns
+     * it into the screen state and redoes the expensive parts only when the songs or the sort
+     * orders change.
+     */
+    private data class Input(
+        val folderName: String? = null,
+        /** Songs as scanned, before sorting. */
+        val tracks: List<Track> = emptyList(),
+        val songSort: SortOrder<SongSortKey>,
+        val albumSort: SortOrder<AlbumSortKey>,
+        val artistSort: SortOrder<ArtistSortKey>,
+        val isLoading: Boolean = false,
+        val isRefreshing: Boolean = false,
+        val scanProgress: ScanProgress? = null,
+        val errorMessage: String? = null,
+    )
+
+    private val input = MutableStateFlow(
+        Input(
+            songSort = preferences.songSort,
+            albumSort = preferences.albumSort,
+            artistSort = preferences.artistSort,
+            // With a saved folder, show "loading" right away instead of the no-folder screen
+            // while the cache is read.
+            isLoading = preferences.folderUri != null,
+        ),
+    )
+
+    // Results of the expensive steps of [derive], reused while their inputs stay the same.
+    // Only touched from [derive], which runs on the main thread one call at a time. Declared
+    // before [state], which starts deriving as soon as it is initialized.
+    private val libraryMemo = Memo<List<Track>, MusicLibrary>()
+    private val songsMemo = Memo<Pair<MusicLibrary, SortOrder<SongSortKey>>, List<Track>>()
+    private val albumsMemo = Memo<Pair<MusicLibrary, SortOrder<AlbumSortKey>>, List<Album>>()
+    private val artistsMemo = Memo<Pair<MusicLibrary, SortOrder<ArtistSortKey>>, List<Artist>>()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state: StateFlow<LibraryUiState> = input
+        .mapLatest(::derive)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = derivedWithoutSongs(input.value))
 
     private var scanJob: Job? = null
 
@@ -53,11 +111,22 @@ class LibraryViewModel(
     private var shownFolder: Uri? = null
 
     init {
-        preferences.folderUri?.let { folder ->
-            // Show "loading" right away instead of the no-folder screen while the cache is read.
-            _state.value = LibraryUiState(isLoading = true)
-            scan(folder)
-        }
+        preferences.folderUri?.let(::scan)
+    }
+
+    fun setSongSort(order: SortOrder<SongSortKey>) {
+        preferences.songSort = order
+        input.update { it.copy(songSort = order) }
+    }
+
+    fun setAlbumSort(order: SortOrder<AlbumSortKey>) {
+        preferences.albumSort = order
+        input.update { it.copy(albumSort = order) }
+    }
+
+    fun setArtistSort(order: SortOrder<ArtistSortKey>) {
+        preferences.artistSort = order
+        input.update { it.copy(artistSort = order) }
     }
 
     /** Called with the tree uri returned by the system folder picker. */
@@ -99,9 +168,17 @@ class LibraryViewModel(
             if (folder != shownFolder) {
                 val cached = cache.load(folder)
                 shownFolder = folder
-                _state.value = LibraryUiState(folderName = cached?.folderName, tracks = cached?.tracks.orEmpty())
+                input.update {
+                    Input(
+                        folderName = cached?.folderName,
+                        tracks = cached?.tracks.orEmpty(),
+                        songSort = it.songSort,
+                        albumSort = it.albumSort,
+                        artistSort = it.artistSort,
+                    )
+                }
             }
-            _state.update {
+            input.update {
                 it.copy(
                     isLoading = it.tracks.isEmpty(),
                     isRefreshing = it.tracks.isNotEmpty(),
@@ -113,17 +190,20 @@ class LibraryViewModel(
             val thisScan = coroutineContext.job
             try {
                 val name = source.name() ?: folder.lastPathSegment
-                _state.update { it.copy(folderName = name) }
+                input.update { it.copy(folderName = name) }
                 // Ids must be unique (they key the list and the queue); a provider can list one
                 // document in several folders (e.g. cloud drives), so keep the first of each.
                 val tracks = source.loadTracks { progress ->
                     // Reported from worker threads, possibly late or out of order: ignore a
                     // cancelled scan and never move the progress backwards.
                     if (thisScan.isActive) {
-                        _state.update { it.copy(scanProgress = it.scanProgress.coerceAtLeastDone(progress)) }
+                        input.update { it.copy(scanProgress = it.scanProgress.coerceAtLeastDone(progress)) }
                     }
-                }.distinctBy { it.id }
-                _state.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
+                }
+                    .distinctBy { it.id }
+                    // Songs seen before keep the date they joined the library.
+                    .withDatesAddedFrom(previous = input.value.tracks, nowMs = System.currentTimeMillis())
+                input.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
                 // An empty result (e.g. an unmounted SD card) must not replace a good cache.
                 if (tracks.isNotEmpty()) cache.save(folder, name, tracks)
             } catch (e: CancellationException) {
@@ -136,7 +216,7 @@ class LibraryViewModel(
                 val message = getApplication<Application>().getString(
                     if (e is SecurityException) R.string.library_error_no_access else R.string.library_error_scan_failed,
                 )
-                _state.update {
+                input.update {
                     it.copy(
                         folderName = it.folderName ?: folder.lastPathSegment,
                         isLoading = false,
@@ -146,6 +226,38 @@ class LibraryViewModel(
                     )
                 }
             }
+        }
+    }
+
+    /** The screen state for [input]: groups and sorts the songs on a background thread. */
+    private suspend fun derive(input: Input): LibraryUiState {
+        val library = libraryMemo.get(input.tracks) { MusicLibrary(input.tracks) }
+        return derivedWithoutSongs(input).copy(
+            library = library,
+            tracks = songsMemo.get(library to input.songSort) { sortSongs(library.tracks, input.songSort) },
+            albums = albumsMemo.get(library to input.albumSort) { sortAlbums(library.albums, input.albumSort) },
+            artists = artistsMemo.get(library to input.artistSort) { sortArtists(library.artists, input.artistSort) },
+        )
+    }
+
+    /**
+     * Remembers the last value [compute] returned and returns it again while the key is equal
+     * (lists and libraries compare by identity first, so unchanged inputs are cheap to check).
+     */
+    private class Memo<K, V : Any> {
+        private var key: Any? = NONE
+        private var value: V? = null
+
+        suspend fun get(key: K, compute: () -> V): V {
+            value?.let { if (key == this.key) return it }
+            return withContext(Dispatchers.Default) { compute() }.also {
+                this.key = key
+                value = it
+            }
+        }
+
+        private companion object {
+            val NONE = Any()
         }
     }
 
@@ -163,6 +275,18 @@ class LibraryViewModel(
         /** The "Music" folder on the device's primary shared storage. */
         private val DEFAULT_PICKER_START: Uri =
             DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
+
+        /** [input]'s scan status and sort orders, with no songs yet. */
+        private fun derivedWithoutSongs(input: Input) = LibraryUiState(
+            folderName = input.folderName,
+            songSort = input.songSort,
+            albumSort = input.albumSort,
+            artistSort = input.artistSort,
+            isLoading = input.isLoading,
+            isRefreshing = input.isRefreshing,
+            scanProgress = input.scanProgress,
+            errorMessage = input.errorMessage,
+        )
 
         private fun ScanProgress?.coerceAtLeastDone(next: ScanProgress): ScanProgress =
             if (this != null && total == next.total && done > next.done) this else next

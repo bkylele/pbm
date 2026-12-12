@@ -23,4 +23,42 @@
     </plurals>
     <string name="library_unknown_artist">Unknown artist</string>
     <string name="library_now_playing">Now playing</string>
+    <string name="library_unknown_album">Unknown album</string>
+    <string name="library_various_artists">Various artists</string>
+    <string name="library_navigate_back">Back</string>
+
+    <!-- Tabs -->
+    <string name="library_tab_songs">Songs</string>
+    <string name="library_tab_albums">Albums</string>
+    <string name="library_tab_artists">Artists</string>
+    <plurals name="library_album_count">
+        <item quantity="one">%d album</item>
+        <item quantity="other">%d albums</item>
+    </plurals>
+    <plurals name="library_artist_count">
+        <item quantity="one">%d artist</item>
+        <item quantity="other">%d artists</item>
+    </plurals>
+
+    <!-- Sorting -->
+    <string name="sort_menu_description">Sort by %1$s</string>
+    <string name="sort_reverse">Reverse order</string>
+    <string name="sort_ascending">ascending</string>
+    <string name="sort_descending">descending</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_album">Album</string>
+    <string name="sort_artist">Artist</string>
+    <string name="sort_date_added">Date added</string>
+    <string name="sort_year">Year</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_song_count">Number of songs</string>
+    <string name="sort_album_count">Number of albums</string>
+
+    <!-- Album and artist screens -->
+    <string name="album_disc">Disc %d</string>
+    <string name="album_not_found">This isn\'t in your library anymore.</string>
+    <string name="duration_minutes">%d min</string>
+    <string name="duration_hours_minutes">%1$d h %2$d min</string>
+    <string name="artist_section_albums">Albums</string>
+    <string name="artist_section_songs">Songs</string>
 </resources>

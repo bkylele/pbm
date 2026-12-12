@@ -1,0 +1,135 @@
+package com.pbm.player.ui.library
+
+import android.net.Uri
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.pbm.player.R
+import com.pbm.player.data.Album
+import com.pbm.player.data.Artist
+import com.pbm.player.data.MusicLibrary
+import com.pbm.player.data.Track
+import com.pbm.player.ui.theme.PbmTheme
+
+/**
+ * One artist: their albums as a row of covers, then all their songs (album by album, oldest
+ * first), with Shuffle / Play for those songs. Stateless.
+ *
+ * [artist] is null while the library is still loading or if the artist is gone; see
+ * [DetailScaffold].
+ *
+ * Extension points: more sections (singles, appears on, ...) are more items in the list.
+ */
+@Composable
+fun ArtistScreen(
+    artist: Artist?,
+    loading: Boolean,
+    currentTrackId: String?,
+    onBack: () -> Unit,
+    onAlbumClick: (Album) -> Unit,
+    onTrackClick: (index: Int) -> Unit,
+    onShufflePlay: () -> Unit,
+    onPlayAll: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+) {
+    DetailScaffold(
+        title = artist?.let { artistName(it) }.orEmpty(),
+        loading = loading,
+        onBack = onBack,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        content = artist?.let {
+            {
+                ArtistContent(artist, currentTrackId, onAlbumClick, onTrackClick, onShufflePlay, onPlayAll, contentPadding)
+            }
+        },
+    )
+}
+
+@Composable
+private fun ArtistContent(
+    artist: Artist,
+    currentTrackId: String?,
+    onAlbumClick: (Album) -> Unit,
+    onTrackClick: (Int) -> Unit,
+    onShufflePlay: () -> Unit,
+    onPlayAll: () -> Unit,
+    contentPadding: PaddingValues,
+) {
+    // Each song shows its album's artwork, shared with the album covers above.
+    val albumOf = remember(artist) {
+        artist.albums.flatMap { album -> album.tracks.map { it.id to album } }.toMap()
+    }
+    val unknownAlbum = stringResource(R.string.library_unknown_album)
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item(key = "counts", contentType = "counts") {
+            Text(
+                artistCounts(artist),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        item(key = "buttons", contentType = "buttons") {
+            PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlayAll)
+        }
+        item(key = "albums title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_albums)) }
+        item(key = "albums", contentType = "albums") {
+            LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
+                items(artist.albums, key = { it.id }) { album ->
+                    AlbumCard(
+                        album = album,
+                        onClick = { onAlbumClick(album) },
+                        subtitle = album.year?.toString().orEmpty(),
+                        modifier = Modifier.width(150.dp),
+                    )
+                }
+            }
+        }
+        item(key = "songs title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_songs)) }
+        itemsIndexed(artist.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
+            TrackRow(
+                track = track,
+                isCurrent = track.id == currentTrackId,
+                onClick = { onTrackClick(index) },
+                subtitle = track.album ?: unknownAlbum,
+                artwork = albumOf[track.id]?.artwork ?: track.artwork,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ArtistScreenPreview() {
+    val tracks = listOf(
+        Track("1", Uri.EMPTY, "Opening", "Sample Artist", "First Album", 200_000, year = 2001, path = "a/1.mp3"),
+        Track("2", Uri.EMPTY, "Later", "Sample Artist", "Second Album", 245_000, year = 2008, path = "b/1.mp3"),
+    )
+    PbmTheme {
+        ArtistScreen(MusicLibrary(tracks).artists.first(), false, null, {}, {}, {}, {}, {})
+    }
+}
