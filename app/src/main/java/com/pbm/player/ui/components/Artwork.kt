@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Square-agnostic album art. Shows the decoded [data] when present, otherwise a music-note
+ * Album art. Shows the decoded [data] when present, otherwise a music-note
  * placeholder. Size and shape come from [modifier] (for example `Modifier.size(48.dp).clip(...)`).
  *
  * Extension point: swap the decoding for an image loader (Coil, Glide, ...) here once artwork
@@ -34,17 +34,20 @@ fun Artwork(
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
 ) {
-    BoxWithConstraints(
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
+    val background = modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+    if (data == null) {
+        // Cheap path for list rows: no measuring or decoding needed.
+        ArtworkPlaceholder(background, contentDescription)
+        return
+    }
+    BoxWithConstraints(modifier = background, contentAlignment = Alignment.Center) {
         // Largest bounded side in pixels; unbounded layouts fall back to a sensible size.
         val targetPx = maxOf(
             if (constraints.hasBoundedWidth) constraints.maxWidth else 0,
             if (constraints.hasBoundedHeight) constraints.maxHeight else 0,
         ).takeIf { it > 0 } ?: FALLBACK_SIZE_PX
         val bitmap by produceState<ImageBitmap?>(initialValue = null, data, targetPx) {
-            value = data?.let { decodeSampled(it, targetPx) }
+            value = decodeSampled(data, targetPx)
         }
         val image = bitmap
         if (image != null) {
@@ -55,14 +58,19 @@ fun Artwork(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = contentDescription,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            ArtworkPlaceholder(Modifier.fillMaxSize(), contentDescription)
         }
+    }
+}
+
+@Composable
+private fun ArtworkPlaceholder(modifier: Modifier, contentDescription: String?) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -2,6 +2,7 @@ package com.pbm.player.playback
 
 import android.app.Application
 import android.content.ComponentName
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -12,6 +13,7 @@ import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.pbm.player.data.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,10 +46,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    private val controllerFuture = MediaController.Builder(
+        application,
+        SessionToken(application, ComponentName(application, PlaybackService::class.java)),
+    ).buildAsync()
+
     init {
         viewModelScope.launch {
-            val token = SessionToken(application, ComponentName(application, PlaybackService::class.java))
-            val connected = MediaController.Builder(application, token).buildAsync().await()
+            val connected = try {
+                controllerFuture.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not connect to the playback service", e)
+                return@launch
+            }
             controller = connected
             connected.addListener(listener)
             refresh()
@@ -142,14 +155,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun onCleared() {
-        controller?.run {
-            removeListener(listener)
-            release()
-        }
+        controller?.removeListener(listener)
         controller = null
+        // Releases the controller, or cancels the connection if it is still pending.
+        MediaController.releaseFuture(controllerFuture)
     }
 
     private companion object {
+        const val TAG = "PlayerViewModel"
         const val PROGRESS_INTERVAL_MS = 500L
     }
 }
