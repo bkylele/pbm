@@ -134,18 +134,26 @@ fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, modifier: Modifier = Mod
     }
 }
 
-/** Shuffle, previous, play/pause, next, repeat. Extension point: add/replace buttons here. */
+/**
+ * Shuffle, previous, play/pause, next, repeat; the middle three only when [buttons] shows them.
+ * Extension point: add/replace buttons here.
+ */
 @Composable
-fun PlayerControlsRow(state: PlayerUiState, actions: PlayerActions, modifier: Modifier = Modifier) {
+fun PlayerControlsRow(
+    state: PlayerUiState,
+    actions: PlayerActions,
+    modifier: Modifier = Modifier,
+    buttons: PlayerButtons = PlayerButtons.Default,
+) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
-        SkipPreviousButton(actions::skipToPrevious)
-        PlayPauseButton(state.isPlaying, actions::togglePlayPause)
-        SkipNextButton(actions::skipToNext)
+        if (buttons.nowPlayingSkipPrevious) SkipPreviousButton(actions::skipToPrevious)
+        if (buttons.nowPlayingPlayPause) PlayPauseButton(state.isPlaying, actions::togglePlayPause)
+        if (buttons.nowPlayingSkipNext) SkipNextButton(actions::skipToNext)
         RepeatButton(state.repeatMode, actions::cycleRepeatMode)
     }
 }

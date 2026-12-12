@@ -179,9 +179,9 @@ class PlayerGesturesTest {
                     NowPlayingScreen(
                         state, actions, onCollapse = { calls += "collapse" },
                         modifier = Modifier.weight(1f),
-                        buttons = PlayerButtons(nowPlayingClose = true),
+                        buttons = PlayerButtons.All,
                     )
-                    MiniPlayer(state, actions, onClick = {}, buttons = PlayerButtons(miniPlayerSkipNext = true))
+                    MiniPlayer(state, actions, onClick = {}, buttons = PlayerButtons.All)
                 }
             }
         }

@@ -139,7 +139,12 @@ fun NowPlayingScreen(
             }
             .safeDrawingPadding(),
     ) {
-        NowPlayingTopBar(onCollapse = onCollapse, showClose = buttons.nowPlayingClose, actions = topBarActions)
+        NowPlayingTopBar(
+            onCollapse = onCollapse,
+            showClose = buttons.nowPlayingClose,
+            hiddenButtonActions = hiddenButtonActions(state, actions, onCollapse, buttons),
+            actions = topBarActions,
+        )
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             if (maxWidth > maxHeight * WIDE_LAYOUT_RATIO) {
                 // Landscape / wide windows: artwork on the left, details and controls on the right.
@@ -154,7 +159,7 @@ fun NowPlayingScreen(
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
-                        NowPlayingDetails(state, actions, Modifier.verticalScroll(rememberScrollState()))
+                        NowPlayingDetails(state, actions, buttons, Modifier.verticalScroll(rememberScrollState()))
                     }
                 }
             } else {
@@ -171,7 +176,7 @@ fun NowPlayingScreen(
                         NowPlayingArtwork(state, gestures, onAction, Modifier.padding(horizontal = 8.dp).aspectRatio(1f))
                     }
                     Spacer(Modifier.size(32.dp))
-                    NowPlayingDetails(state, actions)
+                    NowPlayingDetails(state, actions, buttons)
                     Spacer(Modifier.size(48.dp))
                 }
             }
@@ -313,13 +318,41 @@ private const val SWIPE_FADE = 0.3f
 
 /** Title/artist, seek bar and transport controls. */
 @Composable
-private fun NowPlayingDetails(state: PlayerUiState, actions: PlayerActions, modifier: Modifier = Modifier) {
+private fun NowPlayingDetails(
+    state: PlayerUiState,
+    actions: PlayerActions,
+    buttons: PlayerButtons,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier.fillMaxWidth()) {
         TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
         Spacer(Modifier.size(16.dp))
         SeekBar(state.positionMs, state.durationMs, actions::seekTo)
         Spacer(Modifier.size(8.dp))
-        PlayerControlsRow(state, actions)
+        PlayerControlsRow(state, actions, buttons = buttons)
+    }
+}
+
+/**
+ * Screen-reader actions for the buttons [buttons] hides, so a TalkBack user can still close the
+ * player, play/pause and skip (the gestures that replace them are hard to do with TalkBack on).
+ */
+@Composable
+private fun hiddenButtonActions(
+    state: PlayerUiState,
+    actions: PlayerActions,
+    onCollapse: () -> Unit,
+    buttons: PlayerButtons,
+): List<CustomAccessibilityAction> {
+    val close = stringResource(R.string.player_collapse)
+    val playPause = stringResource(if (state.isPlaying) R.string.player_pause else R.string.player_play)
+    val previous = stringResource(R.string.player_previous)
+    val next = stringResource(R.string.player_next)
+    return buildList {
+        if (!buttons.nowPlayingClose) add(CustomAccessibilityAction(close) { onCollapse(); true })
+        if (!buttons.nowPlayingPlayPause) add(CustomAccessibilityAction(playPause) { actions.togglePlayPause(); true })
+        if (!buttons.nowPlayingSkipPrevious) add(CustomAccessibilityAction(previous) { actions.skipToPrevious(); true })
+        if (!buttons.nowPlayingSkipNext) add(CustomAccessibilityAction(next) { actions.skipToNext(); true })
     }
 }
 
@@ -330,6 +363,8 @@ fun NowPlayingTopBar(
     modifier: Modifier = Modifier,
     /** Show the close arrow; without it, closing is a swipe, Back, or the title's screen-reader action. */
     showClose: Boolean = true,
+    /** Screen-reader actions offered on the title, standing in for hidden buttons. */
+    hiddenButtonActions: List<CustomAccessibilityAction> = emptyList(),
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val closeLabel = stringResource(R.string.player_collapse)
@@ -349,9 +384,7 @@ fun NowPlayingTopBar(
             text = stringResource(R.string.player_now_playing),
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.weight(1f).semantics {
-                if (!showClose) {
-                    customActions = listOf(CustomAccessibilityAction(closeLabel) { onCollapse(); true })
-                }
+                if (hiddenButtonActions.isNotEmpty()) customActions = hiddenButtonActions
             },
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )

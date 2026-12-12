@@ -12,21 +12,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import com.pbm.player.ui.components.FAST_SCROLL_STRIP_TAG
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.geometry.Offset
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.MusicLibrary
@@ -39,12 +42,14 @@ import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.RepeatMode
+import com.pbm.player.ui.components.FAST_SCROLL_STRIP_TAG
 import com.pbm.player.ui.library.AlbumScreen
 import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
+import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -61,6 +66,7 @@ import org.robolectric.annotation.GraphicsMode
  * Renders each screen on the JVM (Robolectric), checks the key controls are wired, and saves a
  * screenshot of each to `app/build/screenshots/` for a quick visual check without a device.
  */
+@OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -304,6 +310,24 @@ class ScreenRenderTest {
         render("now_playing", darkTheme = true, waitForImages = true) {
             NowPlayingScreen(state = withArtwork, actions = actions, onCollapse = {})
         }
+        // By default only shuffle and repeat are buttons; the artwork's gestures do the rest, and
+        // screen readers get them as actions on the title.
+        listOf("Pause", "Next track", "Previous track", "Collapse player").forEach {
+            compose.onAllNodesWithContentDescription(it).assertCountEquals(0)
+        }
+        compose.onNodeWithContentDescription("Shuffle").performClick()
+        compose.onNodeWithContentDescription("Repeat").performClick()
+        val title = compose.onNodeWithText("Now playing")
+        listOf("Pause", "Next track", "Previous track").forEach { title.performCustomAccessibilityActionWithLabel(it) }
+        assertEquals(listOf("toggleShuffle", "cycleRepeatMode", "togglePlayPause", "skipToNext", "skipToPrevious"), actions.calls)
+    }
+
+    @Test
+    fun nowPlayingWithEveryButton() {
+        val actions = RecordingActions()
+        render("now_playing_all_buttons", darkTheme = true) {
+            NowPlayingScreen(state = playing, actions = actions, onCollapse = {}, buttons = PlayerButtons.All)
+        }
         compose.onNodeWithContentDescription("Pause").performClick()
         compose.onNodeWithContentDescription("Next track").performClick()
         compose.onNodeWithContentDescription("Previous track").performClick()
@@ -315,8 +339,9 @@ class ScreenRenderTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp-xhdpi")
     fun nowPlayingOnASmallPhone() {
+        // With every button shown, the strictest case for fitting.
         render("now_playing_small", darkTheme = true) {
-            NowPlayingScreen(state = playing, actions = NoOpPlayerActions, onCollapse = {})
+            NowPlayingScreen(state = playing, actions = NoOpPlayerActions, onCollapse = {}, buttons = PlayerButtons.All)
         }
         // The artwork shrinks; every control stays on screen.
         listOf("Shuffle", "Previous track", "Pause", "Next track", "Repeat").forEach {
@@ -330,7 +355,7 @@ class ScreenRenderTest {
         render("now_playing_landscape", darkTheme = false) {
             NowPlayingScreen(state = playing.copy(artworkData = sampleArtwork()), actions = NoOpPlayerActions, onCollapse = {})
         }
-        compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Shuffle").assertIsDisplayed()
         compose.onNodeWithContentDescription("Repeat").assertIsDisplayed()
     }
 
