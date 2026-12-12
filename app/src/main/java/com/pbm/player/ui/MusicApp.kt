@@ -49,6 +49,7 @@ import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.player.MiniPlayer
+import com.pbm.player.ui.player.PlayerGestures
 import com.pbm.player.ui.player.NowPlayingScreen
 import kotlinx.coroutines.delay
 
@@ -78,6 +79,8 @@ fun MusicApp(
     playerViewModel: PlayerViewModel = viewModel(factory = PlayerViewModel.Factory),
     crashReportsViewModel: CrashReportsViewModel = viewModel(factory = CrashReportsViewModel.Factory),
     navController: NavHostController = rememberNavController(),
+    /** What swipes and taps on the player do. Extension point: a settings screen supplies these. */
+    playerGestures: PlayerGestures = PlayerGestures.Default,
 ) {
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
     // The player state changes every half second while playing (position). Read it only where the
@@ -106,6 +109,11 @@ fun MusicApp(
     val openAlbum = { album: Album -> navController.navigate(Routes.album(album.id)) }
     val openArtist = { artist: Artist -> navController.navigate(Routes.artist(artist.id)) }
     val navigateUp: () -> Unit = { navController.popBackStack() }
+    // From the player to a page: the player slides away as the page comes in, and Back then
+    // returns to where the player was opened from.
+    val replacePlayerWith = { route: String ->
+        navController.navigate(route) { popUpTo(Routes.NOW_PLAYING) { inclusive = true } }
+    }
 
     Scaffold(
         // Each screen handles its own insets; the mini player pads for the navigation bar and cutouts.
@@ -120,6 +128,7 @@ fun MusicApp(
                     state = playerState.value,
                     actions = playerViewModel,
                     onClick = openNowPlaying,
+                    gestures = playerGestures,
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                         .padding(bottom = 8.dp),
@@ -197,6 +206,16 @@ fun MusicApp(
                     state = playerState.value,
                     actions = playerViewModel,
                     onCollapse = { navController.popBackStack() },
+                    gestures = playerGestures,
+                    // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
+                    onShowAlbum = {
+                        playerState.value.currentTrackId?.let(library.library::albumOf)
+                            ?.let { replacePlayerWith(Routes.album(it.id)) }
+                    },
+                    onShowArtist = {
+                        library.library.artistNamed(playerState.value.artist)
+                            ?.let { replacePlayerWith(Routes.artist(it.id)) }
+                    },
                 )
             }
         }

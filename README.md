@@ -27,6 +27,18 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   finger away from the edge while dragging to slow down for precise positioning
   (like YouTube's precise seeking). When the list is sorted by name, a bubble
   shows the current letter (or the year when sorted by year).
+- **Gestures on the player** (all configurable in one place, `PlayerGestures`):
+  on the Now Playing artwork, tap to play/pause, double-tap to open the album,
+  press and hold to open the artist, swipe left/right for the next/previous
+  song; swipe Now Playing down to close it; on the mini player, swipe up to open
+  the player and left/right to skip.
+- **Motion everywhere**: nothing pops in or out. Now Playing slides up and back
+  down; other screens slide along a shared horizontal axis; the artwork (and
+  title) slides left or right with the skip; the background takes on the
+  artwork's color and fades between songs (like Spotify / YouTube Music); the
+  artwork settles back when paused (like Apple Music); lists glide when re-sorted;
+  buttons give under the finger; the seek bar glides; the fast-scroll bubble grows
+  out of the edge and follows the finger.
 - **Crash reports**: if the app crashes or freezes, the next launch offers to
   share a report (error, device details and recent log lines); also under ⋮ in
   the library. Release builds keep readable names so the reports make sense.
@@ -158,14 +170,19 @@ playback/    the player
 
 ui/
   MusicApp               root: navigation (library, album/{id}, artist/{id},
-                         now_playing), mini player, folder picker wiring
+                         now_playing), mini player, folder picker wiring,
+                         what player gestures open
+  Transitions            how screens move between each other
   library/               LibraryViewModel, LibraryUiState, LibraryScreen (tabs),
                          AlbumScreen, ArtistScreen, TrackRow, AlbumCard,
                          ArtistRow, SortButton, LibraryLabels
-  player/                MiniPlayer, NowPlayingScreen, PlayerControls, SeekBar
+  player/                MiniPlayer, NowPlayingScreen, PlayerControls, SeekBar,
+                         PlayerGestures (which gesture does what, swipe helpers)
   components/            Artwork (any image model -> picture or placeholder),
                          ArtworkLoader (Coil setup for ArtworkSource),
                          FastScrollbar (for any LazyColumn / LazyVerticalGrid),
+                         ArtworkColor (a cover's main color), Motion (shared
+                         easings, press feedback, smooth playback position),
                          formatDuration
   diagnostics/           crash report dialog and menu, CrashReportsViewModel
   theme/                 PbmTheme (dynamic color on Android 12+)
@@ -194,6 +211,8 @@ background thread, and only again when the songs or a sort order change.
   track order, every sort key in both directions, and a 10,000-song speed check.
 - `DateAddedTest`: songs keep their "date added" across rescans.
 - `ArtistRulesTest`: featuring words, "The" prefixes, index letters.
+- `PlayerGesturesTest`: every player gesture and its configuration (including
+  turning one off); `ArtworkColorTest`: a cover's main color.
 - `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
   swipes left to the tabs, the letter bubble, grids.
 - `CrashLogTest`, `CrashReportsUiTest`: reports for crashes and Android's
@@ -218,7 +237,8 @@ background thread, and only again when the songs or a sort order change.
 - `AppFlowTest`: the whole app (real activity, view models and playback service)
   with a folder served by an in-memory document provider: the folder is scanned,
   tapping a song shows the mini player, which opens Now Playing and collapses
-  back; reversing the sort; Albums tab -> album -> its artist -> back -> Artists tab.
+  back; reversing the sort; Albums tab -> album -> its artist -> back -> Artists tab;
+  double-tap / long-press on the player's artwork open the album / artist.
 - `ScreenRenderTest`: renders every screen (tabs, sort menu, fast scrolling,
   album, artist, mini player, now playing) with Robolectric, checks the controls
   are wired, and writes screenshots to `app/build/screenshots/` so UI changes can
@@ -287,6 +307,10 @@ Reported on a phone with a 2000+ song library; not started yet.
   Start here: `FolderTrackSource.isAudioFile` (and `AudioFileRuleTest`).
 
 ### Look and feel
+
+- [ ] **Gesture settings.** Let the user choose what each player gesture does.
+  Start here: `PlayerGestures` (pass a different value to `MusicApp`'s
+  `playerGestures`); the actions are `PlayerGestureAction`.
 
 - [ ] **Choose between folder images and embedded pictures** (folder images
   win today), or more cover file names.
@@ -359,3 +383,9 @@ Reported on a phone with a 2000+ song library; not started yet.
     left while dragging slows it down; sorted by name, a letter bubble shows.
 15. Songs tagged "X feat. Y" appear on X's artist page; "The Beatles" is listed
     under B.
+16. Now Playing: tap the artwork (pause/play with a round badge), double-tap
+    (album opens, the player slides away), press and hold (artist opens), swipe
+    left/right (next/previous, the art slides with the finger); swipe the screen
+    down to close it. Back from Now Playing slides it down.
+17. Mini player: swipe up opens the player, left/right skips.
+18. Nothing on any screen appears or disappears instantly.

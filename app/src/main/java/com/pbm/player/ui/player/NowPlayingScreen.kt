@@ -2,7 +2,11 @@ package com.pbm.player.ui.player
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -44,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,6 +66,7 @@ import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.rememberArtworkColor
 import com.pbm.player.ui.theme.PbmTheme
 import kotlin.math.abs
 import kotlinx.coroutines.Job
@@ -102,6 +108,14 @@ fun NowPlayingScreen(
     }
     val screenOffset = rememberDragOffset()
     val closes = gestures.nowPlayingSwipeDown == PlayerGestureAction.ClosePlayer
+    // Like Spotify and YouTube Music, the screen takes on the artwork's color, fading from one
+    // song's color to the next. Read only while drawing, so the fade doesn't recompose the screen.
+    val artworkColor = rememberArtworkColor(state.artworkData ?: state.artworkUri)
+    val tint = animateColorAsState(
+        targetValue = artworkColor ?: MaterialTheme.colorScheme.primaryContainer,
+        animationSpec = tween(COLOR_FADE_MS),
+        label = "nowPlayingTint",
+    )
     Column(
         modifier = modifier
             // Before the layer: the drag must be measured in the screen's own, unmoved coordinates.
@@ -116,11 +130,9 @@ fun NowPlayingScreen(
             .graphicsLayer { translationY = screenOffset.value }
             .fillMaxSize()
             .background(surface)
-            .background(
-                Brush.verticalGradient(
-                    listOf(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f), surface),
-                ),
-            )
+            .drawBehind {
+                drawRect(Brush.verticalGradient(listOf(tint.value.copy(alpha = TINT_ALPHA), surface)))
+            }
             .safeDrawingPadding(),
     ) {
         NowPlayingTopBar(onCollapse = onCollapse, actions = topBarActions)
@@ -196,6 +208,14 @@ private fun NowPlayingArtwork(
     var widthPx by remember { mutableIntStateOf(1) }
     val none = PlayerGestureAction.None
     val isPlaying = state.isPlaying
+    // Like Apple Music: the artwork settles back a little while paused and springs forward,
+    // with a deeper shadow, when the music plays.
+    val playing = animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow),
+        label = "artworkPlaying",
+    )
+    val artworkShape = RoundedCornerShape(16.dp)
 
     fun flashBadge() {
         badgeShowsPlay = !isPlaying // The icon of what the tap is about to do.
@@ -239,10 +259,13 @@ private fun NowPlayingArtwork(
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 // Follows the finger, shrinking and fading slightly; springs back after release.
                 val progress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
+                val playScale = PAUSED_SCALE + (1f - PAUSED_SCALE) * playing.value
                 translationX = offset.value
-                scaleX = 1f - SWIPE_SHRINK * progress
+                scaleX = playScale * (1f - SWIPE_SHRINK * progress)
                 scaleY = scaleX
                 alpha = 1f - SWIPE_FADE * progress
+                shape = artworkShape
+                shadowElevation = (PAUSED_SHADOW + (PLAYING_SHADOW - PAUSED_SHADOW) * playing.value).dp.toPx()
             },
             transitionSpec = { skipTransform(state.skipDirection, clip = false) },
             contentKey = { it.id },
@@ -386,3 +409,16 @@ private fun NowPlayingPreview() {
 private fun NowPlayingDarkPreview() {
     PbmTheme { NowPlayingScreen(sampleState, NoOpPlayerActions, onCollapse = {}) }
 }
+
+/** How long the background takes to fade to the next song's color. */
+private const val COLOR_FADE_MS = 600
+
+/** Strength of the artwork color at the top of the screen; it fades into the surface below. */
+private const val TINT_ALPHA = 0.5f
+
+/** Artwork size while paused, relative to playing. */
+private const val PAUSED_SCALE = 0.86f
+
+/** Artwork shadow (dp) while paused and while playing. */
+private const val PAUSED_SHADOW = 2f
+private const val PLAYING_SHADOW = 16f

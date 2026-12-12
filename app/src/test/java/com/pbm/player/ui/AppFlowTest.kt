@@ -5,14 +5,17 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.provider.DocumentsContract
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import com.pbm.player.MainActivity
 import com.pbm.player.data.LibraryPreferences
@@ -137,6 +140,45 @@ class AppFlowTest {
             waitForText("Gamma")
             compose.onNodeWithText("1 album · 1 song").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun artworkGesturesOpenTheAlbumAndTheArtist() {
+        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
+        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")
+        tag("music/Gold/a.mp3", "Alpha", "Amy feat. Bo", "Gold", track = 1)
+        tag("music/Gold/b.mp3", "Beta", "Amy", "Gold", track = 2)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithText("Alpha").performClick()
+            openPlayer()
+
+            // Double tap on the artwork: the album of the song.
+            compose.onNodeWithContentDescription("Album artwork").performTouchInput { doubleClick() }
+            waitForText("Gold") // The album page's title (elsewhere "Gold" is only part of longer texts).
+            compose.onNodeWithText("Gold").assertIsDisplayed()
+
+            // Long press: its artist ("Amy feat. Bo" counts as Amy), with both songs.
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForText("2 songs")
+            openPlayer()
+            compose.onNodeWithContentDescription("Album artwork").performTouchInput { longClick() }
+            waitForText("1 album · 2 songs")
+            compose.onAllNodesWithText("Amy").onFirst().assertIsDisplayed()
+        }
+    }
+
+    /** Opens Now Playing from the mini player (the only artwork on the library screen). */
+    private fun openPlayer() {
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Album artwork").performClick()
+        compose.waitUntil(TIMEOUT_MS) {
+            compose.onAllNodes(hasContentDescription("Collapse player")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForIdle()
     }
 
     private fun tag(id: String, title: String, artist: String, album: String, track: Int) {

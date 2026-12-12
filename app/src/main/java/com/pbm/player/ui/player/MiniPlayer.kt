@@ -33,6 +33,7 @@ import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.rememberSmoothPosition
 import com.pbm.player.ui.theme.PbmTheme
 
 /** Test tag of the mini player card. */
@@ -145,11 +146,11 @@ fun MiniPlayer(
                 }
                 SkipNextButton(actions::skipToNext)
             }
-            val progress = if (state.durationMs > 0) {
-                (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
-            } else 0f
+            // Glides between the player's position updates instead of stepping.
+            val position = rememberSmoothPosition(state.positionMs)
+            val duration = state.durationMs
             LinearProgressIndicator(
-                progress = { progress },
+                progress = { if (duration > 0) (position.value / duration).coerceIn(0f, 1f) else 0f },
                 modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.BottomCenter),
                 drawStopIndicator = {},
                 gapSize = 0.dp,
