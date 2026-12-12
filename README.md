@@ -130,6 +130,26 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 Independent tasks: each can be picked up on its own. "Start here" names the
 code to change.
 
+### From device testing (v0.1.0)
+
+Reported on a phone with a 2000+ song library; not started yet.
+
+- [ ] **Scrolling the song list lags badly with 2000+ songs.**
+  Measure on a release (minified) build first: debug builds of Compose apps
+  are much slower than what users get. Start here: `LibraryScreen`'s
+  `TrackList` and `TrackRow`.
+- [ ] **Album art loads slowly at this scale.**
+  Start here: `Artwork` (decodes embedded art off the main thread, no cache)
+  and where it is used (`MiniPlayer`, `NowPlayingScreen`, `TrackRow`).
+- [ ] **Now Playing sits too low.** The controls are too close to the bottom
+  edge, and there is a noticeable gap between the "Now playing" label and the
+  top of the artwork. Start here: the portrait layout in `NowPlayingScreen`
+  (artwork box and spacing around `NowPlayingDetails`).
+- [ ] **Decide what closing the app from recents should do while playing.**
+  Today playback continues in the background (Media3's default; it can be
+  stopped from the notification). Start here: `PlaybackService` (override
+  `onTaskRemoved` to stop instead).
+
 ### Library
 
 - [ ] **Sorting** (title, artist, album, duration…).
@@ -200,7 +220,9 @@ code to change.
   older one. Start here: create a keystore, store it and its passwords as
   GitHub secrets, add a release `signingConfig` in `app/build.gradle.kts`, and
   build `assembleRelease` in `.github/workflows/release.yml`.
-- [ ] **Test on a real device** with the manual checklist below.
+- [ ] **Finish testing on a real device.** Most of the manual checklist below
+  passed with v0.1.0. Still untested: unplugging headphones while playing
+  (item 7) and adding a song, then Rescan (item 9).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears the one remaining lint warning.
   Start here: `app/build.gradle.kts`.
