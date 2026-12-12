@@ -72,7 +72,10 @@ repository's secrets; until then they carry the debug-signed APK.
 
 1. Create a keystore (`keytool` comes with the JDK; it asks for a password, which
    is used for both the keystore and the key):
-   `keytool -genkeypair -v -keystore pbm-release.jks -alias pbm -keyalg RSA -keysize 4096 -validity 10000`
+   `keytool -genkeypair -v -keystore pbm-release.jks -alias pbm -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=PBM"`
+   `-dname` sets the name in the key's certificate and skips keytool's
+   questions (name, organization, city…). Android doesn't check these, but
+   anyone can read them from a published APK, so keep them non-personal.
 2. Base64-encode it: `base64 -w0 pbm-release.jks` (Linux), `base64 -i pbm-release.jks`
    (macOS) or, in PowerShell,
    `[Convert]::ToBase64String([IO.File]::ReadAllBytes("pbm-release.jks"))`.
