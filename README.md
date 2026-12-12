@@ -12,11 +12,16 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 - Choose a music folder with the system folder picker (scanned recursively,
   remembered across launches, no storage permission needed).
 - Song list with title, artist, album and duration read from the file tags.
+  The last scan is cached, so the list appears instantly on launch while the
+  folder is rescanned in the background; first scans show their progress.
 - Play/pause, next, previous (restarts the song if more than a few seconds in),
   seek bar, shuffle play, shuffle toggle, repeat (off / all / one).
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaSessionService`).
 - Pauses when headphones are unplugged; skips files that fail to play.
+- Remembers the queue, position, shuffle and repeat, and restores them
+  (paused) when the app is opened again, even after Android killed it.
+- Portrait and landscape layouts for the Now Playing screen.
 
 Not included on purpose: sorting, filtering, search and playlists.
 
@@ -40,13 +45,18 @@ current AndroidX libraries).
 ```
 data/        where songs come from
   Track                  app-wide song model
-  TrackSource            interface: suspend fun loadTracks(): List<Track>
+  TrackSource            interface: suspend fun loadTracks(onProgress): List<Track>
   FolderTrackSource      SAF folder scan + tag reading (MediaMetadataRetriever)
+  TrackCache             last scan, for an instant library on launch
   LibraryPreferences     persisted library settings (the chosen folder)
+  JsonFiles              JSON + atomic file helpers shared by the caches
 
 playback/    the player
-  PlaybackService        MediaSessionService that owns the ExoPlayer
+  PlaybackService        MediaSessionService that owns the ExoPlayer; saves and
+                         restores the queue, skips unplayable files
+  QueueStore             the saved queue and position
   CurrentFirstShuffleOrder  shuffle order that starts at the chosen song
+  MediaItems             Track <-> Media3 MediaItem mapping
   PlayerUiState          snapshot of the player for the UI
   PlayerActions          every command the UI can send
   PlayerViewModel        MediaController bridge: state + PlayerActions
@@ -78,12 +88,15 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 | Per-song menu                   | `TrackRow(trailingContent = …, onLongClick = …)` |
 | Notification / session tweaks   | `PlaybackService` (`setMediaNotificationProvider`, `MediaSession.Callback`) |
 | Supported file types            | `FolderTrackSource.isAudioFile` |
+| More remembered playback state  | `QueueStore` (saved/restored by `PlaybackService`) |
 | Colors, typography, shapes      | `PbmTheme` |
 
 ## Tests
 
 - `CurrentFirstShuffleOrderTest`, `AudioFileRuleTest`, `TimeFormatTest`: plain
   JVM unit tests.
+- `TrackCacheTest`, `QueueStoreTest`: Robolectric tests for the saved library
+  and queue (round trips, corrupt files, out-of-range values).
 - `ScreenRenderTest`: renders the library, mini player and now playing screens
   with Robolectric, checks the controls are wired, and writes screenshots to
   `app/build/screenshots/` so UI changes can be eyeballed without a device.
@@ -97,3 +110,7 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 5. Now playing: seek, previous/next, shuffle and repeat toggles behave as labeled.
 6. Leave the app: playback continues; notification and lock-screen controls work.
 7. Unplug headphones while playing: playback pauses.
+8. Pause, swipe the app away from recents, reopen: the same song is shown at
+   the same position, paused; Play continues from there.
+9. Add a song to the folder, tap Rescan: it appears without the list blanking.
+10. Rotate on Now Playing: the landscape layout shows artwork beside controls.
