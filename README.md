@@ -27,7 +27,7 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 In the library header, **Shuffle** plays everything shuffled and **Play** plays
 everything in order; tapping a song keeps the current shuffle setting.
 
-Not included on purpose: sorting, filtering, search and playlists.
+Not included yet, on purpose: sorting, filtering, search and playlists (see TODO).
 
 ## Screenshots
 
@@ -93,23 +93,6 @@ screens are stateless composables that receive that state and report events
 through callbacks or `PlayerActions`. The UI never touches Media3 directly; it
 talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 
-## Extension points
-
-| To add…                         | Start here |
-|---------------------------------|-----------|
-| Sorting / filtering             | `LibraryViewModel` derives `LibraryUiState.tracks`; controls go in `LibraryHeader` |
-| Playlists, albums, other screens| new route in `Routes` + a `composable` in `MusicApp`; a new `TrackSource` |
-| MediaStore or network library   | implement `TrackSource`, pass it as `LibraryViewModel`'s `sourceFor` |
-| More song info (year, track no.)| add a defaulted field to `Track`, fill it in `FolderTrackSource.readTags` |
-| Album art in the list           | `TrackRow` leading `Artwork`; swap decoding for an image loader inside `Artwork` |
-| New player command (queue, speed)| add to `PlayerActions`, implement in `PlayerViewModel`, expose state in `PlayerUiState` |
-| Buttons on Now Playing          | `topBarActions` slot, `TrackInfo(trailing = …)`, `PlayerControlsRow` |
-| Per-song menu                   | `TrackRow(trailingContent = …, onLongClick = …)` |
-| Notification / session tweaks   | `PlaybackService` (`setMediaNotificationProvider`, `MediaSession.Callback`) |
-| Supported file types            | `FolderTrackSource.isAudioFile` |
-| More remembered playback state  | `QueueStore` (saved/restored by `PlaybackService`) |
-| Colors, typography, shapes      | `PbmTheme` |
-
 ## Tests
 
 - `CurrentFirstShuffleOrderTest`, `AudioFileRuleTest`, `TimeFormatTest`: plain
@@ -136,17 +119,80 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
   with Robolectric, checks the controls are wired, and writes screenshots to
   `app/build/screenshots/` so UI changes can be eyeballed without a device.
 
-## Known limitations
+## TODO
 
-- A headset/Bluetooth play button does nothing once the player service has
-  stopped (app swiped away while paused); opening the app restores the queue.
-  To add it: declare `androidx.media3.session.MediaButtonReceiver` in the
+Independent tasks: each can be picked up on its own. "Start here" names the
+code to change.
+
+### Library
+
+- [ ] **Sorting** (title, artist, album, duration…).
+  Start here: `LibraryViewModel` decides the order of `LibraryUiState.tracks`;
+  the sort control goes in `LibraryHeader`.
+- [ ] **Filtering / search.**
+  Start here: filter `LibraryUiState.tracks` in `LibraryViewModel`; the search
+  field or filter chips go in `LibraryHeader` or the top bar of `LibraryScreen`.
+- [ ] **Playlists.**
+  Start here: a playlist store in `data/` (like `QueueStore`), a `TrackSource`
+  per playlist, and a new route in `Routes` plus a `composable` in `MusicApp`.
+- [ ] **Album and artist screens.**
+  Start here: group the library's tracks by `Track.album` / `Track.artist`;
+  new routes in `Routes` plus `composable`s in `MusicApp`.
+- [ ] **More than one music folder.**
+  Start here: store several tree uris in `LibraryPreferences`, merge several
+  `FolderTrackSource`s into one `TrackSource`, and cache per folder in
+  `TrackCache`.
+- [ ] **Device-wide (MediaStore) or network library.**
+  Start here: implement `TrackSource` and pass it as `LibraryViewModel`'s
+  `sourceFor` (see `LibraryViewModel.Factory`).
+- [ ] **More song info** (year, track number, genre).
+  Start here: add a field with a default value to `Track`, read it in
+  `FolderTrackSource.readTags`, and store it in `JsonFiles`.
+- [ ] **More file types.**
+  Start here: `FolderTrackSource.isAudioFile` (and `AudioFileRuleTest`).
+
+### Look and feel
+
+- [ ] **Album art in the song list** (a placeholder today).
+  Start here: `TrackRow`'s leading `Artwork`; give `Track` an artwork
+  reference and replace the decoding inside `Artwork` with an image loader.
+- [ ] **Per-song menu** (play next, details…).
+  Start here: `TrackRow(trailingContent = …, onLongClick = …)`.
+- [ ] **More buttons on Now Playing** (queue, like, sleep timer…).
+  Start here: `NowPlayingScreen`'s `topBarActions` slot,
+  `TrackInfo(trailing = …)` and `PlayerControlsRow`.
+- [ ] **Theme** (colors, typography, shapes).
+  Start here: `PbmTheme`.
+
+### Playback
+
+- [ ] **New player commands** (edit the queue, play next, playback speed).
+  Start here: add the command to `PlayerActions`, implement it in
+  `PlayerViewModel`, and expose any new state in `PlayerUiState`.
+- [ ] **Remember more playback state** (speed, sleep timer…).
+  Start here: `QueueStore`, which `PlaybackService` saves and restores.
+- [ ] **Resume from headset/Bluetooth buttons after the app was closed.**
+  Today the play button does nothing once the player service has stopped
+  (app swiped away while paused); opening the app restores the queue.
+  Start here: declare `androidx.media3.session.MediaButtonReceiver` in the
   manifest and implement `MediaSession.Callback.onPlaybackResumption` from
   `QueueStore`. Media3 requires playback to actually start once the receiver
-  launches the service (otherwise Android stops the app), so test it with
-  unplayable saved queues on a device before shipping.
-- Only one music folder at a time; no sorting, filtering or playlists (by design).
-- The library list shows a placeholder instead of per-song album art.
+  launches the service, or Android stops the app, so test with an unplayable
+  saved queue on a device.
+- [ ] **Custom notification buttons and session commands.**
+  Start here: `PlaybackService` (`setMediaNotificationProvider`,
+  `MediaSession.Callback`).
+- [ ] **Limit which apps can control playback.** Any app can connect to the
+  exported `PlaybackService` today (Media3's default).
+  Start here: `MediaSession.Callback.onConnect` in `PlaybackService`; keep the
+  system media controls and Bluetooth working.
+
+### Release
+
+- [ ] **Test on a real device** with the manual checklist below.
+- [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
+  changes on a device; this clears the one remaining lint warning.
+  Start here: `app/build.gradle.kts`.
 
 ## Manual test checklist (on a device)
 
