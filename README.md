@@ -114,6 +114,9 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 - `ShuffleWithExoPlayerTest`, `PlaybackServiceTest`: run a real ExoPlayer and
   the real `PlaybackService` under Robolectric (nothing is played) to check the
   shuffle order, and that the queue is saved and restored.
+- `PlayerViewModelTest`: the view model driving the real service through a real
+  `MediaController` (commands queued before connecting, Play vs. Shuffle, state
+  mirrored back to the UI).
 - `PathOrderTest`: folder-by-folder song order.
 - `LibraryViewModelTest`: the library's scan states (first scan with progress,
   cached list while refreshing, rescans, lost access, empty scans) with a fake
