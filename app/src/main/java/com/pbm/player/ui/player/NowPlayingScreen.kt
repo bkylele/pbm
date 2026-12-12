@@ -80,7 +80,10 @@ fun NowPlayingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        NowPlayingArtwork(model = state.artworkData, modifier = Modifier.aspectRatio(1f))
+                        NowPlayingArtwork(
+                            model = state.artworkData ?: state.artworkUri,
+                            modifier = Modifier.aspectRatio(1f),
+                        )
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
@@ -99,7 +102,7 @@ fun NowPlayingScreen(
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         NowPlayingArtwork(
-                            model = state.artworkData,
+                            model = state.artworkData ?: state.artworkUri,
                             modifier = Modifier.padding(horizontal = 8.dp).aspectRatio(1f),
                         )
                     }

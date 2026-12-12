@@ -60,7 +60,7 @@ fun MiniPlayer(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Artwork(
-                    model = state.artworkData,
+                    model = state.artworkData ?: state.artworkUri,
                     modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
                     contentDescription = stringResource(R.string.player_artwork),
                 )

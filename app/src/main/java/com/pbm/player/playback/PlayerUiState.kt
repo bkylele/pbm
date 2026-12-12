@@ -17,6 +17,8 @@ data class PlayerUiState(
     val album: String? = null,
     /** Encoded embedded artwork (JPEG/PNG bytes) of the current item, if any. */
     val artworkData: ByteArray? = null,
+    /** Image file of the current item, used when there is no embedded [artworkData]. */
+    val artworkUri: android.net.Uri? = null,
     /** True when the play/pause button should show "pause" (playing or about to play). */
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
