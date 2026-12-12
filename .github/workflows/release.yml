@@ -55,6 +55,9 @@ jobs:
         with:
           # Plain GitHub Actions caching (as in v4) rather than the proprietary "enhanced" provider.
           cache-provider: basic
+          # CI on pushes keeps the cache up to date; this only reads it, so runs started together
+          # don't race to save the same entry.
+          cache-read-only: true
 
       - name: Decode the release signing key
         id: signing
