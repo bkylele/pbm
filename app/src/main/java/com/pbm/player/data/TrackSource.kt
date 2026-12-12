@@ -11,6 +11,12 @@ interface TrackSource {
     /**
      * Loads every track this source provides, in a stable order.
      * Implementations must be main-safe: do blocking work on a background dispatcher.
+     *
+     * @param onProgress optionally reports how far a slow load has come; may be called from any
+     *   thread.
      */
-    suspend fun loadTracks(): List<Track>
+    suspend fun loadTracks(onProgress: (ScanProgress) -> Unit = {}): List<Track>
 }
+
+/** [done] of [total] tracks have been read so far. */
+data class ScanProgress(val done: Int, val total: Int)

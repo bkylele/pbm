@@ -1,0 +1,76 @@
+package com.pbm.player.data
+
+import android.util.AtomicFile
+import android.util.Log
+import androidx.core.net.toUri
+import java.io.FileNotFoundException
+import java.io.IOException
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+// Small helpers for the app's JSON files (library cache, saved queue). Blocking: call them on a
+// background dispatcher.
+
+private const val TAG = "JsonFiles"
+
+/** Reads the file as a JSON object, or null if it is missing, unreadable or corrupt. */
+internal fun AtomicFile.readJson(): JSONObject? =
+    try {
+        JSONObject(readFully().decodeToString())
+    } catch (_: FileNotFoundException) {
+        null
+    } catch (e: IOException) {
+        Log.w(TAG, "Could not read ${baseFile.name}", e)
+        null
+    } catch (e: JSONException) {
+        Log.w(TAG, "Ignoring corrupt ${baseFile.name}", e)
+        null
+    }
+
+/** Replaces the file with [json] atomically: a failed write leaves the old content intact. */
+internal fun AtomicFile.writeJson(json: JSONObject) {
+    val stream = try {
+        startWrite()
+    } catch (e: IOException) {
+        Log.w(TAG, "Could not write ${baseFile.name}", e)
+        return
+    }
+    try {
+        stream.write(json.toString().encodeToByteArray())
+        finishWrite(stream)
+    } catch (e: IOException) {
+        Log.w(TAG, "Could not write ${baseFile.name}", e)
+        failWrite(stream)
+    }
+}
+
+internal fun List<Track>.toJsonArray(): JSONArray = JSONArray().also { array ->
+    forEach { track ->
+        array.put(
+            JSONObject()
+                .put("id", track.id)
+                .put("uri", track.uri.toString())
+                .put("title", track.title)
+                .put("artist", track.artist)
+                .put("album", track.album)
+                .put("durationMs", track.durationMs),
+        )
+    }
+}
+
+/** @throws JSONException if an entry is malformed. */
+internal fun JSONArray.toTracks(): List<Track> = List(length()) { i ->
+    val json = getJSONObject(i)
+    Track(
+        id = json.getString("id"),
+        uri = json.getString("uri").toUri(),
+        title = json.getString("title"),
+        artist = json.optStringOrNull("artist"),
+        album = json.optStringOrNull("album"),
+        durationMs = json.optLong("durationMs", 0L),
+    )
+}
+
+/** org.json's optString turns a missing or null value into "" or "null"; keep it null. */
+internal fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else optString(key)

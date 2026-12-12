@@ -11,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Folder-based [TrackSource]: scans the SAF tree [treeUri] (granted via OpenDocumentTree) for
@@ -24,11 +25,17 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
 
     private class Entry(val path: String, val documentId: String, val name: String)
 
-    override suspend fun loadTracks(): List<Track> = coroutineScope {
+    override suspend fun loadTracks(onProgress: (ScanProgress) -> Unit): List<Track> = coroutineScope {
         val entries = withContext(Dispatchers.IO) { scan() }
+        onProgress(ScanProgress(0, entries.size))
+        val done = AtomicInteger()
         val metadataDispatcher = Dispatchers.IO.limitedParallelism(4)
         entries
-            .map { entry -> async(metadataDispatcher) { readTags(entry) } }
+            .map { entry ->
+                async(metadataDispatcher) {
+                    readTags(entry).also { onProgress(ScanProgress(done.incrementAndGet(), entries.size)) }
+                }
+            }
             .awaitAll()
     }
 

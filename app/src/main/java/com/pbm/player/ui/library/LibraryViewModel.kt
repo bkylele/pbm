@@ -77,14 +77,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 _state.value = LibraryUiState(folderName = cached?.folderName, tracks = cached?.tracks.orEmpty())
             }
             _state.update {
-                it.copy(isLoading = it.tracks.isEmpty(), isRefreshing = it.tracks.isNotEmpty(), errorMessage = null)
+                it.copy(
+                    isLoading = it.tracks.isEmpty(),
+                    isRefreshing = it.tracks.isNotEmpty(),
+                    scanProgress = null,
+                    errorMessage = null,
+                )
             }
             val source = FolderTrackSource(getApplication(), folder)
             try {
                 val name = source.folderName() ?: folder.lastPathSegment
                 _state.update { it.copy(folderName = name) }
-                val tracks = source.loadTracks()
-                _state.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false) }
+                val tracks = source.loadTracks { progress -> _state.update { it.copy(scanProgress = progress) } }
+                _state.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
                 cache.save(folder, name, tracks)
             } catch (e: CancellationException) {
                 throw e
@@ -100,6 +105,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         folderName = it.folderName ?: folder.lastPathSegment,
                         isLoading = false,
                         isRefreshing = false,
+                        scanProgress = null,
                         errorMessage = message,
                     )
                 }

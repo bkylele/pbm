@@ -6,8 +6,6 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
@@ -186,18 +184,3 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         const val PROGRESS_INTERVAL_MS = 500L
     }
 }
-
-/** Builds the Media3 item for a [Track]; the media id round-trips back as [PlayerUiState.currentTrackId]. */
-fun Track.toMediaItem(): MediaItem =
-    MediaItem.Builder()
-        .setMediaId(id)
-        .setUri(uri)
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
-                .setDurationMs(durationMs.takeIf { it > 0 })
-                .build(),
-        )
-        .build()

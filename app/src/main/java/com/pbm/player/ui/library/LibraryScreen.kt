@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
+import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.Track
 import com.pbm.player.ui.theme.PbmTheme
 
@@ -77,13 +78,18 @@ fun LibraryScreen(
             },
         )
         if (state.isRefreshing) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            val progress = state.scanProgress?.fraction()
+            if (progress != null) {
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
         }
         val bodyModifier = Modifier.fillMaxWidth().weight(1f)
         when {
             state.folderName == null && !state.isLoading ->
                 EmptyFolderState(onChooseFolder, bodyModifier, contentPadding)
-            state.isLoading -> LoadingState(bodyModifier, contentPadding)
+            state.isLoading -> LoadingState(state.scanProgress, bodyModifier, contentPadding)
             state.errorMessage != null ->
                 ErrorState(state.errorMessage, onRescan, onChooseFolder, bodyModifier, contentPadding)
             state.tracks.isEmpty() -> NoTracksState(onChooseFolder, bodyModifier, contentPadding)
@@ -145,18 +151,32 @@ private fun EmptyFolderState(
 
 @Composable
 private fun LoadingState(
+    progress: ScanProgress?,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     CenteredMessage(modifier, contentPadding) {
-        CircularProgressIndicator()
+        val fraction = progress?.fraction()
+        if (fraction != null) {
+            CircularProgressIndicator(progress = { fraction })
+        } else {
+            CircularProgressIndicator()
+        }
         Text(
-            stringResource(R.string.library_loading),
+            text = if (progress != null && progress.total > 0) {
+                stringResource(R.string.library_loading_progress, progress.done, progress.total)
+            } else {
+                stringResource(R.string.library_loading)
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
+
+/** Share of the scan done, or null while the total is still unknown. */
+private fun ScanProgress.fraction(): Float? =
+    if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
 
 @Composable
 private fun ErrorState(

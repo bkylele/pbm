@@ -1,5 +1,6 @@
 package com.pbm.player.ui.library
 
+import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.Track
 
 /**
@@ -16,6 +17,8 @@ data class LibraryUiState(
     val isLoading: Boolean = false,
     /** True while scanning again with [tracks] (possibly from the cache) still on screen. */
     val isRefreshing: Boolean = false,
+    /** Progress of the running scan, once the number of files is known. */
+    val scanProgress: ScanProgress? = null,
     /** Human-readable error from the last scan, if it failed. */
     val errorMessage: String? = null,
 )

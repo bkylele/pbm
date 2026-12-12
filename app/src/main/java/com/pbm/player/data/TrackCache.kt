@@ -3,13 +3,9 @@ package com.pbm.player.data
 import android.content.Context
 import android.net.Uri
 import android.util.AtomicFile
-import android.util.Log
-import androidx.core.net.toUri
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -33,73 +29,32 @@ class TrackCache(context: Context) {
 
     /** The cached scan of [folder], or null if there is none (or it is unreadable). Main-safe. */
     suspend fun load(folder: Uri): Entry? = withContext(Dispatchers.IO) {
+        val json = file.readJson() ?: return@withContext null
+        if (json.optInt(KEY_VERSION) != VERSION || json.optString(KEY_FOLDER) != folder.toString()) {
+            return@withContext null
+        }
         try {
-            val json = JSONObject(file.readFully().decodeToString())
-            if (json.optInt(KEY_VERSION) != VERSION || json.optString(KEY_FOLDER) != folder.toString()) {
-                return@withContext null
-            }
-            val array = json.getJSONArray(KEY_TRACKS)
-            val tracks = List(array.length()) { i -> array.getJSONObject(i).toTrack() }
-            Entry(json.optStringOrNull(KEY_FOLDER_NAME), tracks)
-        } catch (_: java.io.FileNotFoundException) {
-            null
-        } catch (e: IOException) {
-            Log.w(TAG, "Could not read the library cache", e)
-            null
-        } catch (e: JSONException) {
-            Log.w(TAG, "Ignoring a corrupt library cache", e)
+            Entry(json.optStringOrNull(KEY_FOLDER_NAME), json.getJSONArray(KEY_TRACKS).toTracks())
+        } catch (_: JSONException) {
             null
         }
     }
 
     /** Replaces the cache with [tracks] scanned from [folder]. Main-safe. */
     suspend fun save(folder: Uri, folderName: String?, tracks: List<Track>) = withContext(Dispatchers.IO) {
-        val json = JSONObject()
-            .put(KEY_VERSION, VERSION)
-            .put(KEY_FOLDER, folder.toString())
-            .put(KEY_FOLDER_NAME, folderName)
-            .put(KEY_TRACKS, JSONArray().apply { tracks.forEach { put(it.toJson()) } })
-        val stream = try {
-            file.startWrite()
-        } catch (e: IOException) {
-            Log.w(TAG, "Could not write the library cache", e)
-            return@withContext
-        }
-        try {
-            stream.write(json.toString().encodeToByteArray())
-            file.finishWrite(stream)
-        } catch (e: IOException) {
-            Log.w(TAG, "Could not write the library cache", e)
-            file.failWrite(stream)
-        }
+        file.writeJson(
+            JSONObject()
+                .put(KEY_VERSION, VERSION)
+                .put(KEY_FOLDER, folder.toString())
+                .put(KEY_FOLDER_NAME, folderName)
+                .put(KEY_TRACKS, tracks.toJsonArray()),
+        )
     }
 
-    /** Forgets the cached scan (for example when the folder can no longer be read). */
+    /** Forgets the cached scan. */
     suspend fun clear() = withContext(Dispatchers.IO) { file.delete() }
 
-    private fun Track.toJson() = JSONObject()
-        .put("id", id)
-        .put("uri", uri.toString())
-        .put("title", title)
-        .put("artist", artist)
-        .put("album", album)
-        .put("durationMs", durationMs)
-
-    private fun JSONObject.toTrack() = Track(
-        id = getString("id"),
-        uri = getString("uri").toUri(),
-        title = getString("title"),
-        artist = optStringOrNull("artist"),
-        album = optStringOrNull("album"),
-        durationMs = optLong("durationMs", 0L),
-    )
-
-    /** org.json's optString turns a missing or null value into "" or "null"; keep it null. */
-    private fun JSONObject.optStringOrNull(key: String): String? =
-        if (isNull(key)) null else optString(key)
-
     private companion object {
-        const val TAG = "TrackCache"
         const val FILE_NAME = "library_cache.json"
         /** Bump when the format changes; older caches are then ignored and rebuilt. */
         const val VERSION = 1

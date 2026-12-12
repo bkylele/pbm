@@ -1,0 +1,83 @@
+package com.pbm.player.playback
+
+import android.content.Context
+import android.util.AtomicFile
+import androidx.core.content.edit
+import androidx.media3.common.Player
+import com.pbm.player.data.Track
+import com.pbm.player.data.readJson
+import com.pbm.player.data.toJsonArray
+import com.pbm.player.data.toTracks
+import com.pbm.player.data.writeJson
+import java.io.File
+import org.json.JSONException
+import org.json.JSONObject
+
+/**
+ * Saves the play queue so it survives the app being closed or killed; [PlaybackService] restores
+ * it when it starts again. The track list (possibly long) is written only when the queue
+ * changes; the position is small and saved often.
+ *
+ * Extension point: more playback state to remember (speed, sleep timer, ...) goes here.
+ */
+class QueueStore(context: Context) {
+
+    private val file = AtomicFile(File(context.applicationContext.filesDir, FILE_NAME))
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    data class SavedQueue(
+        val tracks: List<Track>,
+        val index: Int,
+        val positionMs: Long,
+        val shuffle: Boolean,
+        val repeatMode: Int,
+    )
+
+    /** Saves the queue's tracks. Blocking: call off the main thread. */
+    fun saveTracks(tracks: List<Track>) {
+        file.writeJson(JSONObject().put(KEY_VERSION, VERSION).put(KEY_TRACKS, tracks.toJsonArray()))
+    }
+
+    /** Saves where playback is. Cheap and safe on the main thread (written asynchronously). */
+    fun savePosition(index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) {
+        prefs.edit {
+            putInt(KEY_INDEX, index)
+            putLong(KEY_POSITION, positionMs)
+            putBoolean(KEY_SHUFFLE, shuffle)
+            putInt(KEY_REPEAT, repeatMode)
+        }
+    }
+
+    /** The saved queue, or null if there is none or it is unreadable. Blocking: call off the main thread. */
+    fun load(): SavedQueue? {
+        val json = file.readJson() ?: return null
+        if (json.optInt(KEY_VERSION) != VERSION) return null
+        val tracks = try {
+            json.getJSONArray(KEY_TRACKS).toTracks()
+        } catch (_: JSONException) {
+            return null
+        }
+        if (tracks.isEmpty()) return null
+        val repeatMode = prefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
+        return SavedQueue(
+            tracks = tracks,
+            index = prefs.getInt(KEY_INDEX, 0).coerceIn(tracks.indices),
+            positionMs = prefs.getLong(KEY_POSITION, 0L).coerceAtLeast(0L),
+            shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
+            repeatMode = repeatMode.takeIf { it in VALID_REPEAT_MODES } ?: Player.REPEAT_MODE_OFF,
+        )
+    }
+
+    private companion object {
+        const val FILE_NAME = "queue.json"
+        const val PREFS_NAME = "playback"
+        const val VERSION = 1
+        const val KEY_VERSION = "version"
+        const val KEY_TRACKS = "tracks"
+        const val KEY_INDEX = "index"
+        const val KEY_POSITION = "positionMs"
+        const val KEY_SHUFFLE = "shuffle"
+        const val KEY_REPEAT = "repeatMode"
+        val VALID_REPEAT_MODES = setOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL)
+    }
+}
