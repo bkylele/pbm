@@ -1,0 +1,262 @@
+package com.pbm.player.data
+
+import android.net.Uri
+import kotlin.system.measureTimeMillis
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class MusicLibraryTest {
+
+    private fun song(
+        path: String,
+        title: String = path.substringAfterLast('/'),
+        artist: String? = null,
+        album: String? = null,
+        albumArtist: String? = null,
+        track: Int? = null,
+        disc: Int? = null,
+        year: Int? = null,
+        added: Long = 0L,
+        artwork: String? = null,
+    ) = Track(
+        id = path,
+        uri = Uri.parse("content://docs/$path"),
+        title = title,
+        artist = artist,
+        album = album,
+        albumArtist = albumArtist,
+        trackNumber = track,
+        discNumber = disc,
+        year = year,
+        path = path,
+        dateAddedMs = added,
+        artworkUri = artwork?.let(Uri::parse),
+    )
+
+    @Test
+    fun emptyLibraryHasNothing() {
+        assertTrue(MusicLibrary.EMPTY.albums.isEmpty())
+        assertTrue(MusicLibrary.EMPTY.artists.isEmpty())
+    }
+
+    @Test
+    fun groupsByAlbumArtistAcrossFolders() {
+        val library = MusicLibrary(
+            listOf(
+                song("a/1.mp3", album = "Hits", albumArtist = "Band"),
+                song("b/2.mp3", album = "Hits", albumArtist = "Band"),
+                song("a/3.mp3", album = "Hits", albumArtist = "Other"),
+            ),
+        )
+        assertEquals(listOf(2, 1), library.albums.map { it.tracks.size }.sortedDescending())
+        assertEquals(2, library.albums.size)
+    }
+
+    @Test
+    fun compilationWithoutAlbumArtistInOneFolderIsOneAlbum() {
+        val library = MusicLibrary(
+            listOf(
+                song("Mix/1.mp3", artist = "A", album = "Mix", track = 1),
+                song("Mix/2.mp3", artist = "B", album = "Mix", track = 2),
+                song("Mix/3.mp3", artist = "a", album = "Mix", track = 3),
+            ),
+        )
+        val album = library.albums.single()
+        assertTrue(album.hasVariousArtists)
+        assertNull(album.artist)
+        assertEquals(3, album.tracks.size)
+    }
+
+    @Test
+    fun sameTitleInTwoFoldersIsTwoAlbums() {
+        val library = MusicLibrary(
+            listOf(
+                song("A/Greatest Hits/1.mp3", artist = "A", album = "Greatest Hits"),
+                song("B/Greatest Hits/1.mp3", artist = "B", album = "Greatest Hits"),
+            ),
+        )
+        assertEquals(2, library.albums.size)
+        assertNotEquals(library.albums[0].id, library.albums[1].id)
+        assertEquals(setOf("A", "B"), library.albums.map { it.artist }.toSet())
+    }
+
+    @Test
+    fun untaggedSongsFormUnknownAlbumAndArtistPerFolder() {
+        val library = MusicLibrary(listOf(song("x/1.mp3"), song("x/2.mp3"), song("y/3.mp3")))
+        assertEquals(listOf(null, null), library.albums.map { it.title })
+        assertEquals(listOf(1, 2), library.albums.map { it.tracks.size }.sorted())
+        val unknown = library.artists.single()
+        assertNull(unknown.name)
+        assertEquals(3, unknown.tracks.size)
+        assertEquals(2, unknown.albums.size)
+    }
+
+    @Test
+    fun groupingIgnoresCaseAndWhitespaceAndTreatsBlankAsMissing() {
+        val library = MusicLibrary(
+            listOf(
+                song("d/1.mp3", artist = "Band", album = "Album", albumArtist = "Band"),
+                song("d/2.mp3", artist = " band ", album = "  ALBUM", albumArtist = "BAND "),
+                song("d/3.mp3", artist = "  ", album = " ", albumArtist = " "),
+            ),
+        )
+        assertEquals(2, library.albums.size) // tagged album + untagged in folder d
+        val tagged = library.albums.first { it.title != null }
+        assertEquals("Album", tagged.title)
+        assertEquals(2, tagged.tracks.size)
+        assertEquals(2, library.artists.size)
+        assertEquals("Band", library.artists.first { it.name != null }.name)
+        assertNull(library.artists.first { it.name == null }.name)
+    }
+
+    @Test
+    fun albumTrackOrderUsesDiscThenNumberThenPath() {
+        val library = MusicLibrary(
+            listOf(
+                song("al/z-nonum.mp3", album = "L", albumArtist = "X"),
+                song("al/a-nonum.mp3", album = "L", albumArtist = "X"),
+                song("al/d2t1.mp3", album = "L", albumArtist = "X", disc = 2, track = 1),
+                song("al/t3.mp3", album = "L", albumArtist = "X", track = 3),
+                song("al/d1t2.mp3", album = "L", albumArtist = "X", disc = 1, track = 2),
+                song("al/d2nonum.mp3", album = "L", albumArtist = "X", disc = 2),
+            ),
+        )
+        assertEquals(
+            listOf("al/d1t2.mp3", "al/t3.mp3", "al/a-nonum.mp3", "al/z-nonum.mp3", "al/d2t1.mp3", "al/d2nonum.mp3"),
+            library.albums.single().tracks.map { it.id },
+        )
+    }
+
+    @Test
+    fun albumSummaryFields() {
+        val library = MusicLibrary(
+            listOf(
+                song("al/1.mp3", artist = "Solo", album = "L", track = 1, year = 1999, added = 5),
+                song("al/2.mp3", artist = "solo", album = "L", track = 2, year = 2001, added = 9, artwork = "content://img/cover"),
+                song("al/3.mp3", artist = null, album = "L", track = 3),
+            ),
+        )
+        val album = library.albums.single()
+        assertEquals("Solo", album.artist)
+        assertFalse(album.hasVariousArtists)
+        assertEquals(2001, album.year)
+        assertEquals(9L, album.dateAddedMs)
+        assertEquals(ArtworkSource.ImageFile(Uri.parse("content://img/cover")), album.artwork)
+
+        val bare = MusicLibrary(listOf(song("b/1.mp3", album = "B"))).albums.single()
+        assertEquals(ArtworkSource.Embedded(Uri.parse("content://docs/b/1.mp3")), bare.artwork)
+        assertNull(bare.year)
+    }
+
+    @Test
+    fun albumArtistTagWinsOverVariousArtists() {
+        val library = MusicLibrary(
+            listOf(
+                song("c/1.mp3", artist = "A", album = "C", albumArtist = "Curator"),
+                song("c/2.mp3", artist = "B", album = "C", albumArtist = "Curator"),
+            ),
+        )
+        val album = library.albums.single()
+        assertEquals("Curator", album.artist)
+        assertFalse(album.hasVariousArtists)
+    }
+
+    @Test
+    fun artistAlbumsAndTracksAreInAlbumOrder() {
+        val library = MusicLibrary(
+            listOf(
+                song("n/1.mp3", artist = "Me", album = "Untagged year", track = 1),
+                song("l/2.mp3", artist = "Me", album = "Later", year = 2010, track = 2),
+                song("l/1.mp3", artist = "Me", album = "Later", year = 2010, track = 1),
+                song("e/1.mp3", artist = "Me", album = "Early", year = 1990, track = 1),
+                song("e/2.mp3", artist = "Someone", album = "Early", year = 1990, track = 2),
+                song("a/1.mp3", artist = "Me", album = "Alpha", year = 2010, track = 1),
+            ),
+        )
+        val me = library.artists.first { it.name == "Me" }
+        assertEquals(listOf("Early", "Alpha", "Later", "Untagged year"), me.albums.map { it.title })
+        assertEquals(listOf("e/1.mp3", "a/1.mp3", "l/1.mp3", "l/2.mp3", "n/1.mp3"), me.tracks.map { it.id })
+        val someone = library.artists.first { it.name == "Someone" }
+        assertEquals(listOf("e/2.mp3"), someone.tracks.map { it.id })
+        assertEquals(me.albums.first().artwork, me.artwork)
+    }
+
+    @Test
+    fun naturalOrdersAreByTitleAndName() {
+        val library = MusicLibrary(
+            listOf(
+                song("1.mp3", artist = "zed", album = "Beta"),
+                song("2.mp3", artist = "Ábel", album = "alpha"),
+                song("3.mp3", artist = null, album = null),
+            ),
+        )
+        assertEquals(listOf("alpha", "Beta", null), library.albums.map { it.title })
+        assertEquals(listOf("Ábel", "zed", null), library.artists.map { it.name })
+    }
+
+    @Test
+    fun lookups() {
+        val a = song("a/1.mp3", artist = "A", album = "X")
+        val b = song("b/1.mp3", artist = "B", album = "Y")
+        val library = MusicLibrary(listOf(a, b))
+        val album = library.albumOf(a)!!
+        assertEquals("X", album.title)
+        assertEquals(album, library.album(album.id))
+        assertNull(library.album("nope"))
+        val artist = library.artists.first { it.name == "B" }
+        assertEquals(artist, library.artist(artist.id))
+        assertNull(library.artist("nope"))
+        assertNull(library.albumOf(song("other/1.mp3")))
+        assertEquals(library.albums.map { it.id }.toSet().size, library.albums.size)
+    }
+
+    @Test
+    fun idsAreStableAcrossRebuilds() {
+        val songs = listOf(song("a/1.mp3", artist = "A", album = "X"), song("b/1.mp3", artist = "B", album = "Y"))
+        val first = MusicLibrary(songs)
+        val second = MusicLibrary(songs.reversed())
+        assertEquals(first.albums.map { it.id }, second.albums.map { it.id })
+        assertEquals(first.artists.map { it.id }, second.artists.map { it.id })
+    }
+
+    @Test
+    fun tenThousandSongsBuildQuickly() {
+        val songs = generateSongs(10_000)
+        lateinit var library: MusicLibrary
+        val ms = measureTimeMillis { library = MusicLibrary(songs) }
+        println("MusicLibrary build of 10,000 songs: $ms ms (${library.albums.size} albums, ${library.artists.size} artists)")
+        assertTrue("took $ms ms", ms < 2_000)
+        assertEquals(10_000, library.albums.sumOf { it.tracks.size })
+    }
+}
+
+/** Deterministic pseudo-random songs: ~100 artists, ~1,000 albums, some unknown values. */
+internal fun generateSongs(count: Int): List<Track> {
+    val random = java.util.Random(42)
+    return List(count) { i ->
+        val artistNo = random.nextInt(100)
+        val albumNo = random.nextInt(10)
+        val tagged = random.nextInt(20) != 0
+        Track(
+            id = "id$i",
+            uri = Uri.parse("content://docs/$i"),
+            title = "Song ${random.nextInt(5000)} é",
+            artist = if (tagged) "Artist $artistNo" else null,
+            album = if (tagged) "Album $albumNo" else null,
+            trackNumber = if (random.nextInt(10) == 0) null else random.nextInt(15) + 1,
+            discNumber = if (random.nextBoolean()) null else random.nextInt(2) + 1,
+            year = if (random.nextInt(8) == 0) null else 1980 + random.nextInt(40),
+            path = "Artist $artistNo/Album $albumNo/$i.mp3",
+            dateAddedMs = random.nextInt(1_000_000).toLong(),
+        )
+    }
+}

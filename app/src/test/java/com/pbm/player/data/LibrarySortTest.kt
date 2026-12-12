@@ -1,0 +1,231 @@
+package com.pbm.player.data
+
+import android.net.Uri
+import kotlin.system.measureTimeMillis
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LibrarySortTest {
+
+    private fun song(
+        id: String,
+        title: String = id,
+        artist: String? = null,
+        album: String? = null,
+        track: Int? = null,
+        year: Int? = null,
+        added: Long = 0L,
+        path: String = "f/$id.mp3",
+        albumArtist: String? = null,
+    ) = Track(
+        id = id,
+        uri = Uri.parse("content://docs/$id"),
+        title = title,
+        artist = artist,
+        album = album,
+        trackNumber = track,
+        year = year,
+        dateAddedMs = added,
+        path = path,
+        albumArtist = albumArtist,
+    )
+
+    private fun ids(tracks: List<Track>) = tracks.map { it.id }
+
+    // --- Songs ---
+
+    @Test
+    fun songsByTitleIgnoreCaseAndAccents() {
+        val songs = listOf(song("1", "zebra"), song("2", "Émile"), song("3", "apple"), song("4", "Eagle"))
+        assertEquals(listOf("3", "4", "2", "1"), ids(sortSongs(songs, SortOrder(SongSortKey.Title))))
+        assertEquals(listOf("1", "2", "4", "3"), ids(sortSongs(songs, SortOrder(SongSortKey.Title, reversed = true))))
+    }
+
+    @Test
+    fun songTitleTiesBreakByArtistAlbumPathAndStayAscendingWhenReversed() {
+        val songs = listOf(
+            song("1", "Same", artist = "B", album = "x"),
+            song("2", "Same", artist = "A", album = "y"),
+            song("3", "Same", artist = "A", album = "x", path = "z/3.mp3"),
+            song("4", "Same", artist = "A", album = "x", path = "a/4.mp3"),
+        )
+        val expected = listOf("4", "3", "2", "1")
+        assertEquals(expected, ids(sortSongs(songs, SortOrder(SongSortKey.Title))))
+        assertEquals(expected, ids(sortSongs(songs, SortOrder(SongSortKey.Title, reversed = true))))
+    }
+
+    @Test
+    fun songsByAlbumKeepAlbumsTogetherAndInTrackOrder() {
+        val songs = listOf(
+            song("b2", album = "B", artist = "X", track = 2),
+            song("a1", album = "A", artist = "X", track = 1),
+            song("b1", album = "B", artist = "X", track = 1),
+            song("a2", album = "A", artist = "X", track = 2),
+            song("n", album = null),
+        )
+        assertEquals(listOf("a1", "a2", "b1", "b2", "n"), ids(sortSongs(songs, SortOrder(SongSortKey.Album))))
+        // Reversal flips the album only: tracks stay 1, 2; unknown stays last.
+        assertEquals(listOf("b1", "b2", "a1", "a2", "n"), ids(sortSongs(songs, SortOrder(SongSortKey.Album, true))))
+    }
+
+    @Test
+    fun sameAlbumTitleInDifferentFoldersStaysApart() {
+        val songs = listOf(
+            song("1", album = "Hits", track = 1, path = "A/1.mp3"),
+            song("2", album = "Hits", track = 1, path = "B/2.mp3"),
+            song("3", album = "Hits", track = 2, path = "A/3.mp3"),
+            song("4", album = "Hits", track = 2, path = "B/4.mp3"),
+        )
+        assertEquals(listOf("1", "3", "2", "4"), ids(sortSongs(songs, SortOrder(SongSortKey.Album))))
+        assertEquals(listOf("1", "3", "2", "4"), ids(sortSongs(songs, SortOrder(SongSortKey.Album, true))))
+    }
+
+    @Test
+    fun songsByArtistThenAlbum() {
+        val songs = listOf(
+            song("1", artist = "bob", album = "Z", track = 1),
+            song("2", artist = "Ann", album = "Y", track = 2),
+            song("3", artist = "Ann", album = "Y", track = 1),
+            song("4", artist = "Ann", album = "X", track = 1),
+            song("5", artist = null),
+        )
+        assertEquals(listOf("4", "3", "2", "1", "5"), ids(sortSongs(songs, SortOrder(SongSortKey.Artist))))
+        assertEquals(listOf("1", "4", "3", "2", "5"), ids(sortSongs(songs, SortOrder(SongSortKey.Artist, true))))
+    }
+
+    @Test
+    fun songsByYearUnknownLastInBothDirections() {
+        val songs = listOf(
+            song("none", year = null),
+            song("new", year = 2020),
+            song("old", year = 1970),
+            song("old2", year = 1970),
+        )
+        assertEquals(listOf("old", "old2", "new", "none"), ids(sortSongs(songs, SortOrder(SongSortKey.Year))))
+        assertEquals(listOf("new", "old", "old2", "none"), ids(sortSongs(songs, SortOrder(SongSortKey.Year, true))))
+    }
+
+    @Test
+    fun songsByDateAdded() {
+        val songs = listOf(song("b", added = 20), song("a", added = 10), song("c", added = 30))
+        assertEquals(listOf("a", "b", "c"), ids(sortSongs(songs, SortOrder(SongSortKey.DateAdded))))
+        assertEquals(listOf("c", "b", "a"), ids(sortSongs(songs, SortOrder(SongSortKey.DateAdded, true))))
+    }
+
+    @Test
+    fun unknownTitleOrArtistLast() {
+        val songs = listOf(song("blank", title = " "), song("t", title = "T", artist = null), song("s", title = "S", artist = "A"))
+        assertEquals(listOf("s", "t", "blank"), ids(sortSongs(songs, SortOrder(SongSortKey.Title))))
+        assertEquals(listOf("t", "s", "blank"), ids(sortSongs(songs, SortOrder(SongSortKey.Title, true))))
+        assertEquals("s", sortSongs(songs, SortOrder(SongSortKey.Artist, true)).first().id)
+    }
+
+    // --- Albums ---
+
+    private fun library() = MusicLibrary(
+        listOf(
+            song("1", artist = "Zed", album = "Beta", year = 2000, added = 30, albumArtist = "Zed"),
+            song("2", artist = "Ann", album = "alpha", year = 2010, added = 10, albumArtist = "Ann"),
+            song("3", artist = "Ann", album = "Gamma", year = null, added = 20, albumArtist = "Ann"),
+            song("4", artist = "x", album = "Älpha", year = 1990, added = 5, path = "k/4.mp3"),
+            song("5", artist = null, album = null, year = null, added = 1, path = "u/5.mp3"),
+        ),
+    )
+
+    private fun titles(albums: List<Album>) = albums.map { it.title }
+
+    @Test
+    fun albumsByTitle() {
+        val albums = library().albums
+        assertEquals(listOf("alpha", "Älpha", "Beta", "Gamma", null), titles(albums))
+        assertEquals(
+            listOf("Gamma", "Beta", "alpha", "Älpha", null),
+            titles(sortAlbums(albums, SortOrder(AlbumSortKey.Title, true))),
+        )
+    }
+
+    @Test
+    fun albumsByArtistWithTitleTies() {
+        val albums = library().albums
+        assertEquals(listOf("alpha", "Gamma", "Älpha", "Beta", null), titles(sortAlbums(albums, SortOrder(AlbumSortKey.Artist))))
+        // Reversed: artists Z to A, ties still by title; the album without an artist is last.
+        assertEquals(
+            listOf("Beta", "Älpha", "alpha", "Gamma", null),
+            titles(sortAlbums(albums, SortOrder(AlbumSortKey.Artist, true))),
+        )
+    }
+
+    @Test
+    fun albumsByYearAndDateAdded() {
+        val albums = library().albums
+        assertEquals(listOf("Älpha", "Beta", "alpha", "Gamma", null), titles(sortAlbums(albums, SortOrder(AlbumSortKey.Year))))
+        assertEquals(listOf("alpha", "Beta", "Älpha", "Gamma", null), titles(sortAlbums(albums, SortOrder(AlbumSortKey.Year, true))))
+        assertEquals(listOf(null, "Älpha", "alpha", "Gamma", "Beta"), titles(sortAlbums(albums, SortOrder(AlbumSortKey.DateAdded))))
+        assertEquals(listOf("Beta", "Gamma", "alpha", "Älpha", null), titles(sortAlbums(albums, SortOrder(AlbumSortKey.DateAdded, true))))
+    }
+
+    @Test
+    fun albumTiesFallBackToIdAndStayAscendingWhenReversed() {
+        val albums = MusicLibrary(
+            listOf(
+                song("1", album = "Same", year = 2000, path = "b/1.mp3"),
+                song("2", album = "Same", year = 2000, path = "a/2.mp3"),
+            ),
+        ).albums
+        val asc = sortAlbums(albums, SortOrder(AlbumSortKey.Year)).map { it.id }
+        assertEquals(albums.map { it.id }.sorted(), asc)
+        assertEquals(asc, sortAlbums(albums, SortOrder(AlbumSortKey.Year, true)).map { it.id })
+    }
+
+    // --- Artists ---
+
+    @Test
+    fun artistsByNameAndCounts() {
+        val library = MusicLibrary(
+            listOf(
+                song("1", artist = "bob", album = "A"),
+                song("2", artist = "bob", album = "B"),
+                song("3", artist = "bob", album = "B"),
+                song("4", artist = "Ann", album = "C"),
+                song("5", artist = "Cy", album = "C"),
+                song("6", artist = "Cy", album = "D"),
+                song("7", artist = null),
+            ),
+        )
+        val artists = library.artists
+        fun names(order: SortOrder<ArtistSortKey>) = sortArtists(artists, order).map { it.name }
+        assertEquals(listOf("Ann", "bob", "Cy", null), names(SortOrder(ArtistSortKey.Name)))
+        assertEquals(listOf("Cy", "bob", "Ann", null), names(SortOrder(ArtistSortKey.Name, true)))
+        assertEquals(listOf("Ann", null, "Cy", "bob"), names(SortOrder(ArtistSortKey.SongCount)))
+        assertEquals(listOf("bob", "Cy", "Ann", null), names(SortOrder(ArtistSortKey.SongCount, true)))
+        assertEquals(listOf("Ann", null, "bob", "Cy"), names(SortOrder(ArtistSortKey.AlbumCount)))
+        assertEquals(listOf("bob", "Cy", "Ann", null), names(SortOrder(ArtistSortKey.AlbumCount, true)))
+    }
+
+    // --- Performance ---
+
+    @Test
+    fun tenThousandSongsSortQuickly() {
+        val songs = generateSongs(10_000)
+        val library = MusicLibrary(songs)
+        val report = StringBuilder()
+        fun timed(name: String, block: () -> Unit) {
+            block() // warm up
+            val ms = measureTimeMillis(block)
+            report.append("$name=$ms ms; ")
+            assertTrue("$name took $ms ms", ms < 2_000)
+        }
+        for (key in SongSortKey.entries) for (reversed in listOf(false, true)) {
+            timed("songs.$key.$reversed") { assertEquals(10_000, sortSongs(songs, SortOrder(key, reversed)).size) }
+        }
+        for (key in AlbumSortKey.entries) timed("albums.$key") { sortAlbums(library.albums, SortOrder(key, true)) }
+        for (key in ArtistSortKey.entries) timed("artists.$key") { sortArtists(library.artists, SortOrder(key, true)) }
+        println("Sort timings (10,000 songs): $report")
+    }
+}
