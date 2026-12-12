@@ -117,6 +117,9 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
 - `PlayerViewModelTest`: the view model driving the real service through a real
   `MediaController` (commands queued before connecting, Play vs. Shuffle, state
   mirrored back to the UI).
+- `FolderTrackSourceTest`: the real folder scan against an in-memory document
+  provider (subfolders, hidden files, playlists, tags and fallbacks, unreadable
+  folders, progress).
 - `PathOrderTest`: folder-by-folder song order.
 - `LibraryViewModelTest`: the library's scan states (first scan with progress,
   cached list while refreshing, rescans, lost access, empty scans) with a fake

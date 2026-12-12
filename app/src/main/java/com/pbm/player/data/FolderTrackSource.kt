@@ -46,7 +46,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
                 treeUri, DocumentsContract.getTreeDocumentId(treeUri),
             )
             context.contentResolver.query(
-                uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null,
+                uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null,
             )?.use { if (it.moveToFirst()) it.getString(0) else null }
         } catch (e: RuntimeException) {
             null
@@ -86,7 +86,8 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
         )
-        val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
+        // The Bundle-based query is what document providers implement since Android 8 (minSdk).
+        val cursor = context.contentResolver.query(childrenUri, projection, null, null)
             ?: throw IllegalArgumentException("No cursor for $childrenUri")
         cursor.use {
             while (it.moveToNext()) {
