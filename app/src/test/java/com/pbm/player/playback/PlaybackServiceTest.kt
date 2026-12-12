@@ -1,0 +1,116 @@
+package com.pbm.player.playback
+
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaSession
+import com.pbm.player.data.Track
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+
+/** Runs the real [PlaybackService] (and its ExoPlayer) under Robolectric; nothing is played. */
+@OptIn(UnstableApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class PlaybackServiceTest {
+
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private var controller: ServiceController<PlaybackService>? = null
+
+    private val tracks = (0 until 5).map { n ->
+        Track("content://test/song$n", Uri.parse("content://test/song$n"), "Song $n", "Artist", null, 180_000)
+    }
+
+    @Before
+    fun setUp() {
+        File(context.filesDir, "queue.json").delete()
+        context.getSharedPreferences("playback", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @After
+    fun tearDown() {
+        controller?.destroy()
+    }
+
+    private fun startService(): Player {
+        controller = Robolectric.buildService(PlaybackService::class.java).create()
+        val testController = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+            context.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true,
+        )
+        return controller!!.get().onGetSession(testController)!!.player
+    }
+
+    /** Lets background file work and main-thread callbacks run until [condition] holds. */
+    private fun waitUntil(condition: () -> Boolean) {
+        repeat(200) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("condition not met in time")
+    }
+
+    @Test
+    fun restoresTheSavedQueuePausedWhereItWas() {
+        QueueStore(context).apply {
+            saveTracks(tracks)
+            savePosition(tracks[3].id, index = 3, positionMs = 42_000, shuffle = true, repeatMode = Player.REPEAT_MODE_ALL)
+        }
+        val player = startService()
+        waitUntil { player.mediaItemCount == tracks.size }
+        assertEquals(3, player.currentMediaItemIndex)
+        assertEquals(tracks[3].id, player.currentMediaItem?.mediaId)
+        assertEquals(42_000L, player.currentPosition)
+        assertTrue(player.shuffleModeEnabled)
+        assertEquals(Player.REPEAT_MODE_ALL, player.repeatMode)
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun skipsTheRestoreWhenTheUserActedFirst() {
+        QueueStore(context).apply {
+            saveTracks(tracks)
+            savePosition(tracks[1].id, index = 1, positionMs = 0, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+        }
+        val player = startService()
+        // The restore finishes on the main thread, which hasn't run yet: act before it does.
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        repeat(50) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertEquals(0, player.mediaItemCount)
+        assertEquals(Player.REPEAT_MODE_ONE, player.repeatMode)
+    }
+
+    @Test
+    fun startsEmptyWithoutASavedQueue() {
+        val player = startService()
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertEquals(0, player.mediaItemCount)
+    }
+
+    @Test
+    fun savesTheQueueWhenItChanges() {
+        val player = startService()
+        player.setMediaItems(tracks.map { it.toMediaItem() }, 2, 5_000L)
+        val store = QueueStore(context)
+        waitUntil { store.load()?.tracks == tracks }
+        val saved = store.load()!!
+        assertEquals(2, saved.index)
+        assertEquals(5_000L, saved.positionMs)
+    }
+}

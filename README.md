@@ -97,6 +97,10 @@ talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
   JVM unit tests.
 - `TrackCacheTest`, `QueueStoreTest`: Robolectric tests for the saved library
   and queue (round trips, corrupt files, out-of-range values).
+- `ShuffleWithExoPlayerTest`, `PlaybackServiceTest`: run a real ExoPlayer and
+  the real `PlaybackService` under Robolectric (nothing is played) to check the
+  shuffle order, and that the queue is saved and restored.
+- `PathOrderTest`: folder-by-folder song order.
 - `ScreenRenderTest`: renders the library, mini player and now playing screens
   with Robolectric, checks the controls are wired, and writes screenshots to
   `app/build/screenshots/` so UI changes can be eyeballed without a device.
