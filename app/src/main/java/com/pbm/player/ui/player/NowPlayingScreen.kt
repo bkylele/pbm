@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -67,7 +67,7 @@ fun NowPlayingScreen(
                     listOf(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f), surface),
                 ),
             )
-            .systemBarsPadding(),
+            .safeDrawingPadding(),
     ) {
         NowPlayingTopBar(onCollapse = onCollapse, actions = topBarActions)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {

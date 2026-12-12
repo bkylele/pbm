@@ -7,11 +7,14 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -63,7 +66,7 @@ fun MusicApp(
     val openNowPlaying = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } }
 
     Scaffold(
-        // Each screen handles its own insets; the mini player handles the navigation bar.
+        // Each screen handles its own insets; the mini player pads for the navigation bar and cutouts.
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
             AnimatedVisibility(
@@ -75,7 +78,9 @@ fun MusicApp(
                     state = playerState.value,
                     actions = playerViewModel,
                     onClick = openNowPlaying,
-                    modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                        .padding(bottom = 8.dp),
                 )
             }
         },
