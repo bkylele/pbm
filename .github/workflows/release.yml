@@ -38,7 +38,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-java@v5
         with:
@@ -51,7 +51,10 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-37.2"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          # Plain GitHub Actions caching (as in v4) rather than the proprietary "enhanced" provider.
+          cache-provider: basic
 
       - name: Decode the release signing key
         id: signing
