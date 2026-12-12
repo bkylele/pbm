@@ -106,7 +106,7 @@ fun MusicApp(
                 LibraryScreen(
                     state = library,
                     currentTrackId = currentTrackId,
-                    onChooseFolder = { folderPicker.launch(null) },
+                    onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
                     onRescan = libraryViewModel::rescan,
                     onTrackClick = { index -> playerViewModel.playTracks(library.tracks, index) },
                     onShufflePlay = { playerViewModel.shufflePlay(library.tracks) },

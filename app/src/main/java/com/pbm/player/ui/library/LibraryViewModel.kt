@@ -3,6 +3,7 @@ package com.pbm.player.ui.library
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -75,6 +76,12 @@ class LibraryViewModel(
         if (persisted) preferences.folderUri = uri
         scan(uri)
     }
+
+    /**
+     * Where the system folder picker should open: the current music folder, or the device's
+     * "Music" folder the first time. Only a hint; the picker ignores what it can't show.
+     */
+    fun folderPickerStart(): Uri = shownFolder ?: preferences.folderUri ?: DEFAULT_PICKER_START
 
     /** Scans the current folder again (for example after files were added). */
     fun rescan() {
@@ -153,6 +160,10 @@ class LibraryViewModel(
         }
 
         private const val TAG = "LibraryViewModel"
+
+        /** The "Music" folder on the device's primary shared storage. */
+        private val DEFAULT_PICKER_START: Uri =
+            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
 
         private fun ScanProgress?.coerceAtLeastDone(next: ScanProgress): ScanProgress =
             if (this != null && total == next.total && done > next.done) this else next

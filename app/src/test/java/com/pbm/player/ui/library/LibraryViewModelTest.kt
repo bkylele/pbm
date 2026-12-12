@@ -70,6 +70,16 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun theFolderPickerStartsAtTheCurrentFolderOrMusic() {
+        assertEquals(
+            "content://com.android.externalstorage.documents/document/primary%3AMusic",
+            viewModel(scanFolder = false).folderPickerStart().toString(),
+        )
+        next.complete(tracks)
+        assertEquals(folder, viewModel().folderPickerStart())
+    }
+
+    @Test
     fun withoutAFolderShowsTheEmptyState() {
         val vm = viewModel(scanFolder = false)
         shadowOf(Looper.getMainLooper()).idle()
