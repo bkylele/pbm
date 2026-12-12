@@ -268,6 +268,33 @@ class MusicLibraryTest {
         assertEquals(listOf("X", "X feat. Y"), literal.artists.map { it.name })
     }
 
+
+    @Test
+    fun collaborationsCountForTheFirstArtistWhenTheyHaveSongsOfTheirOwn() {
+        val library = MusicLibrary(
+            listOf(
+                song("a/1.mp3", artist = "Drake", album = "Solo"),
+                song("a/2.mp3", artist = "Drake & Future", album = "Collab"),
+                song("a/3.mp3", artist = "Drake; Future", album = "Collab"),
+                song("a/4.mp3", artist = "Drake, Future", album = "Collab"),
+                song("a/5.mp3", artist = "Drake w/ Future", album = "Collab"),
+                song("a/6.mp3", artist = "Drake × Future", album = "Collab"),
+                song("b/1.mp3", artist = "Simon & Garfunkel", album = "Bookends"),
+                song("c/1.mp3", artist = "Earth, Wind & Fire", album = "September"),
+            ),
+        )
+        assertEquals(listOf("Drake", "Earth, Wind & Fire", "Simon & Garfunkel"), library.artists.map { it.name })
+        assertEquals(6, library.artists.first { it.name == "Drake" }.tracks.size)
+        // The collaboration album belongs to Drake, not "Various artists".
+        val collab = library.albums.first { it.title == "Collab" }
+        assertEquals("Drake", collab.artist)
+        assertFalse(collab.hasVariousArtists)
+        // Sorting songs by artist reads tags the same way.
+        assertEquals(
+            listOf("Drake", "Drake", "Drake", "Drake", "Drake", "Drake", "Earth, Wind & Fire", "Simon & Garfunkel"),
+            sortSongs(library.tracks, SortOrder(SongSortKey.Artist), library.artistNames).map { library.artistNames.mainArtist(it.artist) },
+        )
+    }
 }
 
 /** Deterministic pseudo-random songs: ~100 artists, ~1,000 albums, some unknown values. */

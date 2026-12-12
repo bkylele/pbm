@@ -11,14 +11,14 @@ package com.pbm.player.data
  *   two different "Greatest Hits" in two folders stay two. Songs without an album tag form an
  *   "unknown album" per folder (or per album artist). Comparisons ignore case and surrounding
  *   whitespace.
- * - **Artists** group songs by their main artist (see [ArtistRules.mainArtist]: "X feat. Y"
- *   counts as X), ignoring case and surrounding whitespace; songs without an artist tag form a
- *   single "unknown artist". An artist's albums are the albums holding at least one of their
+ * - **Artists** group songs by their main artist (see [ArtistRules]: "X feat. Y", "X; Y", and
+ *   "X & Y" when X has songs of their own, count as X), ignoring case and surrounding
+ *   whitespace; songs without an artist tag form a single "unknown artist". An artist's albums are the albums holding at least one of their
  *   songs.
  *
- * Extension points: [rules] (featuring words, sort prefixes) are meant to become settings;
- * other artist rules (grouping by album artist, splitting "A & B") belong here too. Screens only
- * see [albums] and [artists].
+ * Extension points: [rules] (featuring words, separators, sort prefixes) are meant to become
+ * settings; other artist rules (grouping by album artist, listing a song under every artist it
+ * names) belong here too. Screens only see [albums] and [artists].
  */
 class MusicLibrary(
     /** Every song, in the order given. */
@@ -26,19 +26,22 @@ class MusicLibrary(
     /** How artist tags are read; also used to order [artists]. */
     val rules: ArtistRules = ArtistRules.Default,
 ) {
-    private val albumList: List<Album> = buildAlbums(tracks, rules)
+    /** How this library reads artist tags; sorting and fast-scroll letters use it too. */
+    val artistNames: ArtistNames = ArtistNames(rules, tracks.flatMap { listOf(it.artist, it.albumArtist) })
+
+    private val albumList: List<Album> = buildAlbums(tracks, artistNames)
     private val albumsById: Map<String, Album> = albumList.associateBy { it.id }
     private val albumsByTrackId: Map<String, Album> = HashMap<String, Album>(tracks.size * 2).also { map ->
         for (album in albumList) for (track in album.tracks) map.putIfAbsent(track.id, album)
     }
-    private val artistList: List<Artist> = buildArtists(tracks, albumList, rules)
+    private val artistList: List<Artist> = buildArtists(tracks, albumList, artistNames)
     private val artistsById: Map<String, Artist> = artistList.associateBy { it.id }
 
     /** Every album, ordered by title (see [sortAlbums] for other orders). */
-    val albums: List<Album> = sortAlbums(albumList, SortOrder(AlbumSortKey.Title), rules)
+    val albums: List<Album> = sortAlbums(albumList, SortOrder(AlbumSortKey.Title), artistNames)
 
     /** Every artist, ordered by name (see [sortArtists] for other orders). */
-    val artists: List<Artist> = sortArtists(artistList, SortOrder(ArtistSortKey.Name), rules)
+    val artists: List<Artist> = sortArtists(artistList, SortOrder(ArtistSortKey.Name), artistNames)
 
     /** The album with [id], or null if there is none (for example after a rescan). */
     fun album(id: String): Album? = albumsById[id]
@@ -50,7 +53,7 @@ class MusicLibrary(
      * The artist whose tag is [name] (ignoring case and surrounding whitespace, and featured
      * artists), or null if no song has it. For linking an album's artist to their page.
      */
-    fun artistNamed(name: String?): Artist? = name.cleaned()?.let { artist(artistKey(it, rules)) }
+    fun artistNamed(name: String?): Artist? = name.cleaned()?.let { artist(artistKey(it, artistNames)) }
 
     /** The album [track] belongs to, or null if [track] is not in this library. */
     fun albumOf(track: Track): Album? = albumsByTrackId[track.id]
@@ -126,10 +129,7 @@ internal fun albumKey(track: Track): String {
  * [ArtistRules.mainArtist]). Prefixed so even the unknown artist's id is not empty (ids go into
  * navigation routes).
  */
-private fun artistKey(artist: String?, rules: ArtistRules): String = "artist:" + mainArtist(artist, rules).normalized()
-
-/** The main artist of an artist tag, as written; null when missing or blank. */
-internal fun mainArtist(artist: String?, rules: ArtistRules): String? = artist.cleaned()?.let(rules::mainArtist)
+private fun artistKey(artist: String?, names: ArtistNames): String = "artist:" + names.mainArtist(artist).normalized()
 
 /** Control character that cannot appear in a title, so two keys never run together ambiguously. */
 private const val KEY_SEPARATOR = "\u001F"
@@ -148,15 +148,15 @@ internal val ALBUM_ORDER: Comparator<Track> = Comparator { a, b ->
     }
 }
 
-private fun buildAlbums(tracks: List<Track>, rules: ArtistRules): List<Album> {
+private fun buildAlbums(tracks: List<Track>, names: ArtistNames): List<Album> {
     val groups = LinkedHashMap<String, MutableList<Track>>()
     for (track in tracks) groups.getOrPut(albumKey(track)) { ArrayList() }.add(track)
     return groups.map { (key, songs) ->
         songs.sortWith(ALBUM_ORDER) // stable: equal songs keep the given order
-        val albumArtist = songs.firstNotNullOfOrNull { mainArtist(it.albumArtist, rules) }
+        val albumArtist = songs.firstNotNullOfOrNull { names.mainArtist(it.albumArtist) }
         // Main artists, so "X" and "X feat. Y" on one album still make it X's album.
         val artists = LinkedHashMap<String, String>() // normalized -> as written
-        for (song in songs) mainArtist(song.artist, rules)?.let { artists.putIfAbsent(it.lowercase(), it) }
+        for (song in songs) names.mainArtist(song.artist)?.let { artists.putIfAbsent(it.lowercase(), it) }
         Album(
             id = key,
             title = songs.firstNotNullOfOrNull { it.album.cleaned() },
@@ -172,21 +172,21 @@ private fun buildAlbums(tracks: List<Track>, rules: ArtistRules): List<Album> {
     }
 }
 
-private fun buildArtists(tracks: List<Track>, albums: List<Album>, rules: ArtistRules): List<Artist> {
-    val names = LinkedHashMap<String, String?>() // key -> main artist as written in the first song
-    for (track in tracks) names.putIfAbsent(artistKey(track.artist, rules), mainArtist(track.artist, rules))
+private fun buildArtists(tracks: List<Track>, albums: List<Album>, names: ArtistNames): List<Artist> {
+    val artistNames = LinkedHashMap<String, String?>() // key -> main artist as written in the first song
+    for (track in tracks) artistNames.putIfAbsent(artistKey(track.artist, names), names.mainArtist(track.artist))
     val songs = HashMap<String, MutableList<Track>>()
     val artistAlbums = HashMap<String, MutableList<Album>>()
     // Walking the albums in artist-album order fills every artist's lists in the right order.
     for (album in sortAlbumsForArtist(albums)) {
         for (track in album.tracks) {
-            val key = artistKey(track.artist, rules)
+            val key = artistKey(track.artist, names)
             songs.getOrPut(key) { ArrayList() }.add(track)
             val list = artistAlbums.getOrPut(key) { ArrayList() }
             if (list.lastOrNull() !== album) list.add(album)
         }
     }
-    return names.map { (key, name) ->
+    return artistNames.map { (key, name) ->
         Artist(id = key, name = name, tracks = songs.getValue(key), albums = artistAlbums.getValue(key))
     }
 }

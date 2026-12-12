@@ -374,7 +374,7 @@ private fun SongsTab(
             modifier = Modifier.matchParentSize(),
             contentPadding = contentPadding,
             sectionLabel = { index ->
-                state.tracks.getOrNull(index - 1)?.let { sectionLabel(it, state.songSort.key, state.artistRules) }
+                state.tracks.getOrNull(index - 1)?.let { sectionLabel(it, state.songSort.key, state.library.artistNames) }
             },
         )
     }
@@ -416,7 +416,7 @@ private fun AlbumsTab(
             modifier = Modifier.matchParentSize(),
             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
             sectionLabel = { index ->
-                state.albums.getOrNull(index - 1)?.let { sectionLabel(it, state.albumSort.key, state.artistRules) }
+                state.albums.getOrNull(index - 1)?.let { sectionLabel(it, state.albumSort.key, state.library.artistNames) }
             },
         )
     }
@@ -449,7 +449,7 @@ private fun ArtistsTab(
             modifier = Modifier.matchParentSize(),
             contentPadding = contentPadding,
             sectionLabel = { index ->
-                state.artists.getOrNull(index - 1)?.let { sectionLabel(it, state.artistSort.key, state.artistRules) }
+                state.artists.getOrNull(index - 1)?.let { sectionLabel(it, state.artistSort.key, state.library.artistNames) }
             },
         )
     }

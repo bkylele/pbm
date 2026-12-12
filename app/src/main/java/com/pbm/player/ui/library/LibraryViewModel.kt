@@ -242,12 +242,12 @@ class LibraryViewModel(
     /** The screen state for [input]: groups and sorts the songs on a background thread. */
     private suspend fun derive(input: Input): LibraryUiState {
         val library = libraryMemo.get(input.tracks to input.artistRules) { MusicLibrary(input.tracks, input.artistRules) }
-        val rules = library.rules
+        val names = library.artistNames
         return derivedWithoutSongs(input).copy(
             library = library,
-            tracks = songsMemo.get(library to input.songSort) { sortSongs(library.tracks, input.songSort, rules) },
-            albums = albumsMemo.get(library to input.albumSort) { sortAlbums(library.albums, input.albumSort, rules) },
-            artists = artistsMemo.get(library to input.artistSort) { sortArtists(library.artists, input.artistSort, rules) },
+            tracks = songsMemo.get(library to input.songSort) { sortSongs(library.tracks, input.songSort, names) },
+            albums = albumsMemo.get(library to input.albumSort) { sortAlbums(library.albums, input.albumSort, names) },
+            artists = artistsMemo.get(library to input.artistSort) { sortArtists(library.artists, input.artistSort, names) },
         )
     }
 
@@ -293,7 +293,6 @@ class LibraryViewModel(
             songSort = input.songSort,
             albumSort = input.albumSort,
             artistSort = input.artistSort,
-            artistRules = input.artistRules,
             isLoading = input.isLoading,
             isRefreshing = input.isRefreshing,
             scanProgress = input.scanProgress,

@@ -15,8 +15,11 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 - **Songs, Albums and Artists tabs**, organized from the file tags (the files
   themselves are never moved). Albums group by album and album artist (or, without
   an album artist tag, by album and folder, so compilations stay together).
-  Songs by "X feat. Y" (also "ft.", "featuring") count as X's, and artists
-  starting with "The" sort by the next word ("The Beatles" under B).
+  A song counts for the first artist its tag names: "X feat. Y" (also "ft.",
+  "featuring"), "X; Y", "X w/ Y" and "X × Y" always count as X's; "X & Y" and
+  "X, Y" do when X also has songs of their own, so band names like "Simon &
+  Garfunkel" or "Earth, Wind & Fire" stay whole. Artists starting with "The"
+  sort by the next word ("The Beatles" under B).
 - **Album page**: cover, artist, year, length, and the album's songs numbered by
   track, split by disc. **Artist page**: their albums and all their songs.
 - **Sorting** on every tab, remembered across launches, each reversible:
@@ -217,7 +220,8 @@ background thread, and only again when the songs or a sort order change.
 - `MusicLibraryTest`, `LibrarySortTest`: album and artist grouping rules, album
   track order, every sort key in both directions, and a 10,000-song speed check.
 - `DateAddedTest`: songs keep their "date added" across rescans.
-- `ArtistRulesTest`: featuring words, "The" prefixes, index letters.
+- `ArtistRulesTest`: featuring words, separators (always and "only for artists
+  on their own"), names never split, "The" prefixes, index letters.
 - `PlayerGesturesTest`: every player gesture and its configuration (including
   turning one off); `ArtworkColorTest`: a cover's main color.
 - `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
@@ -290,11 +294,12 @@ Reported on a phone with a 2000+ song library; not started yet.
 - [ ] **Playlists.**
   Start here: a playlist store in `data/` (like `QueueStore`), a `TrackSource`
   per playlist, and a new route in `Routes` plus a `composable` in `MusicApp`.
-- [ ] **Artist settings**: let the user change the featuring words and ignored
-  prefixes ("The", other languages' articles), split "A & B" / "A; B" into two
-  artists, or list album artists instead of track artists.
-  Start here: `ArtistRules` (pass the chosen rules through
-  `LibraryViewModel`'s `Input.artistRules`); grouping is in `MusicLibrary`.
+- [ ] **Artist settings**: let the user edit the featuring words, separators,
+  "maybe" separators, names never split and ignored sort prefixes ("The", other
+  languages' articles); or list a song under every artist it names, or group by
+  album artist.
+  Start here: `ArtistRules` (every rule is a list there; pass the chosen rules
+  through `LibraryViewModel`'s `Input.artistRules`); grouping is in `MusicLibrary`.
 - [ ] **Artist pictures** (today an artist shows their first album's cover).
   Start here: `Artist.artwork`.
 - [ ] **Folders and Genres tabs.**
@@ -388,8 +393,9 @@ Reported on a phone with a 2000+ song library; not started yet.
 14. On each list (Songs, Albums, Artists, an album, an artist), drag along the
     right edge: the list follows the finger proportionally; moving the finger
     left while dragging slows it down; sorted by name, a letter bubble shows.
-15. Songs tagged "X feat. Y" appear on X's artist page; "The Beatles" is listed
-    under B.
+15. Songs tagged "X feat. Y", "X; Y", "X w/ Y", "X × Y" appear on X's artist
+    page, and "X & Y" / "X, Y" too when X has songs of their own; band names
+    like "Simon & Garfunkel" stay whole; "The Beatles" is listed under B.
 16. Now Playing: tap the artwork (pause/play with a round badge), double-tap
     (album opens, the player slides away), press and hold (artist opens), swipe
     left/right (next/previous, the art slides with the finger); swipe the screen

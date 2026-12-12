@@ -67,4 +67,55 @@ class ArtistRulesTest {
         assertNull(indexLetter(null))
         assertNull(indexLetter("   "))
     }
+
+    @Test
+    fun clearSeparatorsAlwaysSplit() {
+        listOf("X; Y", "X;Y", "X w/ Y", "X W/ Y", "X × Y", "X×Y", "X feat. Y; Z").forEach {
+            assertEquals(it, "X", rules.creditedArtist(it))
+            assertEquals(it, "X", rules.mainArtist(it))
+        }
+        // "w/" only after a space, so names with a slash stay.
+        listOf("AC/DC", "Bow/Wow", "Matt w/out", "X w/Y").forEach { assertEquals(it, it, rules.creditedArtist(it)) }
+    }
+
+    @Test
+    fun ampersandsAndCommasSplitOnlyForArtistsOnTheirOwn() {
+        val known = setOf("Drake", "Beyoncé")
+        val isArtist = { name: String -> name in known }
+        assertEquals("Drake", rules.mainArtist("Drake & Future", isArtist))
+        assertEquals("Drake", rules.mainArtist("Drake, Future & 21 Savage", isArtist))
+        assertEquals("Beyoncé", rules.mainArtist("Beyoncé feat. Jay-Z & Kendrick", isArtist))
+        // Band names keep their "&" and "," when the first part isn't an artist on its own.
+        listOf("Simon & Garfunkel", "Earth, Wind & Fire", "Tyler, the Creator", "Mumford & Sons").forEach {
+            assertEquals(it, it, rules.mainArtist(it, isArtist))
+        }
+        // Without knowing the library, such tags stay whole.
+        assertEquals("Drake & Future", rules.mainArtist("Drake & Future"))
+    }
+
+    @Test
+    fun neverSplitKeepsNamesWhole() {
+        val custom = ArtistRules(neverSplit = listOf("simon & garfunkel"))
+        assertEquals("Simon & Garfunkel", custom.mainArtist("Simon & Garfunkel") { true })
+        assertEquals("Simon & Garfunkel", custom.mainArtist("Simon & Garfunkel feat. Someone") { true })
+        assertEquals("Simon", ArtistRules().mainArtist("Simon & Garfunkel") { true })
+    }
+
+    @Test
+    fun separatorListsCanBeChanged() {
+        val custom = ArtistRules(separators = listOf("/", "x"), maybeSeparators = emptyList())
+        assertEquals("AC", custom.creditedArtist("AC/DC"))
+        assertEquals("A", custom.creditedArtist("A x B"))
+        assertEquals("Xzibit", custom.creditedArtist("Xzibit")) // letters need a space before them
+        assertEquals("A & B", custom.mainArtist("A & B") { true })
+    }
+
+    @Test
+    fun artistNamesKnowTheLibrary() {
+        val names = ArtistNames(ArtistRules.Default, listOf("Drake", "Drake & Future", "Simon & Garfunkel", "The Beatles", null, " "))
+        assertEquals("Drake", names.mainArtist("Drake & Future"))
+        assertEquals("Simon & Garfunkel", names.mainArtist("Simon & Garfunkel"))
+        assertEquals("Beatles", names.sortText("The Beatles & Someone"))
+        assertEquals(null, names.mainArtist("  "))
+    }
 }

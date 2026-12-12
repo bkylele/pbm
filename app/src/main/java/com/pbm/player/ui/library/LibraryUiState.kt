@@ -3,7 +3,6 @@ package com.pbm.player.ui.library
 import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.Artist
-import com.pbm.player.data.ArtistRules
 import com.pbm.player.data.ArtistSortKey
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
@@ -32,8 +31,6 @@ data class LibraryUiState(
     val songSort: SortOrder<SongSortKey> = SortOrder(SongSortKey.Title),
     val albumSort: SortOrder<AlbumSortKey> = SortOrder(AlbumSortKey.Title),
     val artistSort: SortOrder<ArtistSortKey> = SortOrder(ArtistSortKey.Name),
-    /** How artists were grouped and sorted; the fast-scroll letters must follow the same rules. */
-    val artistRules: ArtistRules = ArtistRules.Default,
     /** True while scanning with nothing to show yet. */
     val isLoading: Boolean = false,
     /** True while scanning again with [tracks] (possibly from the cache) still on screen. */
