@@ -10,6 +10,7 @@ import com.pbm.player.data.toJsonArray
 import com.pbm.player.data.toTracks
 import com.pbm.player.data.writeJson
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -31,11 +32,18 @@ class QueueStore(context: Context) {
         val positionMs: Long,
         val shuffle: Boolean,
         val repeatMode: Int,
+        /** The shuffled play order (indices into [tracks]), or null if none was saved. */
+        val shuffleOrder: List<Int>? = null,
     )
 
-    /** Saves the queue's tracks. Blocking: call off the main thread. */
-    fun saveTracks(tracks: List<Track>) {
-        file.writeJson(JSONObject().put(KEY_VERSION, VERSION).put(KEY_TRACKS, tracks.toJsonArray()))
+    /**
+     * Saves the queue's tracks and its shuffled play order, so a restored shuffle continues
+     * without repeating songs already played. Blocking: call off the main thread.
+     */
+    fun saveTracks(tracks: List<Track>, shuffleOrder: List<Int>? = null) {
+        val json = JSONObject().put(KEY_VERSION, VERSION).put(KEY_TRACKS, tracks.toJsonArray())
+        if (shuffleOrder != null) json.put(KEY_SHUFFLE_ORDER, JSONArray(shuffleOrder))
+        file.writeJson(json)
     }
 
     /**
@@ -62,6 +70,10 @@ class QueueStore(context: Context) {
         } catch (_: JSONException) {
             return null
         }
+        // Only an exact permutation of the tracks is usable.
+        val shuffleOrder = json.optJSONArray(KEY_SHUFFLE_ORDER)
+            ?.let { array -> List(array.length()) { array.optInt(it, -1) } }
+            ?.takeIf { it.sorted() == tracks.indices.toList() }
         if (tracks.isEmpty()) return null
         val repeatMode = prefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
         // Trust the saved index only if it still points at the saved track; otherwise look the
@@ -79,6 +91,7 @@ class QueueStore(context: Context) {
             positionMs = if (index >= 0) prefs.getLong(KEY_POSITION, 0L).coerceAtLeast(0L) else 0L,
             shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
             repeatMode = repeatMode.takeIf { it in VALID_REPEAT_MODES } ?: Player.REPEAT_MODE_OFF,
+            shuffleOrder = shuffleOrder,
         )
     }
 
@@ -88,6 +101,7 @@ class QueueStore(context: Context) {
         const val VERSION = 1
         const val KEY_VERSION = "version"
         const val KEY_TRACKS = "tracks"
+        const val KEY_SHUFFLE_ORDER = "shuffleOrder"
         const val KEY_MEDIA_ID = "mediaId"
         const val KEY_INDEX = "index"
         const val KEY_POSITION = "positionMs"

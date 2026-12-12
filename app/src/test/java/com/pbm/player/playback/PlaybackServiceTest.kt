@@ -89,6 +89,25 @@ class PlaybackServiceTest {
     }
 
     @Test
+    fun continuesTheSavedShuffleOrder() {
+        val order = listOf(3, 0, 4, 1, 2)
+        QueueStore(context).apply {
+            saveTracks(tracks, order)
+            savePosition(tracks[4].id, index = 4, positionMs = 0, shuffle = true, repeatMode = Player.REPEAT_MODE_OFF)
+        }
+        val player = startService()
+        waitUntil { player.mediaItemCount == tracks.size }
+        val timeline = player.currentTimeline
+        val restored = generateSequence(timeline.getFirstWindowIndex(true)) { i ->
+            timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true).takeIf { it != androidx.media3.common.C.INDEX_UNSET }
+        }.toList()
+        assertEquals(order, restored)
+        assertEquals(4, player.currentMediaItemIndex)
+        // Songs 3 and 0 were already played in this shuffle; next come 1 and 2.
+        assertEquals(1, timeline.getNextWindowIndex(4, Player.REPEAT_MODE_OFF, true))
+    }
+
+    @Test
     fun skipsTheRestoreWhenTheUserActedFirst() {
         QueueStore(context).apply {
             saveTracks(tracks)
@@ -107,6 +126,18 @@ class PlaybackServiceTest {
         val player = startService()
         repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
         assertEquals(0, player.mediaItemCount)
+    }
+
+    @Test
+    fun savesTheShuffleOrderStartingAtTheChosenSong() {
+        val player = startService()
+        player.shuffleModeEnabled = true
+        player.setMediaItems(tracks.map { it.toMediaItem() }, 2, 0L)
+        val store = QueueStore(context)
+        waitUntil { store.load()?.shuffleOrder != null }
+        val order = store.load()!!.shuffleOrder!!
+        assertEquals(2, order.first())
+        assertEquals(tracks.indices.toList(), order.sorted())
     }
 
     @Test

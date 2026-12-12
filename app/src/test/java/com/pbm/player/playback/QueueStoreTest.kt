@@ -54,6 +54,16 @@ class QueueStoreTest {
     }
 
     @Test
+    fun roundTripsTheShuffleOrderAndRejectsOneThatDoesNotFit() {
+        store.saveTracks(tracks, shuffleOrder = listOf(2, 0, 1))
+        assertEquals(listOf(2, 0, 1), store.load()!!.shuffleOrder)
+        store.saveTracks(tracks, shuffleOrder = listOf(2, 2, 1))
+        assertNull(store.load()!!.shuffleOrder)
+        store.saveTracks(tracks)
+        assertNull(store.load()!!.shuffleOrder)
+    }
+
+    @Test
     fun clampsOutOfRangeValues() {
         store.saveTracks(tracks)
         store.savePosition(tracks[2].id, index = 99, positionMs = -5, shuffle = false, repeatMode = 1234)

@@ -39,6 +39,10 @@ class CurrentFirstShuffleOrder private constructor(
     override fun cloneAndClear(): ShuffleOrder = CurrentFirstShuffleOrder(delegate.cloneAndClear())
 
     companion object {
+        /** An order that plays the items in exactly [order] (a permutation of their indices). */
+        fun of(order: List<Int>): CurrentFirstShuffleOrder =
+            CurrentFirstShuffleOrder(DefaultShuffleOrder(order.toIntArray(), Random.nextLong()))
+
         /** A new order over [length] items with [startIndex] first (if it is in range). */
         fun startingAt(startIndex: Int, length: Int): CurrentFirstShuffleOrder {
             val rest = (0 until length).filter { it != startIndex }.shuffled()

@@ -52,8 +52,8 @@ class PlaybackService : MediaSessionService() {
     private var saveTracksJob: Job? = null
     private var periodicSaveJob: Job? = null
 
-    /** Ids of the last saved track list, to skip rewriting an unchanged queue. */
-    private var savedTrackIds: List<String>? = null
+    /** Ids and shuffle order of the last saved queue, to skip rewriting an unchanged one. */
+    private var savedQueueKey: Pair<List<String>, List<Int>>? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -162,12 +162,23 @@ class PlaybackService : MediaSessionService() {
 
     private fun saveTracks(player: Player) {
         val tracks = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).toTrack() }
-        val ids = tracks.map { it.id }
-        // Toggling shuffle also reports a playlist change; the tracks themselves are the same.
-        if (ids == savedTrackIds) return
-        savedTrackIds = ids
+        val order = shuffledOrder(player.currentTimeline)
+        val key = tracks.map { it.id } to order
+        if (key == savedQueueKey) return
+        savedQueueKey = key
         saveTracksJob?.cancel()
-        saveTracksJob = queueFileScope.launch { queueStore.saveTracks(tracks) }
+        saveTracksJob = queueFileScope.launch { queueStore.saveTracks(tracks, order) }
+    }
+
+    /** The order the queue plays in with shuffle on, as item indices. */
+    private fun shuffledOrder(timeline: Timeline): List<Int> {
+        val order = ArrayList<Int>(timeline.windowCount)
+        var index = timeline.getFirstWindowIndex(/* shuffleModeEnabled= */ true)
+        while (index != C.INDEX_UNSET && order.size < timeline.windowCount) {
+            order += index
+            index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, /* shuffleModeEnabled= */ true)
+        }
+        return order
     }
 
     private fun savePosition(player: Player) {
@@ -192,17 +203,19 @@ class PlaybackService : MediaSessionService() {
      * Puts the last saved queue back, paused — unless the user already did something with the
      * fresh (empty, shuffle off, repeat off) player while the file was being read.
      */
-    private fun restoreQueue(player: Player) {
+    @OptIn(UnstableApi::class)
+    private fun restoreQueue(player: ExoPlayer) {
         scope.launch {
             val saved = queueFileScope.async { queueStore.load() }.await() ?: return@launch
             val untouched = player.mediaItemCount == 0 &&
                 !player.shuffleModeEnabled &&
                 player.repeatMode == Player.REPEAT_MODE_OFF
             if (!untouched) return@launch
-            savedTrackIds = saved.tracks.map { it.id }
             player.repeatMode = saved.repeatMode
             player.shuffleModeEnabled = saved.shuffle
             player.setMediaItems(saved.tracks.map { it.toMediaItem() }, saved.index, saved.positionMs)
+            // Continue the same shuffle, so songs already played don't come up again.
+            saved.shuffleOrder?.let { player.setShuffleOrder(CurrentFirstShuffleOrder.of(it)) }
             player.prepare()
         }
     }
