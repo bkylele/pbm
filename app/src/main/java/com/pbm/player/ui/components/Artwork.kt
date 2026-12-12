@@ -30,11 +30,12 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun Artwork(
-    data: ByteArray?,
+    model: Any?,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
 ) {
     val background = modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+    val data = model as? ByteArray
     if (data == null) {
         // Cheap path for list rows: no measuring or decoding needed.
         ArtworkPlaceholder(background, contentDescription)

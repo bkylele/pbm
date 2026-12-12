@@ -75,7 +75,7 @@ fun TrackRow(
         modifier = modifier,
         leadingContent = {
             Artwork(
-                data = null,
+                model = track.artwork,
                 modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
             )
         },

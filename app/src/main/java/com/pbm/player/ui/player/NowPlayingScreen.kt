@@ -80,7 +80,7 @@ fun NowPlayingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        NowPlayingArtwork(data = state.artworkData, modifier = Modifier.aspectRatio(1f))
+                        NowPlayingArtwork(model = state.artworkData, modifier = Modifier.aspectRatio(1f))
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
@@ -99,7 +99,7 @@ fun NowPlayingScreen(
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         NowPlayingArtwork(
-                            data = state.artworkData,
+                            model = state.artworkData,
                             modifier = Modifier.padding(horizontal = 8.dp).aspectRatio(1f),
                         )
                     }
@@ -117,9 +117,9 @@ private const val WIDE_LAYOUT_RATIO = 1.2f
 
 /** The large rounded cover. */
 @Composable
-private fun NowPlayingArtwork(data: ByteArray?, modifier: Modifier = Modifier) {
+private fun NowPlayingArtwork(model: Any?, modifier: Modifier = Modifier) {
     Artwork(
-        data = data,
+        model = model,
         modifier = modifier.clip(RoundedCornerShape(16.dp)),
         contentDescription = stringResource(R.string.player_artwork),
     )
