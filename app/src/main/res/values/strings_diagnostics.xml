@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostics_dialog_title">PBM stopped unexpectedly</string>
+    <string name="diagnostics_dialog_body">A report was saved. Share it with the developer to help fix the problem.</string>
+    <string name="diagnostics_dialog_share">Share report</string>
+    <string name="diagnostics_dialog_dismiss">Not now</string>
+    <string name="diagnostics_more_options">More options</string>
+    <string name="diagnostics_share_reports">Share crash reports</string>
+    <string name="diagnostics_delete_reports">Delete crash reports</string>
+    <string name="diagnostics_share_subject">PBM crash report</string>
+    <string name="diagnostics_share_chooser">Share crash report</string>
+</resources>

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -91,6 +92,7 @@ fun LibraryScreen(
     onAlbumSortChange: (SortOrder<AlbumSortKey>) -> Unit = {},
     onArtistSortChange: (SortOrder<ArtistSortKey>) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(),
+    topBarActions: @Composable RowScope.() -> Unit = {},
 ) {
     // Side insets (navigation bar or camera cutout in landscape) for everything; the top bar
     // handles the status bar, and the parent passes the bottom inset in contentPadding.
@@ -109,6 +111,7 @@ fun LibraryScreen(
                         stringResource(R.string.library_action_choose_folder),
                     )
                 }
+                topBarActions()
             },
         )
         if (state.isRefreshing) {
