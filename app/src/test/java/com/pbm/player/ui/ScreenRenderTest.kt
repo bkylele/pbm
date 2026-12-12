@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -17,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.Track
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
@@ -110,6 +114,30 @@ class ScreenRenderTest {
     }
 
     @Test
+    fun libraryStates() {
+        var state by mutableStateOf(LibraryUiState(folderName = "Music", isLoading = true, scanProgress = ScanProgress(120, 2000)))
+        var retried = false
+        compose.setContent {
+            PbmTheme(darkTheme = false, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    LibraryScreen(state, null, {}, { retried = true }, {}, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithText("Reading 120 of 2000 songs…").assertIsDisplayed()
+        snapshot("library_scanning")
+
+        state = LibraryUiState(folderName = "Music", tracks = tracks, isRefreshing = true, scanProgress = ScanProgress(1, 3))
+        compose.onNodeWithText("First Song").assertIsDisplayed()
+        snapshot("library_refreshing")
+
+        state = LibraryUiState(folderName = "Music", errorMessage = "This folder can no longer be read. Choose it again to grant access.")
+        compose.onNodeWithText("Try again").performClick()
+        assertEquals(true, retried)
+        snapshot("library_error")
+    }
+
+    @Test
     fun nowPlaying() {
         val actions = RecordingActions()
         render("now_playing", darkTheme = true) {
@@ -158,6 +186,10 @@ class ScreenRenderTest {
                 }
             }
         }
+        snapshot(name)
+    }
+
+    private fun snapshot(name: String) {
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val dir = File("build/screenshots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
