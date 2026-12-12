@@ -94,6 +94,7 @@ fun MusicApp(
                     onRescan = libraryViewModel::rescan,
                     onTrackClick = { index -> playerViewModel.playTracks(library.tracks, index) },
                     onShufflePlay = { playerViewModel.shufflePlay(library.tracks) },
+                    onPlayAll = { playerViewModel.playAll(library.tracks) },
                     contentPadding = PaddingValues(
                         bottom = maxOf(innerPadding.calculateBottomPadding(), navigationBarPadding),
                     ),

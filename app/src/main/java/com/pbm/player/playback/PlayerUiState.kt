@@ -44,6 +44,9 @@ interface PlayerActions {
     /** Replaces the queue with [tracks], enables shuffle and starts playing a random track. */
     fun shufflePlay(tracks: List<Track>)
 
+    /** Replaces the queue with [tracks], turns shuffle off and plays them in order. */
+    fun playAll(tracks: List<Track>)
+
     fun togglePlayPause()
     fun skipToNext()
 
@@ -60,6 +63,7 @@ interface PlayerActions {
 object NoOpPlayerActions : PlayerActions {
     override fun playTracks(tracks: List<Track>, startIndex: Int) = Unit
     override fun shufflePlay(tracks: List<Track>) = Unit
+    override fun playAll(tracks: List<Track>) = Unit
     override fun togglePlayPause() = Unit
     override fun skipToNext() = Unit
     override fun skipToPrevious() = Unit

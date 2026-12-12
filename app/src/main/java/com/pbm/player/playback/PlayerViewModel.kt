@@ -93,6 +93,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         playTracks(tracks, Random.nextInt(tracks.size))
     }
 
+    override fun playAll(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        withController { it.shuffleModeEnabled = false }
+        playTracks(tracks, 0)
+    }
+
     override fun togglePlayPause() = withController { player ->
         if (player.playbackState == Player.STATE_ENDED) {
             // The queue finished: start it over from the top (like Spotify / YouTube Music)

@@ -69,6 +69,7 @@ class ScreenRenderTest {
     fun libraryWithTracks() {
         var clickedIndex = -1
         var shuffled = false
+        var playedAll = false
         render("library", darkTheme = false) {
             LibraryScreen(
                 state = LibraryUiState(folderName = "Music", tracks = tracks),
@@ -77,12 +78,15 @@ class ScreenRenderTest {
                 onRescan = {},
                 onTrackClick = { clickedIndex = it },
                 onShufflePlay = { shuffled = true },
+                onPlayAll = { playedAll = true },
             )
         }
         compose.onNodeWithText("3 songs").assertIsDisplayed()
         compose.onNodeWithText("Shuffle").performClick()
+        compose.onNodeWithText("Play").performClick()
         compose.onNodeWithText("First Song").performClick()
         assertEquals(true, shuffled)
+        assertEquals(true, playedAll)
         assertEquals(0, clickedIndex)
     }
 
@@ -97,6 +101,7 @@ class ScreenRenderTest {
                 onRescan = {},
                 onTrackClick = {},
                 onShufflePlay = {},
+                onPlayAll = {},
             )
         }
         compose.onNodeWithText("Choose your music folder").assertIsDisplayed()
@@ -145,6 +150,7 @@ class ScreenRenderTest {
         val calls = mutableListOf<String>()
         override fun playTracks(tracks: List<Track>, startIndex: Int) { calls += "playTracks" }
         override fun shufflePlay(tracks: List<Track>) { calls += "shufflePlay" }
+        override fun playAll(tracks: List<Track>) { calls += "playAll" }
         override fun togglePlayPause() { calls += "togglePlayPause" }
         override fun skipToNext() { calls += "skipToNext" }
         override fun skipToPrevious() { calls += "skipToPrevious" }

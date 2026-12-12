@@ -57,6 +57,7 @@ fun LibraryScreen(
     onRescan: () -> Unit,
     onTrackClick: (index: Int) -> Unit,
     onShufflePlay: () -> Unit,
+    onPlayAll: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -98,6 +99,7 @@ fun LibraryScreen(
                 currentTrackId = currentTrackId,
                 onTrackClick = onTrackClick,
                 onShufflePlay = onShufflePlay,
+                onPlayAll = onPlayAll,
                 modifier = bodyModifier,
                 contentPadding = contentPadding,
             )
@@ -226,6 +228,7 @@ private fun TrackList(
     currentTrackId: String?,
     onTrackClick: (Int) -> Unit,
     onShufflePlay: () -> Unit,
+    onPlayAll: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -234,7 +237,7 @@ private fun TrackList(
             LibraryHeader(
                 trackCount = tracks.size,
                 onShufflePlay = onShufflePlay,
-                onPlay = { onTrackClick(0) },
+                onPlay = onPlayAll,
             )
         }
         itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
@@ -297,7 +300,7 @@ private val previewState = LibraryUiState(
 @Composable
 private fun PreviewLibrary(state: LibraryUiState) {
     PbmTheme {
-        LibraryScreen(state, "2", {}, {}, {}, {}, Modifier.fillMaxSize())
+        LibraryScreen(state, "2", {}, {}, {}, {}, {}, Modifier.fillMaxSize())
     }
 }
 
