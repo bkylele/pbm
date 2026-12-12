@@ -23,7 +23,20 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   (paused) when the app is opened again, even after Android killed it.
 - Portrait and landscape layouts for the Now Playing screen.
 
+In the library header, **Shuffle** plays everything shuffled and **Play** plays
+everything in order; tapping a song keeps the current shuffle setting.
+
 Not included on purpose: sorting, filtering, search and playlists.
+
+## Screenshots
+
+Rendered by `ScreenRenderTest` (placeholder artwork where a file has none):
+
+| Library | No folder yet | Now playing (dark) |
+|---|---|---|
+| <img src="docs/screenshots/library.png" width="240"> | <img src="docs/screenshots/library_empty.png" width="240"> | <img src="docs/screenshots/now_playing.png" width="240"> |
+
+<img src="docs/screenshots/now_playing_landscape.png" width="520">
 
 ## Build and run
 
@@ -33,7 +46,8 @@ Requirements: JDK 17+ and the Android SDK with platform `android-37.2`
 ```sh
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew installDebug           # install on a connected device
-./gradlew testDebugUnitTest      # JVM + Robolectric tests
+./gradlew testDebugUnitTest      # JVM + Robolectric tests (first run downloads
+                                 # Robolectric's Android runtime, a few hundred MB)
 ./gradlew lintDebug
 ```
 
