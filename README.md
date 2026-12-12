@@ -59,6 +59,10 @@ GitHub Actions (`.github/workflows/android.yml`) runs the tests, lint and the
 debug build on every push and pull request, and keeps the reports, screenshots
 and APK as artifacts.
 
+To publish a release, push a version tag (`git tag v0.2.0 && git push origin v0.2.0`):
+`.github/workflows/release.yml` tests and builds the app and creates a GitHub
+release with the APK, using `docs/releases/<tag>.md` as release notes if present.
+
 ## Architecture
 
 ```
@@ -189,6 +193,11 @@ code to change.
 
 ### Release
 
+- [ ] **Sign releases with a real key.** Releases carry a debug-signed APK, and
+  CI makes a new debug key each run, so a newer build can't install over an
+  older one. Start here: create a keystore, store it and its passwords as
+  GitHub secrets, add a release `signingConfig` in `app/build.gradle.kts`, and
+  build `assembleRelease` in `.github/workflows/release.yml`.
 - [ ] **Test on a real device** with the manual checklist below.
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears the one remaining lint warning.
