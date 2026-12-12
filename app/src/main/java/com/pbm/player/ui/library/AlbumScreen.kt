@@ -115,6 +115,7 @@ private fun AlbumContent(
                         onClick = { onTrackClick(row.index) },
                         subtitle = row.track.artist ?: unknownArtist,
                         leadingContent = { TrackNumber(row.track.trackNumber) },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }

@@ -2,7 +2,17 @@ package com.pbm.player.ui.library
 
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,7 +28,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -50,6 +59,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +80,7 @@ import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.data.sectionLabel
 import com.pbm.player.ui.components.FastScrollbar
+import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import kotlinx.coroutines.launch
@@ -120,42 +131,62 @@ fun LibraryScreen(
                 topBarActions()
             },
         )
-        if (state.isRefreshing) {
+        // A rescan's progress bar slides in under the top bar and away again when done.
+        AnimatedVisibility(
+            visible = state.isRefreshing,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
             val progress = state.scanProgress?.fraction()
             if (progress != null) {
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                val shown by animateFloatAsState(progress, label = "refreshProgress")
+                LinearProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth())
             } else {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
-        val bodyModifier = Modifier.fillMaxWidth().weight(1f)
-        when {
-            state.folderName == null && !state.isLoading ->
-                EmptyFolderState(onChooseFolder, bodyModifier, contentPadding)
-            state.isLoading -> LoadingState(state.scanProgress, bodyModifier, contentPadding)
-            state.errorMessage != null ->
-                ErrorState(state.errorMessage, onRescan, onChooseFolder, bodyModifier, contentPadding)
-            state.tracks.isEmpty() -> NoTracksState(onChooseFolder, bodyModifier, contentPadding)
-            else -> {
-                val pagerState = rememberPagerState { LibraryTab.entries.size }
-                LibraryTabRow(pagerState)
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = bodyModifier,
-                    key = { LibraryTab.entries[it].name },
-                ) { page ->
-                    when (LibraryTab.entries[page]) {
-                        LibraryTab.Songs -> SongsTab(
-                            state = state,
-                            currentTrackId = currentTrackId,
-                            onTrackClick = onTrackClick,
-                            onShufflePlay = onShufflePlay,
-                            onPlayAll = onPlayAll,
-                            onSortChange = onSongSortChange,
-                            contentPadding = contentPadding,
-                        )
-                        LibraryTab.Albums -> AlbumsTab(state, onAlbumClick, onAlbumSortChange, contentPadding)
-                        LibraryTab.Artists -> ArtistsTab(state, onArtistClick, onArtistSortChange, contentPadding)
+        val body = when {
+            state.folderName == null && !state.isLoading -> LibraryBody.NoFolder
+            state.isLoading -> LibraryBody.Loading
+            state.errorMessage != null -> LibraryBody.Error
+            state.tracks.isEmpty() -> LibraryBody.NoTracks
+            else -> LibraryBody.Tabs
+        }
+        // Switching between "loading", the tabs, errors... fades instead of cutting.
+        AnimatedContent(
+            targetState = body,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            transitionSpec = { fadeIn(tween(MOTION_MEDIUM, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
+            label = "libraryBody",
+        ) { shownBody ->
+            val fill = Modifier.fillMaxSize()
+            when (shownBody) {
+                LibraryBody.NoFolder -> EmptyFolderState(onChooseFolder, fill, contentPadding)
+                LibraryBody.Loading -> LoadingState(state.scanProgress, fill, contentPadding)
+                LibraryBody.Error ->
+                    ErrorState(state.errorMessage.orEmpty(), onRescan, onChooseFolder, fill, contentPadding)
+                LibraryBody.NoTracks -> NoTracksState(onChooseFolder, fill, contentPadding)
+                LibraryBody.Tabs -> Column(fill) {
+                    val pagerState = rememberPagerState { LibraryTab.entries.size }
+                    LibraryTabRow(pagerState)
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        key = { LibraryTab.entries[it].name },
+                    ) { page ->
+                        when (LibraryTab.entries[page]) {
+                            LibraryTab.Songs -> SongsTab(
+                                state = state,
+                                currentTrackId = currentTrackId,
+                                onTrackClick = onTrackClick,
+                                onShufflePlay = onShufflePlay,
+                                onPlayAll = onPlayAll,
+                                onSortChange = onSongSortChange,
+                                contentPadding = contentPadding,
+                            )
+                            LibraryTab.Albums -> AlbumsTab(state, onAlbumClick, onAlbumSortChange, contentPadding)
+                            LibraryTab.Artists -> ArtistsTab(state, onArtistClick, onArtistSortChange, contentPadding)
+                        }
                     }
                 }
             }
@@ -216,7 +247,8 @@ private fun LoadingState(
     CenteredMessage(modifier, contentPadding) {
         val fraction = progress?.fraction()
         if (fraction != null) {
-            CircularProgressIndicator(progress = { fraction })
+            val shown by animateFloatAsState(fraction, label = "scanProgress")
+            CircularProgressIndicator(progress = { shown })
         } else {
             CircularProgressIndicator()
         }
@@ -278,6 +310,9 @@ private fun NoTracksState(
     }
 }
 
+/** What the library screen's body shows; switching between them is animated. */
+private enum class LibraryBody { NoFolder, Loading, Error, NoTracks, Tabs }
+
 /** The library's tabs, in order. Extension point: a new tab is a new entry plus its page. */
 enum class LibraryTab(@param:StringRes val title: Int) {
     Songs(R.string.library_tab_songs),
@@ -328,6 +363,8 @@ private fun SongsTab(
                     isCurrent = track.id == currentTrackId,
                     onClick = { onTrackClick(index) },
                     artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
+                    // Re-sorting moves rows to their new places instead of redrawing the list.
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
@@ -371,7 +408,7 @@ private fun AlbumsTab(
                 }
             }
             items(state.albums, key = { it.id }, contentType = { "album" }) { album ->
-                AlbumCard(album = album, onClick = { onAlbumClick(album) })
+                AlbumCard(album = album, onClick = { onAlbumClick(album) }, modifier = Modifier.animateItem())
             }
         }
         FastScrollbar(
@@ -404,7 +441,7 @@ private fun ArtistsTab(
                 }
             }
             items(state.artists, key = { it.id }, contentType = { "artist" }) { artist ->
-                ArtistRow(artist = artist, onClick = { onArtistClick(artist) })
+                ArtistRow(artist = artist, onClick = { onArtistClick(artist) }, modifier = Modifier.animateItem())
             }
         }
         FastScrollbar(

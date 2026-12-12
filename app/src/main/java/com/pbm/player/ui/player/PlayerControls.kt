@@ -1,5 +1,16 @@
 package com.pbm.player.ui.player
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,30 +28,52 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.RepeatMode
+import com.pbm.player.ui.components.MOTION_MEDIUM
+import com.pbm.player.ui.components.pressScale
 
 /** Big circular play/pause button. Size it via [modifier]; defaults to 72dp. */
 @Composable
 fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FilledIconButton(onClick = onClick, modifier = modifier.size(72.dp)) {
-        Icon(
-            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = stringResource(if (isPlaying) R.string.player_pause else R.string.player_play),
-            modifier = Modifier.size(40.dp),
-        )
+    val interaction = remember { MutableInteractionSource() }
+    val description = stringResource(if (isPlaying) R.string.player_pause else R.string.player_play)
+    FilledIconButton(
+        onClick = onClick,
+        modifier = modifier.size(72.dp).pressScale(interaction).semantics { contentDescription = description },
+        interactionSource = interaction,
+    ) {
+        // The icon morphs (turns and scales) between play and pause instead of swapping.
+        AnimatedContent(
+            targetState = isPlaying,
+            transitionSpec = {
+                (scaleIn(initialScale = 0.5f) + fadeIn() togetherWith scaleOut(targetScale = 0.5f) + fadeOut())
+                    .using(SizeTransform(clip = false))
+            },
+            label = "playPause",
+        ) { playing ->
+            Icon(
+                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(40.dp),
+            )
+        }
     }
 }
 
 @Composable
 fun SkipPreviousButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = onClick, modifier = modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    IconButton(onClick = onClick, modifier = modifier.pressScale(interaction), interactionSource = interaction) {
         Icon(
             Icons.Rounded.SkipPrevious,
             contentDescription = stringResource(R.string.player_previous),
@@ -51,7 +84,8 @@ fun SkipPreviousButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 @Composable
 fun SkipNextButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = onClick, modifier = modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    IconButton(onClick = onClick, modifier = modifier.pressScale(interaction), interactionSource = interaction) {
         Icon(
             Icons.Rounded.SkipNext,
             contentDescription = stringResource(R.string.player_next),
@@ -60,27 +94,43 @@ fun SkipNextButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/** On/off color of a toggle button, faded rather than switched. */
+@Composable
+private fun toggleTint(on: Boolean) = animateColorAsState(
+    targetValue = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+    animationSpec = tween(MOTION_MEDIUM),
+    label = "toggleTint",
+).value
+
 @Composable
 fun ShuffleButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = onClick, modifier = modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    IconButton(onClick = onClick, modifier = modifier.pressScale(interaction), interactionSource = interaction) {
         Icon(
             Icons.Rounded.Shuffle,
             contentDescription = stringResource(R.string.player_shuffle),
-            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = toggleTint(enabled),
         )
     }
 }
 
 @Composable
 fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = onClick, modifier = modifier) {
-        Icon(
-            imageVector = if (mode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-            contentDescription = stringResource(
-                if (mode == RepeatMode.One) R.string.player_repeat_one else R.string.player_repeat,
-            ),
-            tint = if (mode != RepeatMode.Off) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    val interaction = remember { MutableInteractionSource() }
+    val description = stringResource(if (mode == RepeatMode.One) R.string.player_repeat_one else R.string.player_repeat)
+    val tint = toggleTint(mode != RepeatMode.Off)
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.pressScale(interaction).semantics { contentDescription = description },
+        interactionSource = interaction,
+    ) {
+        Crossfade(targetState = mode == RepeatMode.One, label = "repeatIcon") { one ->
+            Icon(
+                imageVector = if (one) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                contentDescription = null,
+                tint = tint,
+            )
+        }
     }
 }
 

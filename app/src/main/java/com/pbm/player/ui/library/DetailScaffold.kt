@@ -1,5 +1,10 @@
 package com.pbm.player.ui.library
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,6 +32,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
+import com.pbm.player.ui.components.MOTION_MEDIUM
+import com.pbm.player.ui.components.MOTION_SHORT
 
 /**
  * Frame shared by the album and artist screens: a top bar with a back button and [title], then
@@ -53,15 +60,29 @@ internal fun DetailScaffold(
                 }
             },
         )
-        when {
-            content != null -> content()
-            loading -> CircularProgressIndicator(Modifier.fillMaxSize().wrapContentSize())
-            else -> Text(
-                stringResource(R.string.album_not_found),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(contentPadding).padding(32.dp),
-            )
+        // Loading → content (e.g. after the app restarted on this page) fades instead of popping.
+        val shown = when {
+            content != null -> DetailBody.Content
+            loading -> DetailBody.Loading
+            else -> DetailBody.Missing
+        }
+        AnimatedContent(
+            targetState = shown,
+            transitionSpec = { fadeIn(tween(MOTION_MEDIUM)) togetherWith fadeOut(tween(MOTION_SHORT)) },
+            label = "detailBody",
+        ) { body ->
+            when (body) {
+                DetailBody.Content -> content?.invoke()
+                DetailBody.Loading -> CircularProgressIndicator(Modifier.fillMaxSize().wrapContentSize())
+                DetailBody.Missing -> Text(
+                    stringResource(R.string.album_not_found),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(contentPadding).padding(32.dp),
+                )
+            }
         }
     }
 }
+
+private enum class DetailBody { Content, Loading, Missing }

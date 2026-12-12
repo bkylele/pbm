@@ -114,6 +114,7 @@ private fun ArtistContent(
                     onClick = { onTrackClick(index) },
                     subtitle = track.album ?: unknownAlbum,
                     artwork = albumOf[track.id]?.artwork ?: track.artwork,
+                    modifier = Modifier.animateItem(),
                 )
             }
         }

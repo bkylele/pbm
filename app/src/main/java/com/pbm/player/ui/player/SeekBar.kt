@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.ui.components.formatDuration
+import com.pbm.player.ui.components.rememberSmoothPosition
 
 /** Seek slider with elapsed/total labels. [onSeek] fires once, when the user releases the thumb. */
 @Composable
@@ -33,7 +34,9 @@ fun SeekBar(
     var dragValue by remember { mutableStateOf<Float?>(null) }
     val enabled = durationMs > 0
     val max = if (enabled) durationMs.toFloat() else 1f
-    val shown = dragValue ?: positionMs.toFloat()
+    // Between the player's half-second updates the bar glides instead of stepping.
+    val smoothPosition by rememberSmoothPosition(positionMs)
+    val shown = dragValue ?: smoothPosition
     val seekDescription = stringResource(R.string.player_seek_bar)
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -56,7 +59,7 @@ fun SeekBar(
         ) {
             val style = MaterialTheme.typography.labelMedium
             val color = MaterialTheme.colorScheme.onSurfaceVariant
-            Text(formatDuration(shown.toLong()), style = style, color = color)
+            Text(formatDuration(dragValue?.toLong() ?: positionMs), style = style, color = color)
             Text(formatDuration(durationMs), style = style, color = color)
         }
     }

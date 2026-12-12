@@ -1,12 +1,19 @@
 package com.pbm.player.ui.library
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Checkbox
@@ -22,12 +29,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.data.SortOrder
+import com.pbm.player.ui.components.MOTION_MEDIUM
+import com.pbm.player.ui.components.MOTION_SHORT
 
 /**
  * Shows the current sort order ("Title ↑") and opens a menu to pick another key or reverse it.
@@ -52,12 +62,22 @@ fun <K : Enum<K>> SortButton(
         ) {
             Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(current)
+            // The label fades to the new key, and the arrow turns over when the order reverses.
+            AnimatedContent(
+                targetState = current,
+                transitionSpec = { fadeIn(tween(MOTION_MEDIUM)) togetherWith fadeOut(tween(MOTION_SHORT)) },
+                label = "sortLabel",
+            ) { Text(it) }
             Spacer(Modifier.width(4.dp))
+            val rotation by animateFloatAsState(
+                targetValue = if (order.reversed) 180f else 0f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                label = "sortArrow",
+            )
             Icon(
-                if (order.reversed) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                Icons.Rounded.ArrowUpward,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = rotation },
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

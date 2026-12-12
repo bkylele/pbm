@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,14 +37,17 @@ import androidx.navigation.compose.rememberNavController
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.playback.PlayerViewModel
-import com.pbm.player.ui.library.AlbumScreen
-import com.pbm.player.ui.library.ArtistScreen
-import com.pbm.player.ui.library.LibraryScreen
-import com.pbm.player.ui.library.LibraryViewModel
+import com.pbm.player.ui.components.EmphasizedAccelerate
+import com.pbm.player.ui.components.EmphasizedDecelerate
+import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.diagnostics.CrashReportDialog
 import com.pbm.player.ui.diagnostics.CrashReportsMenu
 import com.pbm.player.ui.diagnostics.CrashReportsViewModel
 import com.pbm.player.ui.diagnostics.RefreshCrashReportsOnStart
+import com.pbm.player.ui.library.AlbumScreen
+import com.pbm.player.ui.library.ArtistScreen
+import com.pbm.player.ui.library.LibraryScreen
+import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import kotlinx.coroutines.delay
@@ -107,8 +113,8 @@ fun MusicApp(
         bottomBar = {
             AnimatedVisibility(
                 visible = showMiniPlayer,
-                enter = slideInVertically { it },
-                exit = slideOutVertically { it },
+                enter = slideInVertically(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate)) { it } + fadeIn(),
+                exit = slideOutVertically(tween(MOTION_MEDIUM, easing = EmphasizedAccelerate)) { it } + fadeOut(),
             ) {
                 MiniPlayer(
                     state = playerState.value,
@@ -131,6 +137,10 @@ fun MusicApp(
             navController = navController,
             startDestination = Routes.LIBRARY,
             modifier = Modifier.fillMaxSize(),
+            enterTransition = Transitions.enter,
+            exitTransition = Transitions.exit,
+            popEnterTransition = Transitions.popEnter,
+            popExitTransition = Transitions.popExit,
         ) {
             composable(Routes.LIBRARY) {
                 LibraryScreen(
@@ -182,12 +192,7 @@ fun MusicApp(
                     contentPadding = bottomPadding(),
                 )
             }
-            composable(
-                route = Routes.NOW_PLAYING,
-                enterTransition = { slideInVertically { it } },
-                exitTransition = { slideOutVertically { it } },
-                popExitTransition = { slideOutVertically { it } },
-            ) {
+            composable(Routes.NOW_PLAYING) {
                 NowPlayingScreen(
                     state = playerState.value,
                     actions = playerViewModel,

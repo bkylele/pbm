@@ -1,6 +1,13 @@
 package com.pbm.player.ui.library
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -12,10 +19,10 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -23,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.formatDuration
 import com.pbm.player.ui.theme.PbmTheme
 
@@ -54,7 +62,12 @@ fun TrackRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (isCurrent) {
+            // The "now playing" mark grows in and out rather than popping.
+            AnimatedVisibility(
+                visible = isCurrent,
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut(),
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = stringResource(R.string.library_now_playing),
@@ -72,6 +85,11 @@ fun TrackRow(
         }
     },
 ) {
+    val titleColor by animateColorAsState(
+        targetValue = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(MOTION_MEDIUM),
+        label = "titleColor",
+    )
     ListItem(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -86,7 +104,7 @@ fun TrackRow(
             text = track.title,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            color = titleColor,
         )
     }
 }
