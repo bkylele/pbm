@@ -101,18 +101,6 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    /** Turning shuffle on mid-queue keeps the current song and shuffles the rest after it. */
-    @OptIn(UnstableApi::class)
-    private class ShuffleFromCurrent(private val player: ExoPlayer) : Player.Listener {
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            if (shuffleModeEnabled && player.mediaItemCount > 0) {
-                player.setShuffleOrder(
-                    CurrentFirstShuffleOrder.startingAt(player.currentMediaItemIndex, player.mediaItemCount),
-                )
-            }
-        }
-    }
-
     /**
      * Skips a file that can't be played (corrupt, unsupported codec, deleted, access lost)
      * instead of stopping the whole queue — but only while the user wants playback, so a

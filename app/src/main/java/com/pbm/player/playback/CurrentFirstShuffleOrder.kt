@@ -1,7 +1,9 @@
 package com.pbm.player.playback
 
 import androidx.annotation.OptIn
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import kotlin.random.Random
@@ -42,6 +44,21 @@ class CurrentFirstShuffleOrder private constructor(
             val rest = (0 until length).filter { it != startIndex }.shuffled()
             val order = if (startIndex in 0 until length) listOf(startIndex) + rest else rest
             return CurrentFirstShuffleOrder(DefaultShuffleOrder(order.toIntArray(), Random.nextLong()))
+        }
+    }
+}
+
+/**
+ * Turning shuffle on mid-queue keeps the current song and shuffles the rest after it, so every
+ * other song still plays once before the queue ends.
+ */
+@OptIn(UnstableApi::class)
+class ShuffleFromCurrent(private val player: ExoPlayer) : Player.Listener {
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+        if (shuffleModeEnabled && player.mediaItemCount > 0) {
+            player.setShuffleOrder(
+                CurrentFirstShuffleOrder.startingAt(player.currentMediaItemIndex, player.mediaItemCount),
+            )
         }
     }
 }
