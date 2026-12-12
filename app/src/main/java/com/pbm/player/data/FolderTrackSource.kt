@@ -17,6 +17,11 @@ import kotlinx.coroutines.withContext
  * Folder-based [TrackSource]: scans the SAF tree [treeUri] (granted via OpenDocumentTree) for
  * audio files using only ContentResolver + DocumentsContract.
  *
+ * Rescans are cheap: every folder is listed again (that is how new, removed and changed files
+ * are found), but a file whose size and last-modified time match the previous scan keeps its
+ * tags instead of being opened again. Opening and parsing files is what makes a scan of
+ * thousands of songs take minutes; listing folders takes seconds.
+ *
  * Extension points: [isAudioFile] decides which files count as audio, [readTags] reads metadata.
  */
 class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSource {
@@ -31,24 +36,59 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
 
     private class Entry(
         val path: String,
-        val documentId: String,
         val name: String,
         val folder: Folder,
         val lastModifiedMs: Long,
+        /** File size in bytes, or -1 when the provider doesn't say. */
+        val sizeBytes: Long,
+        /** Where the player opens the file; its string form is the track's id. */
+        val uri: Uri,
     )
 
-    override suspend fun loadTracks(onProgress: (ScanProgress) -> Unit): List<Track> = coroutineScope {
+    override suspend fun loadTracks(
+        previous: List<Track>,
+        onProgress: (ScanProgress) -> Unit,
+    ): List<Track> = coroutineScope {
         val entries = withContext(Dispatchers.IO) { scan() }
-        onProgress(ScanProgress(0, entries.size))
+        val known = previous.associateBy { it.id }
+        // Unchanged files keep the tags read last time; only new or changed ones are opened.
+        val tracks = arrayOfNulls<Track>(entries.size)
+        val toRead = ArrayList<Int>()
+        entries.forEachIndexed { index, entry ->
+            val reused = known[entry.uri.toString()]?.takeIf { isUnchanged(it, entry) }?.withListing(entry)
+            if (reused != null) tracks[index] = reused else toRead += index
+        }
+        onProgress(ScanProgress(0, toRead.size))
         val done = AtomicInteger()
         val metadataDispatcher = Dispatchers.IO.limitedParallelism(4)
-        entries
-            .map { entry ->
+        toRead
+            .map { index ->
                 async(metadataDispatcher) {
-                    readTags(entry).also { onProgress(ScanProgress(done.incrementAndGet(), entries.size)) }
+                    tracks[index] = readTags(entries[index])
+                    onProgress(ScanProgress(done.incrementAndGet(), toRead.size))
                 }
             }
             .awaitAll()
+        tracks.map { checkNotNull(it) }
+    }
+
+    /**
+     * True when [entry] is the same file [track] was read from: same last-modified time and
+     * size. An unknown time (0) never counts as unchanged, so such files are always re-read.
+     */
+    private fun isUnchanged(track: Track, entry: Entry): Boolean =
+        entry.lastModifiedMs > 0 &&
+            track.modifiedMs == entry.lastModifiedMs &&
+            track.sizeBytes == entry.sizeBytes
+
+    /**
+     * [this] with the details that come from listing rather than from the file's tags: the
+     * path (the file may have moved) and the folder's cover image (it may have been added).
+     * Returns the same object when nothing changed, so an unchanged library compares cheaply.
+     */
+    private fun Track.withListing(entry: Entry): Track {
+        val artwork = coverUri(entry.folder)
+        return if (path == entry.path && artworkUri == artwork) this else copy(path = entry.path, artworkUri = artwork)
     }
 
     /** Display name of the picked folder, or null if it cannot be read. */
@@ -102,6 +142,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE,
         )
         // The Bundle-based query is what document providers implement since Android 8 (minSdk).
         val cursor = context.contentResolver.query(childrenUri, projection, null, null)
@@ -117,7 +158,9 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
                     pending.add(Triple(id, "$prefix$name/", Folder(name, folder)))
                 } else if (isAudioFile(name, mime)) {
                     val modified = if (it.isNull(3)) 0L else it.getLong(3)
-                    found.add(Entry("$prefix$name", id, name, folder, modified.coerceAtLeast(0L)))
+                    val size = if (it.isNull(4)) -1L else it.getLong(4)
+                    val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                    found.add(Entry("$prefix$name", name, folder, modified.coerceAtLeast(0L), size, uri))
                 } else {
                     val priority = coverPriority(name)
                     if (priority < folder.coverPriority) {
@@ -129,9 +172,14 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         }
     }
 
-    /** Reads tags for one file; falls back to the file name if tags are unavailable. */
+    /**
+     * Reads tags for one file; falls back to the file name if tags are unavailable.
+     *
+     * Rescans keep the result for unchanged files, so when this starts reading something new,
+     * bump `TrackCache.VERSION`: older caches are then dropped and every file is read again.
+     */
     private fun readTags(entry: Entry): Track {
-        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.documentId)
+        val uri = entry.uri
         var title: String? = null
         var artist: String? = null
         var album: String? = null
@@ -140,6 +188,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         var trackNumber: Int? = null
         var discNumber: Int? = null
         var year: Int? = null
+        var readOk = false
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
@@ -155,6 +204,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR),
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE),
             )
+            readOk = true
         } catch (e: RuntimeException) {
             // Unreadable tags: keep fallback values.
         } finally {
@@ -173,16 +223,21 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
             year = year,
             path = entry.path,
             dateAddedMs = entry.lastModifiedMs,
-            artworkUri = coverOf(entry.folder)?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it) },
+            artworkUri = coverUri(entry.folder),
+            // Without the file's time a rescan reads it again: a failed read (say the file was
+            // busy) gets another chance instead of keeping the fallback values for good.
+            modifiedMs = if (readOk) entry.lastModifiedMs else 0L,
+            sizeBytes = entry.sizeBytes,
         )
     }
 
     /**
-     * The cover document id for songs in [folder]: its own cover, else (for "CD1"-style disc
-     * folders only) the parent's. Resolved after the scan, so listing order does not matter.
+     * The cover image for songs in [folder]: its own cover, else (for "CD1"-style disc folders
+     * only) the parent's. Resolved after the scan, so listing order does not matter.
      */
-    private fun coverOf(folder: Folder): String? =
-        folder.cover ?: folder.parent?.takeIf { isDiscFolderName(folder.name) }?.cover
+    private fun coverUri(folder: Folder): Uri? =
+        (folder.cover ?: folder.parent?.takeIf { isDiscFolderName(folder.name) }?.cover)
+            ?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it) }
 
     internal companion object {
         private val AUDIO_EXTENSIONS = setOf(

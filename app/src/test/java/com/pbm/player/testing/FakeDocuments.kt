@@ -23,14 +23,22 @@ class FakeDocuments : DocumentsProvider() {
         val failing = mutableSetOf<String>()
         private val lastModified = mutableMapOf<String, Long>()
 
+        private val sizes = mutableMapOf<String, Long>()
+
         /** Gives the document [id] a last-modified time; others report none. */
         fun modified(id: String, ms: Long) {
             lastModified[id] = ms
         }
 
+        /** Gives the document [id] a size in bytes; others report none. */
+        fun size(id: String, bytes: Long) {
+            sizes[id] = bytes
+        }
+
         fun reset() {
             docs.clear()
             lastModified.clear()
+            sizes.clear()
             failing.clear()
         }
 
@@ -91,6 +99,7 @@ class FakeDocuments : DocumentsProvider() {
                         Document.COLUMN_DISPLAY_NAME -> doc.name
                         Document.COLUMN_MIME_TYPE -> doc.mime
                         Document.COLUMN_LAST_MODIFIED -> lastModified[id]
+                        Document.COLUMN_SIZE -> sizes[id]
                         else -> null
                     }
                 })

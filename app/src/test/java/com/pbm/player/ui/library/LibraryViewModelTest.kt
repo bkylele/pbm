@@ -41,8 +41,12 @@ class LibraryViewModelTest {
     /** Each scan returns whatever [next] holds at that moment. */
     private var next = CompletableDeferred<List<Track>>()
 
+    /** What the view model passed as the previous scan, each time it scanned. */
+    private val previousScans = mutableListOf<List<Track>>()
+
     private val source = object : TrackSource {
-        override suspend fun loadTracks(onProgress: (ScanProgress) -> Unit): List<Track> {
+        override suspend fun loadTracks(previous: List<Track>, onProgress: (ScanProgress) -> Unit): List<Track> {
+            previousScans += previous
             onProgress(ScanProgress(0, tracks.size))
             return next.await()
         }
@@ -217,5 +221,27 @@ class LibraryViewModelTest {
             assertEquals(SortOrder(AlbumSortKey.Year), albumSort)
             assertEquals(SortOrder(ArtistSortKey.SongCount, reversed = true), artistSort)
         }
+    }
+
+    @Test
+    fun aRescanStartsFromWhatIsShownAndAnUnchangedLibraryIsNotSavedAgain() {
+        runBlocking { TrackCache(app).save(folder, "Music", tracks) }
+        next.complete(tracks)
+        val vm = viewModel()
+        waitUntil { !vm.state.value.isRefreshing && vm.state.value.tracks == tracks }
+        // The launch scan was handed the cached songs, so it could skip unchanged files.
+        assertEquals(listOf(tracks), previousScans)
+        // Nothing changed, so the cache wasn't rewritten.
+        val cacheFile = File(app.filesDir, "library_cache.json")
+        cacheFile.delete()
+        vm.rescan()
+        waitUntil { previousScans.size == 2 && !vm.state.value.isRefreshing }
+        assertFalse(cacheFile.exists())
+
+        // A changed library is saved.
+        next = CompletableDeferred(tracks.take(2))
+        vm.rescan()
+        waitUntil { cachedTracks() == tracks.take(2) }
+        assertEquals(tracks, previousScans.last())
     }
 }

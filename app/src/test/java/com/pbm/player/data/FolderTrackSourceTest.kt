@@ -8,6 +8,7 @@ import android.provider.DocumentsContract.Document
 import com.pbm.player.testing.FakeDocuments
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,7 +43,8 @@ class FolderTrackSourceTest {
         FakeDocuments.install()
     }
 
-    private fun load(onProgress: (ScanProgress) -> Unit = {}) = runBlocking { FolderTrackSource(context, tree).loadTracks(onProgress) }
+    private fun load(previous: List<Track> = emptyList(), onProgress: (ScanProgress) -> Unit = {}) =
+        runBlocking { FolderTrackSource(context, tree).loadTracks(previous, onProgress) }
 
     private fun docUri(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
 
@@ -114,6 +116,82 @@ class FolderTrackSourceTest {
     @Test
     fun namesTheFolder() {
         assertEquals("Music", runBlocking { FolderTrackSource(context, tree).name() })
+    }
+
+    /** Gives [id] a last-modified time and size, which is what lets a rescan skip it. */
+    private fun fingerprint(id: String, modifiedMs: Long, size: Long) {
+        FakeDocuments.modified(id, modifiedMs)
+        FakeDocuments.size(id, size)
+    }
+
+    @Test
+    fun aRescanKeepsTheTagsOfUnchangedFilesAndReadsOnlyNewOrChangedOnes() {
+        fingerprint("root/b.mp3", 1_000, 5_000)
+        fingerprint("root/odd.ogg", 1_000, 7_000)
+        fingerprint("root/Album/01 first.mp3", 1_000, 9_000)
+        tag("root/b.mp3", MediaMetadataRetriever.METADATA_KEY_TITLE, "Old B")
+        tag("root/odd.ogg", MediaMetadataRetriever.METADATA_KEY_TITLE, "Old Odd")
+        tag("root/Album/01 first.mp3", MediaMetadataRetriever.METADATA_KEY_TITLE, "Old First")
+        val first = load()
+        assertEquals(1_000L, first.single { it.path == "b.mp3" }.modifiedMs)
+        assertEquals(5_000L, first.single { it.path == "b.mp3" }.sizeBytes)
+
+        // The tags change on disk, but only some files show it: odd.ogg has a new time,
+        // 01 first.mp3 a new size. b.mp3 looks untouched, so its old tags are kept.
+        tag("root/b.mp3", MediaMetadataRetriever.METADATA_KEY_TITLE, "New B")
+        tag("root/odd.ogg", MediaMetadataRetriever.METADATA_KEY_TITLE, "New Odd")
+        tag("root/Album/01 first.mp3", MediaMetadataRetriever.METADATA_KEY_TITLE, "New First")
+        FakeDocuments.modified("root/odd.ogg", 2_000)
+        FakeDocuments.size("root/Album/01 first.mp3", 9_001)
+        val progress = mutableListOf<ScanProgress>()
+        val second = load(previous = first) { progress += it }
+
+        assertEquals(first.map { it.id }, second.map { it.id })
+        assertSame(first.single { it.path == "b.mp3" }, second.single { it.path == "b.mp3" })
+        assertEquals("Old B", second.single { it.path == "b.mp3" }.title)
+        assertEquals("New Odd", second.single { it.path == "odd.ogg" }.title)
+        assertEquals(2_000L, second.single { it.path == "odd.ogg" }.modifiedMs)
+        assertEquals("New First", second.single { it.path == "Album/01 first.mp3" }.title)
+        // Five songs; b.mp3 skipped. The other two never report a time, so they're always read.
+        assertEquals(ScanProgress(0, 4), progress.first())
+        assertEquals(ScanProgress(4, 4), progress.last())
+    }
+
+    @Test
+    fun anUnchangedLibraryIsNotReadAgainAndComesBackAsTheSameSongs() {
+        listOf("root/b.mp3", "root/odd.ogg", "root/Album/01 first.mp3", "root/Album/02 second.flac", "root/Album/Disc 2/x.m4a")
+            .forEachIndexed { i, id -> fingerprint(id, 1_000L + i, 100L + i) }
+        val first = load()
+        val progress = mutableListOf<ScanProgress>()
+        val second = load(previous = first) { progress += it }
+        assertEquals(listOf(ScanProgress(0, 0)), progress)
+        first.zip(second).forEach { (a, b) -> assertSame(a, b) }
+    }
+
+    @Test
+    fun aFileWhoseTagsCouldNotBeReadIsTriedAgainNextTime() {
+        fingerprint("root/b.mp3", 1_000, 5_000)
+        ShadowMediaMetadataRetriever.addException(
+            DataSource.toDataSource(context, docUri("root/b.mp3")), IllegalArgumentException("busy"),
+        )
+        val first = load()
+        assertEquals("b", first.single { it.path == "b.mp3" }.title)
+
+        ShadowMediaMetadataRetriever.reset()
+        tag("root/b.mp3", MediaMetadataRetriever.METADATA_KEY_TITLE, "Real B")
+        assertEquals("Real B", load(previous = first).single { it.path == "b.mp3" }.title)
+    }
+
+    @Test
+    fun aKeptSongPicksUpACoverAddedToItsFolder() {
+        fingerprint("root/Album/02 second.flac", 1_000, 5_000)
+        val first = load()
+        assertNull(first.single { it.path == "Album/02 second.flac" }.artworkUri)
+
+        FakeDocuments.dir("root/Album", "Album", "02 second.flac" to "audio/flac", "01 first.mp3" to MP3, "Disc 2" to DIR, "folder.png" to "image/png")
+        val second = load(previous = first).single { it.path == "Album/02 second.flac" }
+        assertEquals(docUri("root/Album/folder.png"), second.artworkUri)
+        assertEquals(first.single { it.path == "Album/02 second.flac" }.copy(artworkUri = second.artworkUri), second)
     }
 
     private fun tag(id: String, key: Int, value: String) =

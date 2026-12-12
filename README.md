@@ -26,6 +26,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   in the background and cached (Coil).
 - The last scan is cached, so the library appears instantly on launch while the
   folder is rescanned in the background; first scans show their progress.
+  Rescans only open files that are new or changed (by size and modified time),
+  so an unchanged library is checked in seconds rather than re-read.
 - Play/pause, next, previous (restarts the song if more than a few seconds in),
   seek bar, shuffle play, shuffle toggle, repeat (off / all / one).
 - Background playback with the system media notification, lock-screen,
@@ -183,11 +185,13 @@ background thread, and only again when the songs or a sort order change.
   mirrored back to the UI).
 - `FolderTrackSourceTest`: the real folder scan against an in-memory document
   provider (subfolders, hidden files, playlists, tags and fallbacks, unreadable
-  folders, progress, cover images and disc folders).
+  folders, progress, cover images and disc folders, rescans that skip unchanged
+  files and retry unreadable ones).
 - `PathOrderTest`: folder-by-folder song order.
 - `LibraryViewModelTest`: the library's scan states (first scan with progress,
   cached list while refreshing, rescans, lost access, empty scans) with a fake
-  `TrackSource`, and sort orders that apply and are remembered.
+  `TrackSource`, rescans that start from the shown songs and don't rewrite an
+  unchanged cache, and sort orders that apply and are remembered.
 - `AppFlowTest`: the whole app (real activity, view models and playback service)
   with a folder served by an in-memory document provider: the folder is scanned,
   tapping a song shows the mini player, which opens Now Playing and collapses
@@ -241,10 +245,6 @@ Reported on a phone with a 2000+ song library; not started yet.
   Start here: `artistKey` and `buildArtists` in `MusicLibrary`.
 - [ ] **Artist pictures** (today an artist shows their first album's cover).
   Start here: `Artist.artwork`.
-- [ ] **Faster rescans**: reuse the cached tags of files whose modification date
-  hasn't changed instead of reading every file again.
-  Start here: `FolderTrackSource.loadTracks` (give it the previous scan) and
-  `LibraryViewModel.scan`.
 - [ ] **Folders and Genres tabs.**
   Start here: a new `LibraryTab` entry and page in `LibraryScreen`; group in
   `MusicLibrary` (`Track.folder` already exists; genre needs a new `Track` field).

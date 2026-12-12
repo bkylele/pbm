@@ -34,6 +34,14 @@ data class Track(
     val dateAddedMs: Long = 0L,
     /** An image file that shows this song's album (for example the folder's cover.jpg), if any. */
     val artworkUri: Uri? = null,
+    /**
+     * The file's last-modified time (epoch ms) when its tags were read; 0 when unknown. With
+     * [sizeBytes] it tells a rescan that the file is unchanged and its tags needn't be read
+     * again. Scan bookkeeping only: not carried into the player's queue.
+     */
+    val modifiedMs: Long = 0L,
+    /** The file's size in bytes when its tags were read; -1 when unknown. See [modifiedMs]. */
+    val sizeBytes: Long = -1L,
 ) {
     /** Folder part of [path] ("Artist/Album" for "Artist/Album/01 Song.mp3"); "" at the top level. */
     val folder: String get() = path.substringBeforeLast('/', missingDelimiterValue = "")

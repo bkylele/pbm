@@ -188,12 +188,15 @@ class LibraryViewModel(
             }
             val source = sourceFor(folder)
             val thisScan = coroutineContext.job
+            // What is on screen now (the cache, or the last scan): unchanged songs are reused
+            // from it, and if nothing changed at all the cache isn't rewritten.
+            val previous = input.value
             try {
                 val name = source.name() ?: folder.lastPathSegment
                 input.update { it.copy(folderName = name) }
                 // Ids must be unique (they key the list and the queue); a provider can list one
                 // document in several folders (e.g. cloud drives), so keep the first of each.
-                val tracks = source.loadTracks { progress ->
+                val tracks = source.loadTracks(previous.tracks) { progress ->
                     // Reported from worker threads, possibly late or out of order: ignore a
                     // cancelled scan and never move the progress backwards.
                     if (thisScan.isActive) {
@@ -202,10 +205,13 @@ class LibraryViewModel(
                 }
                     .distinctBy { it.id }
                     // Songs seen before keep the date they joined the library.
-                    .withDatesAddedFrom(previous = input.value.tracks, nowMs = System.currentTimeMillis())
+                    .withDatesAddedFrom(previous = previous.tracks, nowMs = System.currentTimeMillis())
                 input.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
-                // An empty result (e.g. an unmounted SD card) must not replace a good cache.
-                if (tracks.isNotEmpty()) cache.save(folder, name, tracks)
+                // An empty result (e.g. an unmounted SD card) must not replace a good cache, and
+                // an unchanged library needn't be written again.
+                if (tracks.isNotEmpty() && (tracks != previous.tracks || name != previous.folderName)) {
+                    cache.save(folder, name, tracks)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

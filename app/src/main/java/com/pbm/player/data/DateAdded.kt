@@ -15,6 +15,7 @@ fun List<Track>.withDatesAddedFrom(previous: List<Track>, nowMs: Long): List<Tra
     return map { track ->
         val earlier = known[track.id]
         when {
+            earlier == track.dateAddedMs -> track // unchanged: keep the same object (cheap to compare)
             earlier != null -> track.copy(dateAddedMs = earlier)
             track.id in previousIds -> track // known song without a date: keep the scanned one
             else -> track.copy(dateAddedMs = nowMs)
