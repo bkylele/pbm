@@ -38,6 +38,10 @@ import com.pbm.player.ui.library.AlbumScreen
 import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryViewModel
+import com.pbm.player.ui.diagnostics.CrashReportDialog
+import com.pbm.player.ui.diagnostics.CrashReportsMenu
+import com.pbm.player.ui.diagnostics.CrashReportsViewModel
+import com.pbm.player.ui.diagnostics.RefreshCrashReportsOnStart
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import kotlinx.coroutines.delay
@@ -66,6 +70,7 @@ private const val ARG_ID = "id"
 fun MusicApp(
     libraryViewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
     playerViewModel: PlayerViewModel = viewModel(factory = PlayerViewModel.Factory),
+    crashReportsViewModel: CrashReportsViewModel = viewModel(factory = CrashReportsViewModel.Factory),
     navController: NavHostController = rememberNavController(),
 ) {
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
@@ -85,6 +90,8 @@ fun MusicApp(
             if (navController.currentDestination?.route == Routes.NOW_PLAYING) navController.popBackStack()
         }
     }
+
+    RefreshCrashReportsOnStart(crashReportsViewModel)
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(libraryViewModel::onFolderSelected)
@@ -140,7 +147,9 @@ fun MusicApp(
                     onAlbumSortChange = libraryViewModel::setAlbumSort,
                     onArtistSortChange = libraryViewModel::setArtistSort,
                     contentPadding = bottomPadding(),
+                    topBarActions = { CrashReportsMenu(crashReportsViewModel) },
                 )
+                CrashReportDialog(crashReportsViewModel)
             }
             composable(Routes.ALBUM) { entry ->
                 val album = entry.arguments?.getString(ARG_ID)?.let(library.library::album)
