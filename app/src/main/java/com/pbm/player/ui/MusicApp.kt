@@ -1,0 +1,110 @@
+package com.pbm.player.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.pbm.player.playback.PlayerViewModel
+import com.pbm.player.ui.library.LibraryScreen
+import com.pbm.player.ui.library.LibraryViewModel
+import com.pbm.player.ui.player.MiniPlayer
+import com.pbm.player.ui.player.NowPlayingScreen
+
+/** Navigation destinations. Extension point: new screens (settings, albums, ...) get a route here. */
+object Routes {
+    const val LIBRARY = "library"
+    const val NOW_PLAYING = "now_playing"
+}
+
+/**
+ * Root of the UI: wires view models to the stateless screens, hosts navigation and shows the
+ * mini player above every screen except Now Playing.
+ */
+@Composable
+fun MusicApp(
+    libraryViewModel: LibraryViewModel = viewModel(),
+    playerViewModel: PlayerViewModel = viewModel(),
+    navController: NavHostController = rememberNavController(),
+) {
+    val library by libraryViewModel.state.collectAsStateWithLifecycle()
+    val player by playerViewModel.state.collectAsStateWithLifecycle()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val showMiniPlayer = player.hasTrack && backStackEntry?.destination?.route != Routes.NOW_PLAYING
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(libraryViewModel::onFolderSelected)
+    }
+    val openNowPlaying = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } }
+
+    Scaffold(
+        // Each screen handles its own insets; the mini player handles the navigation bar.
+        contentWindowInsets = WindowInsets(0),
+        bottomBar = {
+            AnimatedVisibility(
+                visible = showMiniPlayer,
+                enter = slideInVertically { it },
+                exit = slideOutVertically { it },
+            ) {
+                MiniPlayer(
+                    state = player,
+                    actions = playerViewModel,
+                    onClick = openNowPlaying,
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
+                )
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Routes.LIBRARY,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            composable(Routes.LIBRARY) {
+                val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                LibraryScreen(
+                    state = library,
+                    currentTrackId = player.currentTrackId,
+                    onChooseFolder = { folderPicker.launch(null) },
+                    onRescan = libraryViewModel::rescan,
+                    onTrackClick = { index -> playerViewModel.playTracks(library.tracks, index) },
+                    onShufflePlay = { playerViewModel.shufflePlay(library.tracks) },
+                    contentPadding = PaddingValues(
+                        bottom = maxOf(innerPadding.calculateBottomPadding(), navigationBarPadding),
+                    ),
+                )
+            }
+            composable(
+                route = Routes.NOW_PLAYING,
+                enterTransition = { slideInVertically { it } },
+                exitTransition = { slideOutVertically { it } },
+                popExitTransition = { slideOutVertically { it } },
+            ) {
+                NowPlayingScreen(
+                    state = player,
+                    actions = playerViewModel,
+                    onCollapse = { navController.popBackStack() },
+                )
+            }
+        }
+    }
+}

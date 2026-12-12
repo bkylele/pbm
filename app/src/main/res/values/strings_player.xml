@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_previous">Previous track</string>
+    <string name="player_next">Next track</string>
+    <string name="player_shuffle">Shuffle</string>
+    <string name="player_repeat">Repeat</string>
+    <string name="player_repeat_one">Repeat one</string>
+    <string name="player_seek_bar">Seek bar</string>
+    <string name="player_artwork">Album artwork</string>
+    <string name="player_collapse">Collapse player</string>
+    <string name="player_now_playing">Now playing</string>
+    <string name="player_unknown_title">Unknown title</string>
+    <string name="player_unknown_artist">Unknown artist</string>
+</resources>
