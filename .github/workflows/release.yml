@@ -1,11 +1,20 @@
 name: Release
 
-# Pushing a version tag (for example v0.1.0) tests and builds the app and
-# publishes a GitHub release with the APK attached. Release notes come from
-# docs/releases/<tag>.md when that file exists.
+# Publishes a GitHub release with the APK attached, after testing and building.
+# Start it either way:
+#   - Actions tab -> Release -> Run workflow, entering a version like v0.1.0
+#     (the tag is created on the selected branch's latest commit), or
+#   - push a version tag: git tag v0.1.0 && git push origin v0.1.0
+# Release notes come from docs/releases/<version>.md when that file exists.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag to create, like v0.1.0
+        required: true
+        default: v0.1.0
 
 permissions:
   contents: write
@@ -14,7 +23,16 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      TAG: ${{ inputs.version || github.ref_name }}
     steps:
+      - name: Check the version
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like v1.2.3, got '$TAG'"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v5
@@ -38,8 +56,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK="pbm-${GITHUB_REF_NAME}-debug.apk"
+          APK="pbm-${TAG}-debug.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK"
-          NOTES="docs/releases/${GITHUB_REF_NAME}.md"
+          NOTES="docs/releases/${TAG}.md"
           if [ -f "$NOTES" ]; then set -- --notes-file "$NOTES"; else set -- --generate-notes; fi
-          gh release create "$GITHUB_REF_NAME" "$APK" --title "PBM ${GITHUB_REF_NAME}" "$@"
+          gh release create "$TAG" "$APK" --target "$GITHUB_SHA" --title "PBM ${TAG}" "$@"

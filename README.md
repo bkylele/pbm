@@ -59,9 +59,11 @@ GitHub Actions (`.github/workflows/android.yml`) runs the tests, lint and the
 debug build on every push and pull request, and keeps the reports, screenshots
 and APK as artifacts.
 
-To publish a release, push a version tag (`git tag v0.2.0 && git push origin v0.2.0`):
+To publish a release, open the repository's **Actions** tab, pick **Release**,
+click **Run workflow** and enter a version such as `v0.2.0` (or push that tag).
 `.github/workflows/release.yml` tests and builds the app and creates a GitHub
-release with the APK, using `docs/releases/<tag>.md` as release notes if present.
+release with the APK, using `docs/releases/<version>.md` as release notes if
+present.
 
 ## Architecture
 
