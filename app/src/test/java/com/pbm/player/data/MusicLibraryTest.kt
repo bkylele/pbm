@@ -237,6 +237,37 @@ class MusicLibraryTest {
         assertTrue("took $ms ms", ms < 2_000)
         assertEquals(10_000, library.albums.sumOf { it.tracks.size })
     }
+
+    @Test
+    fun songsWithFeaturedArtistsCountForTheMainArtist() {
+        val library = MusicLibrary(
+            listOf(
+                song("a/1.mp3", artist = "X", album = "A"),
+                song("a/2.mp3", artist = "X feat. Y", album = "A"),
+                song("b/1.mp3", artist = "x (ft. Z)", album = "B"),
+                song("c/1.mp3", artist = "Y", album = "C"),
+            ),
+        )
+        assertEquals(listOf("X", "Y"), library.artists.map { it.name })
+        val x = library.artists.first { it.name == "X" }
+        assertEquals(listOf("a/1.mp3", "a/2.mp3", "b/1.mp3"), x.tracks.map { it.id })
+        assertEquals(listOf("A", "B"), x.albums.map { it.title })
+        // "Y" only has their own song; being featured doesn't add X's song to them.
+        assertEquals(listOf("c/1.mp3"), library.artists.first { it.name == "Y" }.tracks.map { it.id })
+        // An album of X with a guest on one song is still X's album, not "various artists".
+        val album = library.albums.first { it.title == "A" }
+        assertEquals("X", album.artist)
+        assertFalse(album.hasVariousArtists)
+        assertEquals(x, library.artistNamed("X feat. Someone"))
+    }
+
+    @Test
+    fun artistRulesCanBeChanged() {
+        val songs = listOf(song("a/1.mp3", artist = "X"), song("a/2.mp3", artist = "X feat. Y"))
+        val literal = MusicLibrary(songs, ArtistRules(featuringWords = emptyList()))
+        assertEquals(listOf("X", "X feat. Y"), literal.artists.map { it.name })
+    }
+
 }
 
 /** Deterministic pseudo-random songs: ~100 artists, ~1,000 albums, some unknown values. */

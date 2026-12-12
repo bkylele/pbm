@@ -14,6 +14,7 @@ import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.Artist
+import com.pbm.player.data.ArtistRules
 import com.pbm.player.data.ArtistSortKey
 import com.pbm.player.data.FolderTrackSource
 import com.pbm.player.data.LibraryPreferences
@@ -75,6 +76,8 @@ class LibraryViewModel(
         val songSort: SortOrder<SongSortKey>,
         val albumSort: SortOrder<AlbumSortKey>,
         val artistSort: SortOrder<ArtistSortKey>,
+        /** How artist tags are grouped and sorted. Extension point: a future setting sets this. */
+        val artistRules: ArtistRules = ArtistRules.Default,
         val isLoading: Boolean = false,
         val isRefreshing: Boolean = false,
         val scanProgress: ScanProgress? = null,
@@ -95,7 +98,7 @@ class LibraryViewModel(
     // Results of the expensive steps of [derive], reused while their inputs stay the same.
     // Only touched from [derive], which runs on the main thread one call at a time. Declared
     // before [state], which starts deriving as soon as it is initialized.
-    private val libraryMemo = Memo<List<Track>, MusicLibrary>()
+    private val libraryMemo = Memo<Pair<List<Track>, ArtistRules>, MusicLibrary>()
     private val songsMemo = Memo<Pair<MusicLibrary, SortOrder<SongSortKey>>, List<Track>>()
     private val albumsMemo = Memo<Pair<MusicLibrary, SortOrder<AlbumSortKey>>, List<Album>>()
     private val artistsMemo = Memo<Pair<MusicLibrary, SortOrder<ArtistSortKey>>, List<Artist>>()
@@ -175,6 +178,7 @@ class LibraryViewModel(
                         songSort = it.songSort,
                         albumSort = it.albumSort,
                         artistSort = it.artistSort,
+                        artistRules = it.artistRules,
                     )
                 }
             }
@@ -237,12 +241,13 @@ class LibraryViewModel(
 
     /** The screen state for [input]: groups and sorts the songs on a background thread. */
     private suspend fun derive(input: Input): LibraryUiState {
-        val library = libraryMemo.get(input.tracks) { MusicLibrary(input.tracks) }
+        val library = libraryMemo.get(input.tracks to input.artistRules) { MusicLibrary(input.tracks, input.artistRules) }
+        val rules = library.rules
         return derivedWithoutSongs(input).copy(
             library = library,
-            tracks = songsMemo.get(library to input.songSort) { sortSongs(library.tracks, input.songSort) },
-            albums = albumsMemo.get(library to input.albumSort) { sortAlbums(library.albums, input.albumSort) },
-            artists = artistsMemo.get(library to input.artistSort) { sortArtists(library.artists, input.artistSort) },
+            tracks = songsMemo.get(library to input.songSort) { sortSongs(library.tracks, input.songSort, rules) },
+            albums = albumsMemo.get(library to input.albumSort) { sortAlbums(library.albums, input.albumSort, rules) },
+            artists = artistsMemo.get(library to input.artistSort) { sortArtists(library.artists, input.artistSort, rules) },
         )
     }
 
@@ -288,6 +293,7 @@ class LibraryViewModel(
             songSort = input.songSort,
             albumSort = input.albumSort,
             artistSort = input.artistSort,
+            artistRules = input.artistRules,
             isLoading = input.isLoading,
             isRefreshing = input.isRefreshing,
             scanProgress = input.scanProgress,

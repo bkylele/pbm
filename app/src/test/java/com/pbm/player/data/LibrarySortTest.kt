@@ -3,6 +3,7 @@ package com.pbm.player.data
 import android.net.Uri
 import kotlin.system.measureTimeMillis
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -227,5 +228,52 @@ class LibrarySortTest {
         for (key in AlbumSortKey.entries) timed("albums.$key") { sortAlbums(library.albums, SortOrder(key, true)) }
         for (key in ArtistSortKey.entries) timed("artists.$key") { sortArtists(library.artists, SortOrder(key, true)) }
         println("Sort timings (10,000 songs): $report")
+    }
+
+    @Test
+    fun artistsSortWithoutALeadingTheAndWithTheirGuests() {
+        val library = MusicLibrary(
+            listOf(
+                song("1", artist = "The Beatles", album = "Abbey Road", path = "b/1.mp3"),
+                song("2", artist = "Blur", album = "Parklife", path = "c/1.mp3"),
+                song("3", artist = "Arcade Fire", album = "Funeral", path = "a/1.mp3"),
+                song("4", artist = "The Who feat. Someone", album = "Tommy", path = "d/1.mp3"),
+                song("5", artist = "Theory of a Deadman", album = "Gasoline", path = "e/1.mp3"),
+            ),
+        )
+        assertEquals(
+            listOf("Arcade Fire", "The Beatles", "Blur", "Theory of a Deadman", "The Who"),
+            sortArtists(library.artists, SortOrder(ArtistSortKey.Name)).map { it.name },
+        )
+        assertEquals(
+            listOf("3", "1", "2", "5", "4"),
+            ids(sortSongs(library.tracks, SortOrder(SongSortKey.Artist))),
+        )
+        assertEquals(
+            listOf("Funeral", "Abbey Road", "Parklife", "Gasoline", "Tommy"),
+            sortAlbums(library.albums, SortOrder(AlbumSortKey.Artist)).map { it.title },
+        )
+    }
+
+    @Test
+    fun sectionLabelsFollowTheTextTheListIsSortedBy() {
+        val track = song("1", title = "élan", artist = "The Beatles feat. X", album = "abbey road", year = 1969, added = 5)
+        assertEquals("E", sectionLabel(track, SongSortKey.Title))
+        assertEquals("A", sectionLabel(track, SongSortKey.Album))
+        assertEquals("B", sectionLabel(track, SongSortKey.Artist))
+        assertEquals("1969", sectionLabel(track, SongSortKey.Year))
+        assertNull(sectionLabel(track, SongSortKey.DateAdded))
+        assertNull(sectionLabel(song("2"), SongSortKey.Year))
+
+        val library = MusicLibrary(listOf(track))
+        val album = library.albums.single()
+        assertEquals("A", sectionLabel(album, AlbumSortKey.Title))
+        assertEquals("B", sectionLabel(album, AlbumSortKey.Artist))
+        assertEquals("1969", sectionLabel(album, AlbumSortKey.Year))
+        assertNull(sectionLabel(album, AlbumSortKey.DateAdded))
+        val artist = library.artists.single()
+        assertEquals("B", sectionLabel(artist, ArtistSortKey.Name))
+        assertNull(sectionLabel(artist, ArtistSortKey.SongCount))
+        assertNull(sectionLabel(artist, ArtistSortKey.AlbumCount))
     }
 }

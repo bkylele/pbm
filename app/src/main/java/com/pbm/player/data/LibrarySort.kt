@@ -18,6 +18,8 @@ enum class ArtistSortKey { Name, SongCount, AlbumCount }
  *
  * Shared rules for [sortSongs], [sortAlbums] and [sortArtists]:
  * - Text compares like a person would read it: ignoring case and accents, in the device's language.
+ * - Artists sort by their [ArtistRules.sortName] ("The Beatles" under B) and main artist
+ *   ("X feat. Y" next to X).
  * - [reversed] flips only [key]; ties keep their natural order (for example songs of one album
  *   stay in track order), so reversing "Album" lists albums Z to A, each still from track 1.
  * - Items with no value for [key] (no year, unknown artist, ...) come last either way.
@@ -32,13 +34,17 @@ data class SortOrder<K : Enum<K>>(val key: K, val reversed: Boolean = false)
  * apart. Artist → artist, then album, then album order. DateAdded / Year → album, then album
  * order.
  */
-fun sortSongs(tracks: List<Track>, order: SortOrder<SongSortKey>): List<Track> {
+fun sortSongs(
+    tracks: List<Track>,
+    order: SortOrder<SongSortKey>,
+    rules: ArtistRules = ArtistRules.Default,
+): List<Track> {
     val collation = Collation()
     val rows = tracks.map { track ->
         SongRow(
             track = track,
             title = collation.key(track.title),
-            artist = collation.key(track.artist),
+            artist = collation.key(artistSortText(track.artist, rules)),
             album = collation.key(track.album),
             albumKey = albumKey(track),
         )
@@ -64,9 +70,13 @@ fun sortSongs(tracks: List<Track>, order: SortOrder<SongSortKey>): List<Track> {
 }
 
 /** Sorts albums. Ties, in order: title, artist, id. */
-fun sortAlbums(albums: List<Album>, order: SortOrder<AlbumSortKey>): List<Album> {
+fun sortAlbums(
+    albums: List<Album>,
+    order: SortOrder<AlbumSortKey>,
+    rules: ArtistRules = ArtistRules.Default,
+): List<Album> {
     val collation = Collation()
-    val rows = albums.map { AlbumRow(it, collation.key(it.title), collation.key(it.artist)) }
+    val rows = albums.map { AlbumRow(it, collation.key(it.title), collation.key(artistSortText(it.artist, rules))) }
     val byTitle = by<AlbumRow, CollationKey>(false) { it.title }
     val ties = byTitle
         .then(by<AlbumRow, CollationKey>(false) { it.artist })
@@ -93,9 +103,13 @@ internal fun sortAlbumsForArtist(albums: List<Album>): List<Album> {
 }
 
 /** Sorts artists. Ties, in order: name, id. */
-fun sortArtists(artists: List<Artist>, order: SortOrder<ArtistSortKey>): List<Artist> {
+fun sortArtists(
+    artists: List<Artist>,
+    order: SortOrder<ArtistSortKey>,
+    rules: ArtistRules = ArtistRules.Default,
+): List<Artist> {
     val collation = Collation()
-    val rows = artists.map { ArtistRow(it, collation.key(it.name)) }
+    val rows = artists.map { ArtistRow(it, collation.key(artistSortText(it.name, rules))) }
     val ties = by<ArtistRow, CollationKey>(false) { it.name }.then(by<ArtistRow, String>(false) { it.artist.id })
     val comparator = when (order.key) {
         ArtistSortKey.Name -> by<ArtistRow, CollationKey>(order.reversed) { it.name }.then(ties)
@@ -103,6 +117,38 @@ fun sortArtists(artists: List<Artist>, order: SortOrder<ArtistSortKey>): List<Ar
         ArtistSortKey.AlbumCount -> by<ArtistRow, Int>(order.reversed) { it.artist.albums.size }.then(ties)
     }
     return rows.sortedWith(comparator).map { it.artist }
+}
+
+/** The text an artist tag sorts by: its main artist without ignored prefixes; null if missing. */
+private fun artistSortText(artist: String?, rules: ArtistRules): String? =
+    mainArtist(artist, rules)?.let(rules::sortName)
+
+/**
+ * The fast-scroll index label of [track] in a song list sorted by [key]: the first letter of
+ * the text it is sorted by (see [indexLetter]), the year for [SongSortKey.Year], and null when
+ * the order isn't by text (date added). Uses the same text as [sortSongs], so labels follow the
+ * list's order.
+ */
+fun sectionLabel(track: Track, key: SongSortKey, rules: ArtistRules = ArtistRules.Default): String? = when (key) {
+    SongSortKey.Title -> indexLetter(track.title)
+    SongSortKey.Album -> indexLetter(track.album)
+    SongSortKey.Artist -> indexLetter(artistSortText(track.artist, rules))
+    SongSortKey.Year -> track.year?.toString()
+    SongSortKey.DateAdded -> null
+}
+
+/** Like the song [sectionLabel], for an album list sorted by [key]. */
+fun sectionLabel(album: Album, key: AlbumSortKey, rules: ArtistRules = ArtistRules.Default): String? = when (key) {
+    AlbumSortKey.Title -> indexLetter(album.title)
+    AlbumSortKey.Artist -> indexLetter(artistSortText(album.artist, rules))
+    AlbumSortKey.Year -> album.year?.toString()
+    AlbumSortKey.DateAdded -> null
+}
+
+/** Like the song [sectionLabel], for an artist list sorted by [key]; none for the counts. */
+fun sectionLabel(artist: Artist, key: ArtistSortKey, rules: ArtistRules = ArtistRules.Default): String? = when (key) {
+    ArtistSortKey.Name -> indexLetter(artistSortText(artist.name, rules))
+    ArtistSortKey.SongCount, ArtistSortKey.AlbumCount -> null
 }
 
 /**
