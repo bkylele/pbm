@@ -299,8 +299,10 @@ class ScreenRenderTest {
     @Test
     fun nowPlaying() {
         val actions = RecordingActions()
-        render("now_playing", darkTheme = true) {
-            NowPlayingScreen(state = playing, actions = actions, onCollapse = {})
+        // Created once: artwork bytes are compared by identity, as they would be in the app.
+        val withArtwork = playing.copy(artworkData = sampleArtwork())
+        render("now_playing", darkTheme = true, waitForImages = true) {
+            NowPlayingScreen(state = withArtwork, actions = actions, onCollapse = {})
         }
         compose.onNodeWithContentDescription("Pause").performClick()
         compose.onNodeWithContentDescription("Next track").performClick()

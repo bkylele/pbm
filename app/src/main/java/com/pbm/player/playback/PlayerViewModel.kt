@@ -159,6 +159,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         if (connected != null) command(connected) else pendingCommands += command
     }
 
+    /**
+     * [data], or the array already in [state] if it holds the same picture. Arrays compare by
+     * identity, so a fresh copy of the same artwork (the player hands out new metadata objects on
+     * many updates) would make the screens reload and flash the picture; this keeps it steady.
+     */
+    private fun stableArtwork(data: ByteArray?): ByteArray? {
+        val shown = _state.value.artworkData
+        return if (shown != null && data != null && (shown === data || shown.contentEquals(data))) shown else data
+    }
+
     /** Copies the controller's current state into [state]. */
     private fun refresh(newQueue: Boolean = false) {
         val player = controller ?: return
@@ -170,7 +180,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
             album = metadata.albumTitle?.toString(),
-            artworkData = metadata.artworkData,
+            artworkData = stableArtwork(metadata.artworkData),
             artworkUri = metadata.artworkUri,
             isPlaying = !Util.shouldShowPlayButton(player),
             positionMs = player.currentPosition,
