@@ -6,18 +6,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
@@ -66,31 +70,65 @@ fun NowPlayingScreen(
             .systemBarsPadding(),
     ) {
         NowPlayingTopBar(onCollapse = onCollapse, actions = topBarActions)
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            Box(
-                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Artwork(
-                    data = state.artworkData,
-                    modifier = Modifier
-                        .padding(horizontal = 8.dp)
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(16.dp)),
-                    contentDescription = stringResource(R.string.player_artwork),
-                )
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            if (maxWidth > maxHeight) {
+                // Landscape / wide windows: artwork on the left, details and controls on the right.
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NowPlayingArtwork(
+                        data = state.artworkData,
+                        modifier = Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true),
+                    )
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        // Scrolls instead of clipping in very short windows (e.g. split screen).
+                        NowPlayingDetails(state, actions, Modifier.verticalScroll(rememberScrollState()))
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Box(
+                        modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        NowPlayingArtwork(
+                            data = state.artworkData,
+                            modifier = Modifier.padding(horizontal = 8.dp).aspectRatio(1f),
+                        )
+                    }
+                    Spacer(Modifier.size(32.dp))
+                    NowPlayingDetails(state, actions)
+                    Spacer(Modifier.size(24.dp))
+                }
             }
-            Spacer(Modifier.size(32.dp))
-            TrackInfo(title = state.title, artist = state.artist)
-            Spacer(Modifier.size(16.dp))
-            SeekBar(state.positionMs, state.durationMs, actions::seekTo)
-            Spacer(Modifier.size(8.dp))
-            PlayerControlsRow(state, actions)
-            Spacer(Modifier.size(24.dp))
         }
+    }
+}
+
+/** The large rounded cover. */
+@Composable
+private fun NowPlayingArtwork(data: ByteArray?, modifier: Modifier = Modifier) {
+    Artwork(
+        data = data,
+        modifier = modifier.clip(RoundedCornerShape(16.dp)),
+        contentDescription = stringResource(R.string.player_artwork),
+    )
+}
+
+/** Title/artist, seek bar and transport controls. */
+@Composable
+private fun NowPlayingDetails(state: PlayerUiState, actions: PlayerActions, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        TrackInfo(title = state.title, artist = state.artist)
+        Spacer(Modifier.size(16.dp))
+        SeekBar(state.positionMs, state.durationMs, actions::seekTo)
+        Spacer(Modifier.size(8.dp))
+        PlayerControlsRow(state, actions)
     }
 }
 

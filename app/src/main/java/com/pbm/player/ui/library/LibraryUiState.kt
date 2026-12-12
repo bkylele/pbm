@@ -12,7 +12,10 @@ data class LibraryUiState(
     /** Display name of the chosen music folder; null until the user picks one. */
     val folderName: String? = null,
     val tracks: List<Track> = emptyList(),
+    /** True while scanning with nothing to show yet. */
     val isLoading: Boolean = false,
+    /** True while scanning again with [tracks] (possibly from the cache) still on screen. */
+    val isRefreshing: Boolean = false,
     /** Human-readable error from the last scan, if it failed. */
     val errorMessage: String? = null,
 )

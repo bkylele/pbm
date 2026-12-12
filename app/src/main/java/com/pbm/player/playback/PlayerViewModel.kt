@@ -13,20 +13,25 @@ import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.pbm.player.data.Track
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 
 /**
  * Bridge between the UI and [PlaybackService]: connects a Media3 [MediaController], mirrors the
  * player into [state] and implements every [PlayerActions] command.
+ *
+ * Commands issued before the controller has connected (for example a tap right after launch)
+ * are queued and run once it connects, so no tap is lost.
  *
  * Extension point: new player features add a field to [PlayerUiState], fill it in [refresh],
  * and add a command to [PlayerActions] implemented here.
@@ -36,14 +41,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
+    /** Mirrors [PlayerUiState.isPlaying]; separate so the position ticker doesn't subscribe to [state]. */
+    private val isPlaying = MutableStateFlow(false)
+
     private var controller: MediaController? = null
-    private var progressJob: Job? = null
+    private val pendingCommands = mutableListOf<(MediaController) -> Unit>()
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) {
-            refresh()
-            if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) updateProgressTicker()
-        }
+        override fun onEvents(player: Player, events: Player.Events) = refresh()
     }
 
     private val controllerFuture = MediaController.Builder(
@@ -63,67 +68,77 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             }
             controller = connected
             connected.addListener(listener)
+            pendingCommands.forEach { it(connected) }
+            pendingCommands.clear()
             refresh()
-            updateProgressTicker()
         }
+        viewModelScope.launch { tickPosition() }
     }
 
     // region PlayerActions
 
     override fun playTracks(tracks: List<Track>, startIndex: Int) {
-        val player = controller ?: return
         if (tracks.isEmpty()) return
-        player.setMediaItems(tracks.map { it.toMediaItem() }, startIndex.coerceIn(tracks.indices), 0L)
-        player.prepare()
-        player.play()
+        val items = tracks.map { it.toMediaItem() }
+        val start = startIndex.coerceIn(tracks.indices)
+        withController {
+            it.setMediaItems(items, start, 0L)
+            it.prepare()
+            it.play()
+        }
     }
 
     override fun shufflePlay(tracks: List<Track>) {
-        val player = controller ?: return
         if (tracks.isEmpty()) return
-        player.shuffleModeEnabled = true
+        withController { it.shuffleModeEnabled = true }
         // The service's shuffle order puts the start item first, so every track plays once.
         playTracks(tracks, Random.nextInt(tracks.size))
     }
 
-    override fun togglePlayPause() {
-        Util.handlePlayPauseButtonAction(controller)
+    override fun togglePlayPause() = withController { player ->
+        if (player.playbackState == Player.STATE_ENDED) {
+            // The queue finished: start it over from the top (like Spotify / YouTube Music)
+            // instead of replaying only the last song.
+            val first = player.currentTimeline.getFirstWindowIndex(player.shuffleModeEnabled)
+            if (first != C.INDEX_UNSET) player.seekTo(first, 0L)
+            player.play()
+        } else {
+            Util.handlePlayPauseButtonAction(player)
+        }
     }
 
-    override fun skipToNext() {
-        controller?.seekToNext()
-    }
+    override fun skipToNext() = withController { it.seekToNext() }
 
-    override fun skipToPrevious() {
-        controller?.seekToPrevious()
-    }
+    override fun skipToPrevious() = withController { it.seekToPrevious() }
 
     override fun seekTo(positionMs: Long) {
-        val player = controller ?: return
-        player.seekTo(positionMs)
-        _state.value = _state.value.copy(positionMs = positionMs)
+        withController { it.seekTo(positionMs) }
+        _state.update { it.copy(positionMs = positionMs) }
     }
 
-    override fun toggleShuffle() {
-        controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
-    }
+    override fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
 
-    override fun cycleRepeatMode() {
-        controller?.let {
-            it.repeatMode = when (it.repeatMode) {
-                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                else -> Player.REPEAT_MODE_OFF
-            }
+    override fun cycleRepeatMode() = withController {
+        it.repeatMode = when (it.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
         }
     }
 
     // endregion
 
+    /** Runs [command] now if connected, otherwise as soon as the controller connects. */
+    private fun withController(command: (MediaController) -> Unit) {
+        val connected = controller
+        if (connected != null) command(connected) else pendingCommands += command
+    }
+
     /** Copies the controller's current state into [state]. */
     private fun refresh() {
         val player = controller ?: return
         val metadata = player.mediaMetadata
+        isPlaying.value = player.isPlaying
         _state.value = PlayerUiState(
             currentTrackId = player.currentMediaItem?.mediaId,
             title = metadata.title?.toString(),
@@ -142,21 +157,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         )
     }
 
-    /** The controller doesn't push position changes, so poll while playing. */
-    private fun updateProgressTicker() {
-        progressJob?.cancel()
-        if (controller?.isPlaying != true) return
-        progressJob = viewModelScope.launch {
-            while (isActive) {
-                controller?.let { _state.value = _state.value.copy(positionMs = it.currentPosition) }
-                delay(PROGRESS_INTERVAL_MS)
+    /**
+     * The controller doesn't push position changes, so poll it — but only while something is
+     * playing and the UI is collecting [state] (it stops collecting when the app is in the
+     * background).
+     */
+    private suspend fun tickPosition() {
+        combine(isPlaying, _state.subscriptionCount) { playing, subscribers -> playing && subscribers > 0 }
+            .distinctUntilChanged()
+            .collectLatest { active ->
+                while (active) {
+                    delay(PROGRESS_INTERVAL_MS)
+                    controller?.let { player -> _state.update { it.copy(positionMs = player.currentPosition) } }
+                }
             }
-        }
     }
 
     override fun onCleared() {
         controller?.removeListener(listener)
         controller = null
+        pendingCommands.clear()
         // Releases the controller, or cancels the connection if it is still pending.
         MediaController.releaseFuture(controllerFuture)
     }

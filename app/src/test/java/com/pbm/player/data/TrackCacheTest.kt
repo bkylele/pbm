@@ -1,0 +1,85 @@
+package com.pbm.player.data
+
+import android.content.Context
+import android.net.Uri
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class TrackCacheTest {
+
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val folder = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3AMusic")
+    private lateinit var cache: TrackCache
+
+    private val tracks = listOf(
+        Track(
+            id = "content://docs/tree/primary%3AMusic/document/primary%3AMusic%2Fa.mp3",
+            uri = Uri.parse("content://docs/tree/primary%3AMusic/document/primary%3AMusic%2Fa.mp3"),
+            title = "Song \"A\" — ünïcode",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 215_000,
+        ),
+        Track(
+            id = "content://docs/tree/primary%3AMusic/document/primary%3AMusic%2Fb.flac",
+            uri = Uri.parse("content://docs/tree/primary%3AMusic/document/primary%3AMusic%2Fb.flac"),
+            title = "b",
+            artist = null,
+            album = null,
+            durationMs = 0,
+        ),
+    )
+
+    @Before
+    fun setUp() {
+        cache = TrackCache(context)
+        runBlocking { cache.clear() }
+    }
+
+    @Test
+    fun roundTripsTracksAndFolderName() = runBlocking {
+        cache.save(folder, "Music", tracks)
+        val entry = cache.load(folder)!!
+        assertEquals("Music", entry.folderName)
+        assertEquals(tracks, entry.tracks)
+    }
+
+    @Test
+    fun keepsNullFieldsNull() = runBlocking {
+        cache.save(folder, null, tracks)
+        val entry = cache.load(folder)!!
+        assertNull(entry.folderName)
+        assertNull(entry.tracks[1].artist)
+        assertNull(entry.tracks[1].album)
+    }
+
+    @Test
+    fun ignoresCacheOfAnotherFolder() = runBlocking {
+        cache.save(folder, "Music", tracks)
+        assertNull(cache.load(Uri.parse("content://com.android.externalstorage.documents/tree/primary%3APodcasts")))
+    }
+
+    @Test
+    fun missingOrCorruptCacheLoadsAsNull() = runBlocking {
+        assertNull(cache.load(folder))
+        File(context.filesDir, "library_cache.json").writeText("{ not json")
+        assertNull(cache.load(folder))
+    }
+
+    @Test
+    fun clearForgetsTheCache() = runBlocking {
+        cache.save(folder, "Music", tracks)
+        cache.clear()
+        assertNull(cache.load(folder))
+    }
+}

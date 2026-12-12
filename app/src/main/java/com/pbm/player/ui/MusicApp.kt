@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,9 +49,13 @@ fun MusicApp(
     navController: NavHostController = rememberNavController(),
 ) {
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
-    val player by playerViewModel.state.collectAsStateWithLifecycle()
+    // The player state changes every half second while playing (position). Read it only where the
+    // position is shown, and derive the rest, so the library doesn't recompose on every tick.
+    val playerState = playerViewModel.state.collectAsStateWithLifecycle()
+    val hasTrack by remember { derivedStateOf { playerState.value.hasTrack } }
+    val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val showMiniPlayer = player.hasTrack && backStackEntry?.destination?.route != Routes.NOW_PLAYING
+    val showMiniPlayer = hasTrack && backStackEntry?.destination?.route != Routes.NOW_PLAYING
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(libraryViewModel::onFolderSelected)
@@ -66,7 +72,7 @@ fun MusicApp(
                 exit = slideOutVertically { it },
             ) {
                 MiniPlayer(
-                    state = player,
+                    state = playerState.value,
                     actions = playerViewModel,
                     onClick = openNowPlaying,
                     modifier = Modifier.navigationBarsPadding().padding(bottom = 8.dp),
@@ -83,7 +89,7 @@ fun MusicApp(
                 val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 LibraryScreen(
                     state = library,
-                    currentTrackId = player.currentTrackId,
+                    currentTrackId = currentTrackId,
                     onChooseFolder = { folderPicker.launch(null) },
                     onRescan = libraryViewModel::rescan,
                     onTrackClick = { index -> playerViewModel.playTracks(library.tracks, index) },
@@ -100,7 +106,7 @@ fun MusicApp(
                 popExitTransition = { slideOutVertically { it } },
             ) {
                 NowPlayingScreen(
-                    state = player,
+                    state = playerState.value,
                     actions = playerViewModel,
                     onCollapse = { navController.popBackStack() },
                 )

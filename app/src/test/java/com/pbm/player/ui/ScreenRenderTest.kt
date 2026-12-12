@@ -27,6 +27,7 @@ import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.theme.PbmTheme
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,7 +35,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /**
  * Renders each screen on the JVM (Robolectric), checks the key controls are wired, and saves a

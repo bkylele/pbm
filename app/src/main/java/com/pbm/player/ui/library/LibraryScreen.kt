@@ -25,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -75,6 +76,9 @@ fun LibraryScreen(
                 }
             },
         )
+        if (state.isRefreshing) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
         val bodyModifier = Modifier.fillMaxWidth().weight(1f)
         when {
             state.folderName == null && !state.isLoading ->
@@ -288,4 +292,4 @@ private fun LibraryDarkPreview() = PreviewLibrary(previewState)
 @Preview(showBackground = true)
 @Composable
 private fun LibraryEmptyPreview() =
-    PreviewLibrary(LibraryUiState(null, emptyList(), false, null))
+    PreviewLibrary(LibraryUiState())

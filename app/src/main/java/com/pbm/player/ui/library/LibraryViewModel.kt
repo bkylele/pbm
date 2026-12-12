@@ -3,17 +3,20 @@ package com.pbm.player.ui.library
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pbm.player.R
 import com.pbm.player.data.FolderTrackSource
 import com.pbm.player.data.LibraryPreferences
+import com.pbm.player.data.TrackCache
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Holds the music folder the user picked and the tracks scanned from it.
@@ -25,10 +28,14 @@ import kotlin.coroutines.cancellation.CancellationException
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferences = LibraryPreferences(application)
+    private val cache = TrackCache(application)
     private val _state = MutableStateFlow(LibraryUiState())
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()
 
     private var scanJob: Job? = null
+
+    /** The folder whose tracks [state] currently shows. */
+    private var shownFolder: Uri? = null
 
     init {
         preferences.folderUri?.let { scan(it) }
@@ -37,45 +44,70 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     /** Called with the tree uri returned by the system folder picker. */
     fun onFolderSelected(uri: Uri) {
         val resolver = getApplication<Application>().contentResolver
-        val previous = preferences.folderUri
-        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        if (previous != null && previous != uri) {
-            try {
-                resolver.releasePersistableUriPermission(previous, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: SecurityException) {
-                // The old grant is already gone; nothing to release.
-            }
+        val persisted = try {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            true
+        } catch (e: SecurityException) {
+            // Some providers don't offer lasting access; the folder still works until the app closes.
+            Log.w(TAG, "No persistable access to $uri", e)
+            false
         }
-        preferences.folderUri = uri
+        // The previous folder's grant is deliberately kept: the player's queue may still hold
+        // songs from it. Android prunes the oldest grants itself once an app holds too many.
+        if (persisted) preferences.folderUri = uri
         scan(uri)
     }
 
     /** Scans the current folder again (for example after files were added). */
     fun rescan() {
-        preferences.folderUri?.let { scan(it) }
+        (shownFolder ?: preferences.folderUri)?.let { scan(it) }
     }
 
+    /**
+     * Scans [folder]. A list that is already on screen stays visible while the scan runs
+     * ([LibraryUiState.isRefreshing]); a folder shown for the first time starts from its cached
+     * scan when there is one, so large libraries appear instantly on launch.
+     */
     private fun scan(folder: Uri) {
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
+            if (folder != shownFolder) {
+                val cached = cache.load(folder)
+                shownFolder = folder
+                _state.value = LibraryUiState(folderName = cached?.folderName, tracks = cached?.tracks.orEmpty())
+            }
+            _state.update {
+                it.copy(isLoading = it.tracks.isEmpty(), isRefreshing = it.tracks.isNotEmpty(), errorMessage = null)
+            }
             val source = FolderTrackSource(getApplication(), folder)
-            _state.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                val name = source.folderName()
-                _state.update { it.copy(folderName = name ?: folder.lastPathSegment) }
+                val name = source.folderName() ?: folder.lastPathSegment
+                _state.update { it.copy(folderName = name) }
                 val tracks = source.loadTracks()
-                _state.update { it.copy(tracks = tracks, isLoading = false) }
+                _state.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false) }
+                cache.save(folder, name, tracks)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w(TAG, "Scanning $folder failed", e)
+                val message = if (e is SecurityException) {
+                    getApplication<Application>().getString(R.string.library_error_no_access)
+                } else {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 _state.update {
                     it.copy(
                         folderName = it.folderName ?: folder.lastPathSegment,
                         isLoading = false,
-                        errorMessage = e.localizedMessage ?: e.javaClass.simpleName,
+                        isRefreshing = false,
+                        errorMessage = message,
                     )
                 }
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "LibraryViewModel"
     }
 }
