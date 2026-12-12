@@ -26,11 +26,19 @@ data class PlayerUiState(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.Off,
+    /**
+     * Which way the last change of [currentTrackId] went, so the UI can slide the old song out
+     * and the new one in from the matching side. Stays as it was while the song doesn't change.
+     */
+    val skipDirection: SkipDirection = SkipDirection.Forward,
 ) {
     val hasTrack: Boolean get() = currentTrackId != null
 }
 
 enum class RepeatMode { Off, All, One }
+
+/** Direction of a song change in play order (honouring shuffle and repeat-all wrap-around). */
+enum class SkipDirection { Forward, Backward }
 
 /**
  * Every command the UI can send to the player. Screens receive this interface instead of a
