@@ -20,10 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -115,7 +111,7 @@ fun MusicApp(
     val hasTrack by remember { derivedStateOf { playerState.value.hasTrack } }
     val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val showMiniPlayer = hasTrack && backStackEntry?.destination?.route != Routes.NOW_PLAYING
+    val showMiniPlayer = hasTrack && backStackEntry?.destination?.route !in setOf(Routes.NOW_PLAYING, Routes.SETTINGS)
 
     // After Android recreates the app, the back stack can reopen on Now Playing before the saved
     // queue is back, or with none at all: return to the library if no song shows up soon.
@@ -262,11 +258,7 @@ fun MusicApp(
                     buttons = activeButtons,
                     showArtwork = settings.appearance.showArtwork,
                     showTrackDetails = settings.appearance.showTrackDetails,
-                    topBarActions = {
-                        IconButton(onClick = { queueOpen = true }) {
-                            Icon(Icons.Rounded.QueueMusic, contentDescription = androidx.compose.ui.res.stringResource(com.pbm.player.R.string.queue_open))
-                        }
-                    },
+                    onOpenQueue = { queueOpen = true },
                     // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
                     onShowAlbum = {
                         playerState.value.currentTrackId?.let(library.library::albumOf)

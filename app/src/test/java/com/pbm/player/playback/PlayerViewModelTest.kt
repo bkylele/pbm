@@ -134,4 +134,46 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.currentTrackId == tracks[3].id }
         assertEquals(SkipDirection.Forward, vm.state.value.skipDirection)
     }
+
+    @Test
+    fun movesContextAcrossRepeatBoundaryAfterTheManualQueue() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 2, 765L)
+        servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
+        // The same song is both an album track and an explicit request.
+        vm.enqueue(tracks[0], atFront = true)
+        waitUntil { vm.state.value.queued.size == 1 && vm.state.value.upcomingContext.size == 4 }
+        val context = vm.state.value.upcomingContext
+        assertEquals(listOf(3, 4, 0, 1).map { tracks[it].id }, context.map { it.trackId })
+        vm.moveContext(context[1].entryId, context[2].entryId)
+        val expected = listOf(context[0], context[2], context[1], context[3])
+        waitUntil { vm.state.value.upcomingContext == expected }
+        assertEquals(listOf(0, 3, 0, 4, 1).map { tracks[it].id },
+            servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).mediaId })
+        assertEquals(tracks[2].id, servicePlayer.currentMediaItem?.mediaId)
+        assertEquals(765L, servicePlayer.currentPosition)
+    }
+
+    @Test
+    fun movesShuffledContextWhileKeepingManualRequestsFirst() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.shuffleModeEnabled = true
+        vm.enqueue(tracks[3], atFront = false)
+        vm.enqueue(tracks[3], atFront = true)
+        waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 4 }
+        val manual = vm.state.value.queued
+        val context = vm.state.value.upcomingContext
+        vm.moveContext(context[2].entryId, context[0].entryId)
+        val expected = listOf(context[2], context[0], context[1], context[3])
+        waitUntil { vm.state.value.upcomingContext == expected }
+        assertEquals(manual, vm.state.value.queued)
+        assertEquals((manual + expected).map { it.entryId },
+            servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).occurrenceId(it) })
+        servicePlayer.shuffleModeEnabled = false
+        waitUntil { !vm.state.value.shuffleEnabled }
+        assertEquals(tracks.drop(1).map { it.id }, vm.state.value.upcomingContext.map { it.trackId })
+    }
 }

@@ -132,6 +132,8 @@ private fun ArtistContent(
                     onClick = { onTrackClick(index) },
                     onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
                     onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
+                    swipeLeftAction = trackSwipeLeftAction,
+                    swipeRightAction = trackSwipeRightAction,
                     subtitle = track.album ?: unknownAlbum,
                     artwork = albumOf[track.id]?.artwork ?: track.artwork,
                     modifier = Modifier.animateItem(),

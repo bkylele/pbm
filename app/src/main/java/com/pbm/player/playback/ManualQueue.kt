@@ -24,6 +24,7 @@ import org.json.JSONException
 internal object QueueCommands {
     val add = SessionCommand("com.pbm.player.ENQUEUE", Bundle.EMPTY)
     val move = SessionCommand("com.pbm.player.MOVE_QUEUED", Bundle.EMPTY)
+    val moveContext = SessionCommand("com.pbm.player.MOVE_CONTEXT", Bundle.EMPTY)
     val remove = SessionCommand("com.pbm.player.REMOVE_QUEUED", Bundle.EMPTY)
 
     const val TRACK = "track"
@@ -45,7 +46,7 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-            .add(QueueCommands.add).add(QueueCommands.move).add(QueueCommands.remove).build()
+            .add(QueueCommands.add).add(QueueCommands.move).add(QueueCommands.moveContext).add(QueueCommands.remove).build()
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
     }
 
@@ -70,9 +71,33 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
                 if (from != null && to != null && from != to) player.moveMediaItem(from, to)
             }
             QueueCommands.remove.customAction -> pendingIndexOf(args.getString(QueueCommands.ENTRY))?.let(player::removeMediaItem)
+            QueueCommands.moveContext.customAction -> moveContext(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
             else -> return super.onCustomCommand(session, controller, customCommand, args)
         }
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+    }
+
+    private fun moveContext(sourceId: String?, destinationId: String?) {
+        if (sourceId == null || destinationId == null || sourceId == destinationId) return
+        val upcoming = player.upcomingIndices().filter { player.getMediaItemAt(it).queueEntryId == null }
+        val source = upcoming.indexOfFirst { player.getMediaItemAt(it).occurrenceId(it) == sourceId }
+        val destination = upcoming.indexOfFirst { player.getMediaItemAt(it).occurrenceId(it) == destinationId }
+        if (source < 0 || destination < 0) return // A transition may have consumed either song.
+        val from = upcoming[source]
+        val target = upcoming[destination]
+        val after = source < destination
+
+        if (player.shuffleModeEnabled) {
+            val order = player.currentTimeline.playOrder(shuffled = true).toMutableList()
+            order.removeAt(order.indexOf(from))
+            order.add(order.indexOf(target) + if (after) 1 else 0, from)
+            player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
+        } else {
+            // In repeat-all, the target can be across the end of the playlist. Insert relative
+            // to it in the direction shown by the UI, accounting for removing the source first.
+            val targetAfterRemoval = if (from < target) target - 1 else target
+            player.moveMediaItem(from, targetAfterRemoval + if (after) 1 else 0)
+        }
     }
 
     private fun enqueue(track: Track, atFront: Boolean) {
@@ -173,5 +198,20 @@ internal fun Timeline.playOrder(shuffled: Boolean): List<Int> = buildList(window
     while (index != C.INDEX_UNSET && size < windowCount) {
         add(index)
         index = getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffled)
+    }
+}
+
+/** Future occurrences in playback order. Repeat-all wraps once and repeat-one keeps the queue editable. */
+internal fun Player.upcomingIndices(): List<Int> {
+    val timeline = currentTimeline
+    var index = currentMediaItemIndex
+    if (index !in 0 until timeline.windowCount) return emptyList()
+    val repeat = if (repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+    return buildList {
+        for (step in 1 until timeline.windowCount) {
+            index = timeline.getNextWindowIndex(index, repeat, shuffleModeEnabled)
+            if (index == C.INDEX_UNSET) break
+            add(index)
+        }
     }
 }

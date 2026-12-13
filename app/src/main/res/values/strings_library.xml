@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="library_default_title">Music</string>
-    <string name="library_action_rescan">Rescan folder</string>
     <string name="library_action_choose_folder">Choose folder</string>
     <string name="library_empty_title">Choose your music folder</string>
     <string name="library_empty_body">Pick a folder and your songs will show up here.</string>

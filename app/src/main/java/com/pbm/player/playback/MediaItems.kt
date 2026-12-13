@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.pbm.player.data.Track
+import java.util.UUID
 
 /** Builds the Media3 item for a [Track]; the media id round-trips back as [PlayerUiState.currentTrackId]. */
 fun Track.toMediaItem(entryId: String? = null): MediaItem =
@@ -30,16 +31,24 @@ fun Track.toMediaItem(entryId: String? = null): MediaItem =
 /** A manual queue occurrence keeps its ID across edits, shuffle and service restarts. */
 internal val MediaItem.queueEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY)
 
-private fun Track.extras(entryId: String?): Bundle? {
-    if (path.isEmpty() && dateAddedMs == 0L && entryId == null) return null
+/** An occurrence, even when two songs have the same media ID. Untagged external items use a guarded index. */
+internal fun MediaItem.occurrenceId(index: Int): String =
+    queueEntryId ?: mediaMetadata.extras?.getString(EXTRA_CONTEXT_ENTRY) ?: "external:$index:$mediaId"
+
+private fun Track.extras(entryId: String?): Bundle {
     return Bundle().apply {
-        if (entryId != null) putString(EXTRA_QUEUE_ENTRY, entryId)
+        if (entryId != null) {
+            putString(EXTRA_QUEUE_ENTRY, entryId)
+        } else {
+            putString(EXTRA_CONTEXT_ENTRY, "context:" + UUID.randomUUID())
+        }
         if (path.isNotEmpty()) putString(EXTRA_PATH, path)
         if (dateAddedMs != 0L) putLong(EXTRA_DATE_ADDED_MS, dateAddedMs)
     }
 }
 
 private const val EXTRA_QUEUE_ENTRY = "com.pbm.player.queueEntry"
+private const val EXTRA_CONTEXT_ENTRY = "com.pbm.player.contextEntry"
 private const val EXTRA_PATH = "path"
 private const val EXTRA_DATE_ADDED_MS = "dateAddedMs"
 

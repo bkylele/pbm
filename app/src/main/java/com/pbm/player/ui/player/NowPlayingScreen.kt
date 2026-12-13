@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,7 @@ import com.pbm.player.R
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.playback.RepeatMode
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.rememberArtworkColor
@@ -83,7 +86,7 @@ import kotlinx.coroutines.launch
  * When the swipe closes the screen its offset is not reset, so the navigation's exit animation
  * continues from where the finger left off.
  *
- * Extension points: [topBarActions] (e.g. queue/overflow button), [gestures] (for a user
+ * Extension points: [topBarActions] (e.g. an overflow menu), [gestures] (for a user
  * setting), and the sub-composables below which can be swapped out individually.
  */
 @Composable
@@ -99,6 +102,7 @@ fun NowPlayingScreen(
     topBarActions: @Composable RowScope.() -> Unit = {},
     showArtwork: Boolean = true,
     showTrackDetails: Boolean = true,
+    onOpenQueue: () -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
     val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
@@ -156,8 +160,15 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (showArtwork) Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        NowPlayingArtwork(state, gestures, onAction, Modifier.aspectRatio(1f))
+                    if (showArtwork) Column(
+                        Modifier.weight(1f).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            NowPlayingArtwork(state, gestures, onAction, Modifier.fillMaxHeight().aspectRatio(1f))
+                        }
+                        UpNextLabel(state, onOpenQueue)
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
@@ -167,8 +178,7 @@ fun NowPlayingScreen(
             } else {
                 // Artwork just below the top bar and the details just below the artwork; the
                 // height left over goes under the controls, keeping them clear of the bottom
-                // edge (a natural place for future actions such as a queue button). On short
-                // screens the artwork shrinks so the controls still fit.
+                // edge. On short screens the artwork shrinks so the controls still fit.
                 Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
                     Spacer(Modifier.size(16.dp))
                     if (showArtwork) Box(
@@ -177,6 +187,7 @@ fun NowPlayingScreen(
                     ) {
                         NowPlayingArtwork(state, gestures, onAction, Modifier.padding(horizontal = 8.dp).aspectRatio(1f))
                     }
+                    if (showArtwork) UpNextLabel(state, onOpenQueue)
                     if (showArtwork) Spacer(Modifier.size(32.dp))
                     NowPlayingDetails(state, actions, buttons, showTrackDetails)
                     Spacer(Modifier.size(48.dp))
@@ -213,8 +224,6 @@ private fun NowPlayingArtwork(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val offset = rememberDragOffset()
-    val volumeUpOffset = rememberDragOffset()
-    val volumeDownOffset = rememberDragOffset()
     val badge = remember { Animatable(0f) }
     var badgeShowsPlay by remember { mutableStateOf(false) }
     var badgeJob by remember { mutableStateOf<Job?>(null) }
@@ -250,22 +259,6 @@ private fun NowPlayingArtwork(
                 thresholdFraction = SWIPE_DRAG_FRACTION,
                 onSwipeLeft = { onAction(gestures.artworkSwipeLeft) },
                 onSwipeRight = { onAction(gestures.artworkSwipeRight) },
-            )
-            .verticalSwipe(
-                offset = volumeUpOffset,
-                enabled = gestures.artworkSwipeUp != none,
-                towardsEnd = false,
-                thresholdFraction = 0.2f,
-                exitOnSwipe = false,
-                onSwipe = { onAction(gestures.artworkSwipeUp) },
-            )
-            .verticalSwipe(
-                offset = volumeDownOffset,
-                enabled = gestures.artworkSwipeDown != none,
-                towardsEnd = true,
-                thresholdFraction = 0.2f,
-                exitOnSwipe = false,
-                onSwipe = { onAction(gestures.artworkSwipeDown) },
             )
             .tapGestures(
                 onTap = gestures.artworkTap.takeIf { it != none }?.let { action ->
@@ -326,6 +319,26 @@ private fun NowPlayingArtwork(
             )
         }
     }
+}
+
+@Composable
+private fun UpNextLabel(state: PlayerUiState, onClick: () -> Unit) {
+    val next = when {
+        state.repeatMode == RepeatMode.One -> state.title
+        state.queued.isNotEmpty() -> state.queued.first().title
+        state.upcomingContext.isNotEmpty() -> state.upcomingContext.first().title
+        state.repeatMode == RepeatMode.All -> state.title
+        else -> null
+    } ?: return
+    Text(
+        text = stringResource(R.string.player_up_next_track, next),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+    )
 }
 
 private val BADGE_SIZE = 72.dp

@@ -44,7 +44,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -56,6 +55,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -123,11 +123,6 @@ fun LibraryScreen(
         TopAppBar(
             title = { Text(state.folderName ?: stringResource(R.string.library_default_title)) },
             actions = {
-                if (state.folderName != null) {
-                    IconButton(onClick = onRescan) {
-                        Icon(Icons.Rounded.Refresh, stringResource(R.string.library_action_rescan))
-                    }
-                }
                 IconButton(onClick = onChooseFolder) {
                     Icon(
                         Icons.Rounded.FolderOpen,
@@ -187,6 +182,7 @@ fun LibraryScreen(
                             LibraryTab.Songs -> SongsTab(
                                 state = state,
                                 currentTrackId = currentTrackId,
+                                onRescan = onRescan,
                                 onTrackClick = onTrackClick,
                                 onTrackSwipe = onTrackSwipe,
                                 trackSwipeLeftAction = trackSwipeLeftAction,
@@ -347,9 +343,11 @@ private fun LibraryTabRow(pagerState: PagerState) {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun SongsTab(
     state: LibraryUiState,
     currentTrackId: String?,
+    onRescan: () -> Unit,
     onTrackClick: (Int) -> Unit,
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
     trackSwipeLeftAction: PlayerGestureAction,
@@ -360,6 +358,11 @@ private fun SongsTab(
     contentPadding: PaddingValues,
 ) {
     val listState = rememberLazyListState()
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshing,
+        onRefresh = onRescan,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
             item(key = "header", contentType = "header") {
@@ -379,6 +382,8 @@ private fun SongsTab(
                     onClick = { onTrackClick(index) },
                     onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
                     onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
+                    swipeLeftAction = trackSwipeLeftAction,
+                    swipeRightAction = trackSwipeRightAction,
                     artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
                     // Re-sorting moves rows to their new places instead of redrawing the list.
                     modifier = Modifier.animateItem(),
@@ -396,6 +401,7 @@ private fun SongsTab(
                 }
             },
         )
+    }
     }
 }
 

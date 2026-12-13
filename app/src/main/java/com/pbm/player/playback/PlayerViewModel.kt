@@ -1,8 +1,6 @@
 package com.pbm.player.playback
 
 import android.app.Application
-import android.content.Context
-import android.media.AudioManager
 import android.content.ComponentName
 import android.os.Bundle
 import android.util.Log
@@ -16,6 +14,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.media3.session.SessionCommand
 import com.pbm.player.data.Track
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -127,8 +126,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         it.sendCustomCommand(QueueCommands.add, QueueCommands.enqueueArgs(track, atFront))
     }
 
-    override fun moveQueued(entryId: String, toEntryId: String) = withController {
-        it.sendCustomCommand(QueueCommands.move, Bundle().apply {
+    override fun moveQueued(entryId: String, toEntryId: String) = move(QueueCommands.move, entryId, toEntryId)
+
+    override fun moveContext(entryId: String, toEntryId: String) = move(QueueCommands.moveContext, entryId, toEntryId)
+
+    private fun move(command: SessionCommand, entryId: String, toEntryId: String) = withController {
+        it.sendCustomCommand(command, Bundle().apply {
             putString(QueueCommands.ENTRY, entryId)
             putString(QueueCommands.DESTINATION, toEntryId)
         })
@@ -173,15 +176,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-    }
-
-    override fun volumeUp() = adjustMediaVolume(AudioManager.ADJUST_RAISE)
-
-    override fun volumeDown() = adjustMediaVolume(AudioManager.ADJUST_LOWER)
-
-    private fun adjustMediaVolume(direction: Int) {
-        val audio = getApplication<Application>().getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
     }
 
     // endregion
@@ -234,19 +228,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private fun upcoming(player: Player): Pair<List<QueueEntry>, List<QueueEntry>> {
         val queued = mutableListOf<QueueEntry>()
         val context = mutableListOf<QueueEntry>()
-        val timeline = player.currentTimeline
-        var index = player.currentMediaItemIndex
-        if (index !in 0 until timeline.windowCount) return queued to context
-        // Repeat-one doesn't hide the list. In repeat-all show each other song once.
-        val repeat = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
-        for (count in 1 until timeline.windowCount) {
-            index = timeline.getNextWindowIndex(index, repeat, player.shuffleModeEnabled)
-            if (index == C.INDEX_UNSET) break
+        for (index in player.upcomingIndices()) {
             val item = player.getMediaItemAt(index)
-            val entryId = item.queueEntryId
-            val entry = QueueEntry(entryId ?: "context:$index", item.mediaId,
+            val entry = QueueEntry(item.occurrenceId(index), item.mediaId,
                 item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString())
-            if (entryId == null) context += entry else queued += entry
+            if (item.queueEntryId == null) context += entry else queued += entry
         }
         return queued to context
     }

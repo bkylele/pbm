@@ -9,34 +9,56 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import com.pbm.player.R
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.formatDuration
 import com.pbm.player.ui.theme.PbmTheme
+import com.pbm.player.ui.player.PlayerGestureAction
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * One song in a list: artwork, title, "artist • album" and duration.
@@ -57,6 +79,8 @@ fun TrackRow(
     artwork: Any? = track.artwork,
     onSwipeLeft: (() -> Unit)? = null,
     onSwipeRight: (() -> Unit)? = null,
+    swipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
+    swipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
     leadingContent: @Composable () -> Unit = {
         Artwork(
             model = artwork,
@@ -98,38 +122,74 @@ fun TrackRow(
     )
     val swipeLeft by rememberUpdatedState(onSwipeLeft)
     val swipeRight by rememberUpdatedState(onSwipeRight)
-    val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
-    ListItem(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        modifier = modifier.then(
-            if (onSwipeLeft == null && onSwipeRight == null) Modifier else Modifier.pointerInput(onSwipeLeft != null, onSwipeRight != null) {
-                var distance = 0f
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { change, drag -> change.consume(); distance += drag },
-                    onDragEnd = {
-                        when {
-                            distance < -swipeThreshold -> swipeLeft?.invoke()
-                            distance > swipeThreshold -> swipeRight?.invoke()
-                        }
-                        distance = 0f
-                    },
-                    onDragCancel = { distance = 0f },
-                )
+    val offsetX = remember(track.id) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var widthPx by remember { mutableIntStateOf(0) }
+    val swipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+    val flingThreshold = with(LocalDensity.current) { 800.dp.toPx() }
+    val dragState = rememberDraggableState { delta ->
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            offsetX.snapTo((offsetX.value + delta).coerceIn(-widthPx * 0.72f, widthPx * 0.72f))
+        }
+    }
+    val canSwipe = onSwipeLeft != null || onSwipeRight != null
+    val leftEnabled by rememberUpdatedState(onSwipeLeft != null)
+    val rightEnabled by rememberUpdatedState(onSwipeRight != null)
+    val leftAction by rememberUpdatedState(swipeLeftAction)
+    val rightAction by rememberUpdatedState(swipeRightAction)
+    Box(modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
+        if (canSwipe) {
+            val activated = abs(offsetX.value) > maxOf(swipeThreshold, widthPx * 0.28f)
+            Row(
+                Modifier.fillMaxSize().background(
+                    if (activated) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                ).padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (offsetX.value > 0) SwipeActionReveal(rightAction)
+                Spacer(Modifier.weight(1f))
+                if (offsetX.value < 0) SwipeActionReveal(leftAction, alignEnd = true)
             }
-        ),
-        leadingContent = leadingContent,
-        supportingContent = {
-            Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        trailingContent = trailingContent,
+        }
+        ListItem(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .then(if (canSwipe) Modifier.draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    onDragStopped = { velocity ->
+                        val distance = offsetX.value
+                        val useLeft = if (abs(velocity) > flingThreshold) velocity < 0 else distance < 0
+                        val commit = abs(velocity) > flingThreshold || abs(distance) > maxOf(swipeThreshold, widthPx * 0.28f)
+                        if (commit && useLeft && leftEnabled) swipeLeft?.invoke()
+                        if (commit && !useLeft && rightEnabled) swipeRight?.invoke()
+                        scope.launch { offsetX.animateTo(0f, spring(dampingRatio = 0.76f, stiffness = 420f)) }
+                    },
+                ) else Modifier),
+            leadingContent = leadingContent,
+            supportingContent = { Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingContent = trailingContent,
+        ) { Text(text = track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = titleColor) }
+    }
+}
+
+@Composable
+private fun SwipeActionReveal(action: PlayerGestureAction, alignEnd: Boolean = false) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start,
     ) {
-        Text(
-            text = track.title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = titleColor,
-        )
+        val (icon, label) = when (action) {
+            PlayerGestureAction.QueueFront -> Icons.Rounded.PlayArrow to stringResource(R.string.queue_play_next)
+            PlayerGestureAction.QueueBack -> Icons.Rounded.PlaylistAdd to stringResource(R.string.queue_add_end)
+            PlayerGestureAction.Next -> Icons.Rounded.PlayArrow to stringResource(R.string.player_next)
+            PlayerGestureAction.Previous -> Icons.Rounded.PlayArrow to stringResource(R.string.player_previous)
+            PlayerGestureAction.PlayPause -> Icons.Rounded.PlayArrow to stringResource(R.string.player_play)
+            else -> Icons.Rounded.TouchApp to action.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+        }
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Text(label, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
     }
 }
 

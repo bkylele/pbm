@@ -99,6 +99,23 @@ class AppFlowTest {
     }
 
     @Test
+    fun openingSettingsHidesTheMiniPlayer() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Alpha").performClick()
+            compose.waitUntil(TIMEOUT_MS) {
+                compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Settings")).fetchSemanticsNodes().isNotEmpty() }
+
+            assertTrue(compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isEmpty())
+        }
+    }
+
+    @Test
     fun browseAlbumsAndArtistsAndSortSongs() {
         FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR, "Gamma.mp3" to "audio/mpeg")
         FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")

@@ -1,11 +1,9 @@
 package com.pbm.player.ui.player
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -45,7 +43,15 @@ fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Un
             }
             if (state.upcomingContext.isNotEmpty()) {
                 item { Text(stringResource(R.string.queue_from_context), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-                itemsIndexed(state.upcomingContext, key = { _, entry -> entry.entryId }) { _, entry -> QueueRow(entry) }
+                itemsIndexed(state.upcomingContext, key = { _, entry -> entry.entryId }) { index, entry ->
+                    QueueRow(
+                        entry,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < state.upcomingContext.lastIndex,
+                        onMoveUp = { actions.moveContext(entry.entryId, state.upcomingContext[index - 1].entryId) },
+                        onMoveDown = { actions.moveContext(entry.entryId, state.upcomingContext[index + 1].entryId) },
+                    )
+                }
             }
         }
     }
@@ -65,9 +71,11 @@ private fun QueueRow(
             Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             entry.artist?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        if (onRemove != null) {
+        if (canMoveUp || canMoveDown) {
             IconButton(onClick = onMoveUp, enabled = canMoveUp) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.queue_move_up)) }
             IconButton(onClick = onMoveDown, enabled = canMoveDown) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.queue_move_down)) }
+        }
+        if (onRemove != null) {
             IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, stringResource(R.string.queue_remove)) }
         }
     }

@@ -17,8 +17,6 @@ class SettingsPreferences(context: Context) {
             artworkLongPress = action("artwork_long_press", PlayerGestureAction.ShowArtist),
             artworkSwipeLeft = action("artwork_swipe_left", PlayerGestureAction.Next),
             artworkSwipeRight = action("artwork_swipe_right", PlayerGestureAction.Previous),
-            artworkSwipeUp = action("artwork_swipe_up", PlayerGestureAction.VolumeUp),
-            artworkSwipeDown = action("artwork_swipe_down", PlayerGestureAction.VolumeDown),
             nowPlayingSwipeDown = action("now_playing_swipe_down", PlayerGestureAction.ClosePlayer),
             miniPlayerSwipeLeft = action("mini_swipe_left", PlayerGestureAction.Next),
             miniPlayerSwipeRight = action("mini_swipe_right", PlayerGestureAction.Previous),
@@ -45,8 +43,6 @@ class SettingsPreferences(context: Context) {
             putString("artwork_long_press", g.artworkLongPress.name)
             putString("artwork_swipe_left", g.artworkSwipeLeft.name)
             putString("artwork_swipe_right", g.artworkSwipeRight.name)
-            putString("artwork_swipe_up", g.artworkSwipeUp.name)
-            putString("artwork_swipe_down", g.artworkSwipeDown.name)
             putString("now_playing_swipe_down", g.nowPlayingSwipeDown.name)
             putString("mini_swipe_left", g.miniPlayerSwipeLeft.name)
             putString("mini_swipe_right", g.miniPlayerSwipeRight.name)

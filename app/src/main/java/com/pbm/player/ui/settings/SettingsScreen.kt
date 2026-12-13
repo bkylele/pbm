@@ -104,8 +104,6 @@ private val gestureOptions = listOf(
     GestureOption("Artwork · press and hold", { it.artworkLongPress }, { g, a -> g.copy(artworkLongPress = a) }),
     GestureOption("Artwork · swipe left", { it.artworkSwipeLeft }, { g, a -> g.copy(artworkSwipeLeft = a) }),
     GestureOption("Artwork · swipe right", { it.artworkSwipeRight }, { g, a -> g.copy(artworkSwipeRight = a) }),
-    GestureOption("Artwork · swipe up", { it.artworkSwipeUp }, { g, a -> g.copy(artworkSwipeUp = a) }),
-    GestureOption("Artwork · swipe down", { it.artworkSwipeDown }, { g, a -> g.copy(artworkSwipeDown = a) }),
     GestureOption("Now Playing · swipe down", { it.nowPlayingSwipeDown }, { g, a -> g.copy(nowPlayingSwipeDown = a) }),
     GestureOption("Mini player · swipe left", { it.miniPlayerSwipeLeft }, { g, a -> g.copy(miniPlayerSwipeLeft = a) }),
     GestureOption("Mini player · swipe right", { it.miniPlayerSwipeRight }, { g, a -> g.copy(miniPlayerSwipeRight = a) }),
@@ -154,8 +152,6 @@ private fun PlayerGestureAction.label(): String = when (this) {
     PlayerGestureAction.ShowArtist -> "Open artist"
     PlayerGestureAction.OpenPlayer -> "Open Now Playing"
     PlayerGestureAction.ClosePlayer -> "Close Now Playing"
-    PlayerGestureAction.VolumeUp -> "Volume up"
-    PlayerGestureAction.VolumeDown -> "Volume down"
     PlayerGestureAction.QueueBack -> "Add to end of queue"
     PlayerGestureAction.QueueFront -> "Play next"
     else -> name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
