@@ -20,12 +20,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -52,6 +59,11 @@ import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestures
 import com.pbm.player.ui.player.NowPlayingScreen
+import com.pbm.player.ui.player.QueueSheet
+import com.pbm.player.ui.player.PlayerGestureAction
+import com.pbm.player.ui.player.performPlayerGesture
+import com.pbm.player.ui.settings.SettingsPreferences
+import com.pbm.player.ui.settings.SettingsScreen
 import kotlinx.coroutines.delay
 
 /** Navigation destinations. Extension point: new screens (settings, genres, ...) get a route here. */
@@ -60,6 +72,7 @@ object Routes {
     const val NOW_PLAYING = "now_playing"
     const val ALBUM = "album/{$ARG_ID}"
     const val ARTIST = "artist/{$ARG_ID}"
+    const val SETTINGS = "settings"
 
     /** Route of the album with [Album.id] [id]. Ids can hold any character, so they are encoded. */
     fun album(id: String) = "album/${Uri.encode(id)}"
@@ -81,11 +94,20 @@ fun MusicApp(
     crashReportsViewModel: CrashReportsViewModel = viewModel(factory = CrashReportsViewModel.Factory),
     navController: NavHostController = rememberNavController(),
     /** What swipes and taps on the player do. Extension point: a settings screen supplies these. */
-    playerGestures: PlayerGestures = PlayerGestures.Default,
+    playerGestures: PlayerGestures? = null,
     /** Optional player buttons (hidden by default; the gestures do their jobs). */
-    playerButtons: PlayerButtons = PlayerButtons.Default,
+    playerButtons: PlayerButtons? = null,
 ) {
+    val settingsPreferences = remember { SettingsPreferences(LocalContext.current) }
+    var settings by remember { mutableStateOf(settingsPreferences.read()) }
+    var queueOpen by remember { mutableStateOf(false) }
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
+    val activeGestures = playerGestures ?: settings.gestures
+    val activeButtons = playerButtons ?: settings.appearance.toPlayerButtons()
+    fun updateSettings(value: com.pbm.player.ui.settings.SettingsState) {
+        settings = value
+        settingsPreferences.write(value)
+    }
     // The player state changes every half second while playing (position). Read it only where the
     // position is shown, and derive the rest, so the library doesn't recompose on every tick.
     val playerState = playerViewModel.state.collectAsStateWithLifecycle()
@@ -112,6 +134,19 @@ fun MusicApp(
     val openAlbum = { album: Album -> navController.navigate(Routes.album(album.id)) }
     val openArtist = { artist: Artist -> navController.navigate(Routes.artist(artist.id)) }
     val navigateUp: () -> Unit = { navController.popBackStack() }
+    val trackSwipe: (com.pbm.player.data.Track, PlayerGestureAction) -> Unit = { track, action ->
+        when (action) {
+            PlayerGestureAction.QueueBack -> playerViewModel.enqueue(track, atFront = false)
+            PlayerGestureAction.QueueFront -> playerViewModel.enqueue(track, atFront = true)
+            else -> performPlayerGesture(
+                action, playerViewModel,
+                onOpenPlayer = openNowPlaying,
+                onClosePlayer = navigateUp,
+                onShowAlbum = { library.library.albumOf(track)?.let(openAlbum) },
+                onShowArtist = { library.library.artistNamed(track.artist)?.let(openArtist) },
+            )
+        }
+    }
     // From the player to a page: the player slides away as the page comes in, and Back then
     // returns to where the player was opened from.
     val replacePlayerWith = { route: String ->
@@ -131,8 +166,8 @@ fun MusicApp(
                     state = playerState.value,
                     actions = playerViewModel,
                     onClick = openNowPlaying,
-                    gestures = playerGestures,
-                    buttons = playerButtons,
+                    gestures = activeGestures,
+                    buttons = activeButtons,
                     modifier = Modifier
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                         .padding(bottom = 8.dp),
@@ -173,6 +208,10 @@ fun MusicApp(
                     onArtistSortChange = libraryViewModel::setArtistSort,
                     contentPadding = bottomPadding(),
                     topBarActions = { CrashReportsMenu(crashReportsViewModel) },
+                    onSettings = { navController.navigate(Routes.SETTINGS) },
+                    onTrackSwipe = trackSwipe,
+                    trackSwipeLeftAction = activeGestures.listSwipeLeft,
+                    trackSwipeRightAction = activeGestures.listSwipeRight,
                 )
                 CrashReportDialog(crashReportsViewModel)
             }
@@ -189,6 +228,9 @@ fun MusicApp(
                     onShufflePlay = { playerViewModel.shufflePlay(tracks) },
                     onPlayAll = { playerViewModel.playAll(tracks) },
                     onArtistClick = artist?.let { { openArtist(it) } },
+                    onTrackSwipe = trackSwipe,
+                    trackSwipeLeftAction = activeGestures.listSwipeLeft,
+                    trackSwipeRightAction = activeGestures.listSwipeRight,
                     contentPadding = bottomPadding(),
                 )
             }
@@ -204,6 +246,9 @@ fun MusicApp(
                     onTrackClick = { index -> playerViewModel.playTracks(tracks, index) },
                     onShufflePlay = { playerViewModel.shufflePlay(tracks) },
                     onPlayAll = { playerViewModel.playAll(tracks) },
+                    onTrackSwipe = trackSwipe,
+                    trackSwipeLeftAction = activeGestures.listSwipeLeft,
+                    trackSwipeRightAction = activeGestures.listSwipeRight,
                     contentPadding = bottomPadding(),
                 )
             }
@@ -212,8 +257,15 @@ fun MusicApp(
                     state = playerState.value,
                     actions = playerViewModel,
                     onCollapse = { navController.popBackStack() },
-                    gestures = playerGestures,
-                    buttons = playerButtons,
+                    gestures = activeGestures,
+                    buttons = activeButtons,
+                    showArtwork = settings.appearance.showArtwork,
+                    showTrackDetails = settings.appearance.showTrackDetails,
+                    topBarActions = {
+                        IconButton(onClick = { queueOpen = true }) {
+                            Icon(Icons.Rounded.QueueMusic, contentDescription = androidx.compose.ui.res.stringResource(com.pbm.player.R.string.queue_open))
+                        }
+                    },
                     // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
                     onShowAlbum = {
                         playerState.value.currentTrackId?.let(library.library::albumOf)
@@ -225,7 +277,11 @@ fun MusicApp(
                     },
                 )
             }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(settings, ::updateSettings, navigateUp)
+            }
         }
+        if (queueOpen) QueueSheet(playerState.value, playerViewModel) { queueOpen = false }
     }
 }
 

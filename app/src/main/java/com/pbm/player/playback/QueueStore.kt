@@ -5,6 +5,7 @@ import android.util.AtomicFile
 import androidx.core.content.edit
 import androidx.media3.common.Player
 import com.pbm.player.data.Track
+import com.pbm.player.data.optStringOrNull
 import com.pbm.player.data.readJson
 import com.pbm.player.data.toJsonArray
 import com.pbm.player.data.toTracks
@@ -34,15 +35,21 @@ class QueueStore(context: Context) {
         val repeatMode: Int,
         /** The shuffled play order (indices into [tracks]), or null if none was saved. */
         val shuffleOrder: List<Int>? = null,
+        val entryIds: Map<Int, String> = emptyMap(),
     )
 
     /**
      * Saves the queue's tracks and its shuffled play order, so a restored shuffle continues
      * without repeating songs already played. Blocking: call off the main thread.
      */
-    fun saveTracks(tracks: List<Track>, shuffleOrder: List<Int>? = null) {
+    fun saveTracks(tracks: List<Track>, shuffleOrder: List<Int>? = null, entryIds: Map<Int, String> = emptyMap()) {
         val json = JSONObject().put(KEY_VERSION, VERSION).put(KEY_TRACKS, tracks.toJsonArray())
         if (shuffleOrder != null) json.put(KEY_SHUFFLE_ORDER, JSONArray(shuffleOrder))
+        if (entryIds.isNotEmpty()) {
+            val entries = JSONObject()
+            entryIds.forEach { (index, id) -> entries.put(index.toString(), id) }
+            json.put(KEY_ENTRIES, entries)
+        }
         file.writeJson(json)
     }
 
@@ -51,9 +58,10 @@ class QueueStore(context: Context) {
      * matches if the track list is saved a moment later or not at all (process killed in between).
      * Cheap and safe on the main thread (written asynchronously).
      */
-    fun savePosition(mediaId: String, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) {
+    fun savePosition(mediaId: String, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int, entryId: String? = null) {
         prefs.edit {
             putString(KEY_MEDIA_ID, mediaId)
+            putString(KEY_ENTRY_ID, entryId)
             putInt(KEY_INDEX, index)
             putLong(KEY_POSITION, positionMs)
             putBoolean(KEY_SHUFFLE, shuffle)
@@ -75,15 +83,26 @@ class QueueStore(context: Context) {
             ?.let { array -> List(array.length()) { array.optInt(it, -1) } }
             ?.takeIf { it.sorted() == tracks.indices.toList() }
         if (tracks.isEmpty()) return null
+        val entries = json.optJSONObject(KEY_ENTRIES)
+        val entryIds = buildMap<Int, String> {
+            val seen = mutableSetOf<String>()
+            entries?.keys()?.forEach { key ->
+                val index = key.toIntOrNull()
+                val id = entries.optStringOrNull(key)
+                if (index != null && index in tracks.indices && !id.isNullOrBlank() && seen.add(id)) put(index, id)
+            }
+        }
         val repeatMode = prefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
         // Trust the saved index only if it still points at the saved track; otherwise look the
         // track up, and start from the top if it is gone.
         val mediaId = prefs.getString(KEY_MEDIA_ID, null)
         val savedIndex = prefs.getInt(KEY_INDEX, 0)
+        val entryId = prefs.getString(KEY_ENTRY_ID, null)
         val index = when {
+            entryId != null -> entryIds.entries.firstOrNull { it.value == entryId }?.key ?: -1
             mediaId == null -> savedIndex.coerceIn(tracks.indices)
-            tracks.getOrNull(savedIndex)?.id == mediaId -> savedIndex
-            else -> tracks.indexOfFirst { it.id == mediaId }
+            tracks.getOrNull(savedIndex)?.id == mediaId && savedIndex !in entryIds -> savedIndex
+            else -> tracks.indices.firstOrNull { tracks[it].id == mediaId && it !in entryIds } ?: -1
         }
         return SavedQueue(
             tracks = tracks,
@@ -92,6 +111,7 @@ class QueueStore(context: Context) {
             shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
             repeatMode = repeatMode.takeIf { it in VALID_REPEAT_MODES } ?: Player.REPEAT_MODE_OFF,
             shuffleOrder = shuffleOrder,
+            entryIds = entryIds,
         )
     }
 
@@ -101,7 +121,9 @@ class QueueStore(context: Context) {
         const val VERSION = 1
         const val KEY_VERSION = "version"
         const val KEY_TRACKS = "tracks"
+        const val KEY_ENTRIES = "queueEntries"
         const val KEY_SHUFFLE_ORDER = "shuffleOrder"
+        const val KEY_ENTRY_ID = "entryId"
         const val KEY_MEDIA_ID = "mediaId"
         const val KEY_INDEX = "index"
         const val KEY_POSITION = "positionMs"

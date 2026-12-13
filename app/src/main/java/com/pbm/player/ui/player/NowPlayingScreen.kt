@@ -97,6 +97,8 @@ fun NowPlayingScreen(
     onShowArtist: () -> Unit = {},
     buttons: PlayerButtons = PlayerButtons.Default,
     topBarActions: @Composable RowScope.() -> Unit = {},
+    showArtwork: Boolean = true,
+    showTrackDetails: Boolean = true,
 ) {
     val surface = MaterialTheme.colorScheme.surface
     val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
@@ -154,12 +156,12 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    if (showArtwork) Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         NowPlayingArtwork(state, gestures, onAction, Modifier.aspectRatio(1f))
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
-                        NowPlayingDetails(state, actions, buttons, Modifier.verticalScroll(rememberScrollState()))
+                        NowPlayingDetails(state, actions, buttons, showTrackDetails, Modifier.verticalScroll(rememberScrollState()))
                     }
                 }
             } else {
@@ -169,14 +171,14 @@ fun NowPlayingScreen(
                 // screens the artwork shrinks so the controls still fit.
                 Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
                     Spacer(Modifier.size(16.dp))
-                    Box(
+                    if (showArtwork) Box(
                         modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         NowPlayingArtwork(state, gestures, onAction, Modifier.padding(horizontal = 8.dp).aspectRatio(1f))
                     }
-                    Spacer(Modifier.size(32.dp))
-                    NowPlayingDetails(state, actions, buttons)
+                    if (showArtwork) Spacer(Modifier.size(32.dp))
+                    NowPlayingDetails(state, actions, buttons, showTrackDetails)
                     Spacer(Modifier.size(48.dp))
                 }
             }
@@ -211,6 +213,8 @@ private fun NowPlayingArtwork(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val offset = rememberDragOffset()
+    val volumeUpOffset = rememberDragOffset()
+    val volumeDownOffset = rememberDragOffset()
     val badge = remember { Animatable(0f) }
     var badgeShowsPlay by remember { mutableStateOf(false) }
     var badgeJob by remember { mutableStateOf<Job?>(null) }
@@ -246,6 +250,22 @@ private fun NowPlayingArtwork(
                 thresholdFraction = SWIPE_DRAG_FRACTION,
                 onSwipeLeft = { onAction(gestures.artworkSwipeLeft) },
                 onSwipeRight = { onAction(gestures.artworkSwipeRight) },
+            )
+            .verticalSwipe(
+                offset = volumeUpOffset,
+                enabled = gestures.artworkSwipeUp != none,
+                towardsEnd = false,
+                thresholdFraction = 0.2f,
+                exitOnSwipe = false,
+                onSwipe = { onAction(gestures.artworkSwipeUp) },
+            )
+            .verticalSwipe(
+                offset = volumeDownOffset,
+                enabled = gestures.artworkSwipeDown != none,
+                towardsEnd = true,
+                thresholdFraction = 0.2f,
+                exitOnSwipe = false,
+                onSwipe = { onAction(gestures.artworkSwipeDown) },
             )
             .tapGestures(
                 onTap = gestures.artworkTap.takeIf { it != none }?.let { action ->
@@ -322,11 +342,14 @@ private fun NowPlayingDetails(
     state: PlayerUiState,
     actions: PlayerActions,
     buttons: PlayerButtons,
+    showTrackDetails: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
-        TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
-        Spacer(Modifier.size(16.dp))
+        if (showTrackDetails) {
+            TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
+            Spacer(Modifier.size(16.dp))
+        }
         SeekBar(state.positionMs, state.durationMs, actions::seekTo)
         Spacer(Modifier.size(8.dp))
         PlayerControlsRow(state, actions, buttons = buttons)

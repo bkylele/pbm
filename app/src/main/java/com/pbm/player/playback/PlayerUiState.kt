@@ -31,9 +31,19 @@ data class PlayerUiState(
      * and the new one in from the matching side. Stays as it was while the song doesn't change.
      */
     val skipDirection: SkipDirection = SkipDirection.Forward,
+    /** Manually queued songs, followed in playback by the remaining album or library selection. */
+    val queued: List<QueueEntry> = emptyList(),
+    val upcomingContext: List<QueueEntry> = emptyList(),
 ) {
     val hasTrack: Boolean get() = currentTrackId != null
 }
+
+data class QueueEntry(
+    val entryId: String,
+    val trackId: String,
+    val title: String,
+    val artist: String?,
+)
 
 enum class RepeatMode { Off, All, One }
 
@@ -48,14 +58,18 @@ enum class SkipDirection { Forward, Backward }
  * implement them in [PlayerViewModel].
  */
 interface PlayerActions {
-    /** Replaces the queue with [tracks] and starts playing at [startIndex]. */
+    /** Selects [tracks] as the playback context and starts playing at [startIndex]. */
     fun playTracks(tracks: List<Track>, startIndex: Int)
 
-    /** Replaces the queue with [tracks], enables shuffle and starts playing a random track. */
+    /** Selects [tracks] as the playback context, enables shuffle and starts playing a random track. */
     fun shufflePlay(tracks: List<Track>)
 
-    /** Replaces the queue with [tracks], turns shuffle off and plays them in order. */
+    /** Selects [tracks] as the playback context, turns shuffle off and plays them in order. */
     fun playAll(tracks: List<Track>)
+
+    fun enqueue(track: Track, atFront: Boolean) {}
+    fun moveQueued(entryId: String, toEntryId: String) {}
+    fun removeQueued(entryId: String) {}
 
     fun togglePlayPause()
     fun skipToNext()
@@ -67,6 +81,10 @@ interface PlayerActions {
 
     /** Cycles Off -> All -> One -> Off. */
     fun cycleRepeatMode()
+
+    /** Adjusts the system media stream and asks Android to show its volume indicator. */
+    fun volumeUp() {}
+    fun volumeDown() {}
 }
 
 /** Does nothing. For previews and tests. */
@@ -80,4 +98,6 @@ object NoOpPlayerActions : PlayerActions {
     override fun seekTo(positionMs: Long) = Unit
     override fun toggleShuffle() = Unit
     override fun cycleRepeatMode() = Unit
+    override fun volumeUp() = Unit
+    override fun volumeDown() = Unit
 }

@@ -36,6 +36,7 @@ import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.FastScrollbar
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
+import com.pbm.player.ui.player.PlayerGestureAction
 
 /**
  * One album: its cover, title, artist and year, Shuffle / Play, and every song of the album
@@ -57,6 +58,9 @@ fun AlbumScreen(
     modifier: Modifier = Modifier,
     onArtistClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(),
+    onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
+    trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
+    trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
 ) {
     DetailScaffold(
         title = "",
@@ -66,7 +70,7 @@ fun AlbumScreen(
         contentPadding = contentPadding,
         content = album?.let {
             {
-                AlbumContent(album, currentTrackId, onTrackClick, onShufflePlay, onPlayAll, onArtistClick, contentPadding)
+                AlbumContent(album, currentTrackId, onTrackClick, onShufflePlay, onPlayAll, onArtistClick, contentPadding, onTrackSwipe, trackSwipeLeftAction, trackSwipeRightAction)
             }
         },
     )
@@ -87,6 +91,9 @@ private fun AlbumContent(
     onPlayAll: () -> Unit,
     onArtistClick: (() -> Unit)?,
     contentPadding: PaddingValues,
+    onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
+    trackSwipeLeftAction: PlayerGestureAction,
+    trackSwipeRightAction: PlayerGestureAction,
 ) {
     val rows = remember(album) { albumRows(album) }
     val unknownArtist = stringResource(R.string.library_unknown_artist)
@@ -113,6 +120,8 @@ private fun AlbumContent(
                         track = row.track,
                         isCurrent = row.track.id == currentTrackId,
                         onClick = { onTrackClick(row.index) },
+                        onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(row.track, action) } },
+                        onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(row.track, action) } },
                         subtitle = row.track.artist ?: unknownArtist,
                         leadingContent = { TrackNumber(row.track.trackNumber) },
                         modifier = Modifier.animateItem(),

@@ -1,0 +1,177 @@
+package com.pbm.player.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.pbm.player.ui.player.PlayerGestureAction
+import com.pbm.player.ui.player.PlayerGestures
+
+private enum class SettingsPage { Main, Appearance, Gestures }
+
+/** Settings hub with focused Appearance and Gestures subpages. */
+@Composable
+fun SettingsScreen(
+    state: SettingsState,
+    onStateChange: (SettingsState) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var page by remember { mutableStateOf(SettingsPage.Main) }
+    Column(modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(when (page) {
+                SettingsPage.Main -> "Settings"
+                SettingsPage.Appearance -> "Appearance"
+                SettingsPage.Gestures -> "Gestures"
+            }) },
+            navigationIcon = {
+                IconButton(onClick = { if (page == SettingsPage.Main) onBack() else page = SettingsPage.Main }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+            },
+        )
+        when (page) {
+            SettingsPage.Main -> Column {
+                SettingsLink("Appearance", "Show or hide player interface elements") { page = SettingsPage.Appearance }
+                HorizontalDivider()
+                SettingsLink("Gestures", "Choose what each player gesture does") { page = SettingsPage.Gestures }
+            }
+            SettingsPage.Appearance -> AppearancePage(state.appearance) { onStateChange(state.copy(appearance = it)) }
+            SettingsPage.Gestures -> GesturesPage(state.gestures) { onStateChange(state.copy(gestures = it)) }
+        }
+    }
+}
+
+@Composable
+private fun SettingsLink(title: String, summary: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+    }
+}
+
+@Composable
+private fun AppearancePage(value: AppearanceSettings, onChange: (AppearanceSettings) -> Unit) {
+    LazyColumn {
+        item { SectionHeading("Now Playing") }
+        item { ToggleRow("Album artwork", "Show the large cover", value.showArtwork) { onChange(value.copy(showArtwork = it)) } }
+        item { ToggleRow("Track details", "Show title and artist", value.showTrackDetails) { onChange(value.copy(showTrackDetails = it)) } }
+        item { ToggleRow("Close button", "Show the button at the top of Now Playing", value.nowPlayingClose) { onChange(value.copy(nowPlayingClose = it)) } }
+        item { ToggleRow("Play / pause button", "Show the main playback button", value.nowPlayingPlayPause) { onChange(value.copy(nowPlayingPlayPause = it)) } }
+        item { ToggleRow("Previous button", "Show the previous track button", value.nowPlayingSkipPrevious) { onChange(value.copy(nowPlayingSkipPrevious = it)) } }
+        item { ToggleRow("Next button", "Show the next track button", value.nowPlayingSkipNext) { onChange(value.copy(nowPlayingSkipNext = it)) } }
+        item { SectionHeading("Mini player") }
+        item { ToggleRow("Next button", "Show the skip button in the mini player", value.miniPlayerSkipNext) { onChange(value.copy(miniPlayerSkipNext = it)) } }
+    }
+}
+
+private data class GestureOption(val title: String, val get: (PlayerGestures) -> PlayerGestureAction, val set: (PlayerGestures, PlayerGestureAction) -> PlayerGestures)
+
+private val gestureOptions = listOf(
+    GestureOption("Artwork · tap", { it.artworkTap }, { g, a -> g.copy(artworkTap = a) }),
+    GestureOption("Artwork · double tap", { it.artworkDoubleTap }, { g, a -> g.copy(artworkDoubleTap = a) }),
+    GestureOption("Artwork · press and hold", { it.artworkLongPress }, { g, a -> g.copy(artworkLongPress = a) }),
+    GestureOption("Artwork · swipe left", { it.artworkSwipeLeft }, { g, a -> g.copy(artworkSwipeLeft = a) }),
+    GestureOption("Artwork · swipe right", { it.artworkSwipeRight }, { g, a -> g.copy(artworkSwipeRight = a) }),
+    GestureOption("Artwork · swipe up", { it.artworkSwipeUp }, { g, a -> g.copy(artworkSwipeUp = a) }),
+    GestureOption("Artwork · swipe down", { it.artworkSwipeDown }, { g, a -> g.copy(artworkSwipeDown = a) }),
+    GestureOption("Now Playing · swipe down", { it.nowPlayingSwipeDown }, { g, a -> g.copy(nowPlayingSwipeDown = a) }),
+    GestureOption("Mini player · swipe left", { it.miniPlayerSwipeLeft }, { g, a -> g.copy(miniPlayerSwipeLeft = a) }),
+    GestureOption("Mini player · swipe right", { it.miniPlayerSwipeRight }, { g, a -> g.copy(miniPlayerSwipeRight = a) }),
+    GestureOption("Mini player · swipe up", { it.miniPlayerSwipeUp }, { g, a -> g.copy(miniPlayerSwipeUp = a) }),
+    GestureOption("Song row · swipe left", { it.listSwipeLeft }, { g, a -> g.copy(listSwipeLeft = a) }),
+    GestureOption("Song row · swipe right", { it.listSwipeRight }, { g, a -> g.copy(listSwipeRight = a) }),
+)
+
+@Composable
+private fun GesturesPage(value: PlayerGestures, onChange: (PlayerGestures) -> Unit) {
+    LazyColumn {
+        item { Text("Select an action for each gesture. Choose None to turn a gesture off.", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(gestureOptions, key = { it.title }) { option ->
+            ActionRow(option.title, option.get(value)) { onChange(option.set(value, it)) }
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(label: String, action: PlayerGestureAction, onSelect: (PlayerGestureAction) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column {
+        Row(Modifier.fillMaxWidth().clickable { expanded = true }.padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                Text(action.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = "Choose action")
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                PlayerGestureAction.entries.forEach { item ->
+                    DropdownMenuItem(text = { Text(item.label()) }, onClick = { onSelect(item); expanded = false })
+                }
+            }
+        }
+        HorizontalDivider()
+    }
+}
+
+private fun PlayerGestureAction.label(): String = when (this) {
+    PlayerGestureAction.None -> "None"
+    PlayerGestureAction.PlayPause -> "Play / pause"
+    PlayerGestureAction.Next -> "Next track"
+    PlayerGestureAction.Previous -> "Previous track"
+    PlayerGestureAction.ShowAlbum -> "Open album"
+    PlayerGestureAction.ShowArtist -> "Open artist"
+    PlayerGestureAction.OpenPlayer -> "Open Now Playing"
+    PlayerGestureAction.ClosePlayer -> "Close Now Playing"
+    PlayerGestureAction.VolumeUp -> "Volume up"
+    PlayerGestureAction.VolumeDown -> "Volume down"
+    PlayerGestureAction.QueueBack -> "Add to end of queue"
+    PlayerGestureAction.QueueFront -> "Play next"
+    else -> name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+}
+
+@Composable
+private fun ToggleRow(title: String, summary: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SectionHeading(text: String) {
+    Text(text, Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}

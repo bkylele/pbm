@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.pbm.player.MainActivity
+import com.pbm.player.data.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,8 +53,8 @@ class PlaybackService : MediaSessionService() {
     private var saveTracksJob: Job? = null
     private var periodicSaveJob: Job? = null
 
-    /** Ids and shuffle order of the last saved queue, to skip rewriting an unchanged one. */
-    private var savedQueueKey: Pair<List<String>, List<Int>>? = null
+    private data class SavedQueueKey(val trackIds: List<String>, val entryIds: Map<Int, String>, val order: List<Int>)
+    private var savedQueueKey: SavedQueueKey? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -72,6 +73,8 @@ class PlaybackService : MediaSessionService() {
             .build()
         player.setShuffleOrder(CurrentFirstShuffleOrder())
         player.addListener(ShuffleFromCurrent(player))
+        val manualQueue = ManualQueue(player)
+        player.addListener(manualQueue)
         player.addListener(SkipFailedTracks(player))
         player.addListener(SaveQueue(player))
 
@@ -82,6 +85,7 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         mediaSession = MediaSession.Builder(this, player)
+            .setCallback(manualQueue)
             .setSessionActivity(openApp)
             .build()
 
@@ -161,24 +165,20 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun saveTracks(player: Player) {
-        val tracks = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).toTrack() }
-        val order = shuffledOrder(player.currentTimeline)
-        val key = tracks.map { it.id } to order
+        val tracks = mutableListOf<Track>()
+        val entryIds = mutableMapOf<Int, String>()
+        for (i in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(i)
+            val track = item.toTrack() ?: continue
+            item.queueEntryId?.let { entryIds[tracks.size] = it }
+            tracks += track
+        }
+        val order = player.currentTimeline.playOrder(shuffled = true)
+        val key = SavedQueueKey(tracks.map { it.id }, entryIds, order)
         if (key == savedQueueKey) return
         savedQueueKey = key
         saveTracksJob?.cancel()
-        saveTracksJob = queueFileScope.launch { queueStore.saveTracks(tracks, order) }
-    }
-
-    /** The order the queue plays in with shuffle on, as item indices. */
-    private fun shuffledOrder(timeline: Timeline): List<Int> {
-        val order = ArrayList<Int>(timeline.windowCount)
-        var index = timeline.getFirstWindowIndex(/* shuffleModeEnabled= */ true)
-        while (index != C.INDEX_UNSET && order.size < timeline.windowCount) {
-            order += index
-            index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, /* shuffleModeEnabled= */ true)
-        }
-        return order
+        saveTracksJob = queueFileScope.launch { queueStore.saveTracks(tracks, order, entryIds) }
     }
 
     private fun savePosition(player: Player) {
@@ -192,6 +192,7 @@ class PlaybackService : MediaSessionService() {
         }
         queueStore.savePosition(
             mediaId = player.getMediaItemAt(index).mediaId,
+            entryId = player.getMediaItemAt(index).queueEntryId,
             index = index,
             positionMs = if (ended) 0L else player.currentPosition,
             shuffle = player.shuffleModeEnabled,
@@ -213,7 +214,8 @@ class PlaybackService : MediaSessionService() {
             if (!untouched) return@launch
             player.repeatMode = saved.repeatMode
             player.shuffleModeEnabled = saved.shuffle
-            player.setMediaItems(saved.tracks.map { it.toMediaItem() }, saved.index, saved.positionMs)
+            val items = saved.tracks.mapIndexed { index, track -> track.toMediaItem(saved.entryIds[index]) }
+            player.setMediaItems(items, saved.index, saved.positionMs)
             // Continue the same shuffle, so songs already played don't come up again.
             saved.shuffleOrder?.let { player.setShuffleOrder(CurrentFirstShuffleOrder.of(it)) }
             player.prepare()

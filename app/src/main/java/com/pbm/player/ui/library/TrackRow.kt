@@ -22,6 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +55,8 @@ fun TrackRow(
     subtitle: String = defaultSubtitle(track),
     /** What [Artwork] shows. Lists pass the album's artwork so one album's songs share one image. */
     artwork: Any? = track.artwork,
+    onSwipeLeft: (() -> Unit)? = null,
+    onSwipeRight: (() -> Unit)? = null,
     leadingContent: @Composable () -> Unit = {
         Artwork(
             model = artwork,
@@ -90,10 +96,28 @@ fun TrackRow(
         animationSpec = tween(MOTION_MEDIUM),
         label = "titleColor",
     )
+    val swipeLeft by rememberUpdatedState(onSwipeLeft)
+    val swipeRight by rememberUpdatedState(onSwipeRight)
+    val swipeThreshold = with(LocalDensity.current) { 64.dp.toPx() }
     ListItem(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier,
+        modifier = modifier.then(
+            if (onSwipeLeft == null && onSwipeRight == null) Modifier else Modifier.pointerInput(onSwipeLeft != null, onSwipeRight != null) {
+                var distance = 0f
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { change, drag -> change.consume(); distance += drag },
+                    onDragEnd = {
+                        when {
+                            distance < -swipeThreshold -> swipeLeft?.invoke()
+                            distance > swipeThreshold -> swipeRight?.invoke()
+                        }
+                        distance = 0f
+                    },
+                    onDragCancel = { distance = 0f },
+                )
+            }
+        ),
         leadingContent = leadingContent,
         supportingContent = {
             Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis)

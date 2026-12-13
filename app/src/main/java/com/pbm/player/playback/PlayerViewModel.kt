@@ -1,7 +1,10 @@
 package com.pbm.player.playback
 
 import android.app.Application
+import android.content.Context
+import android.media.AudioManager
 import android.content.ComponentName
+import android.os.Bundle
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -61,7 +64,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) =
-            refresh(newQueue = events.contains(Player.EVENT_TIMELINE_CHANGED))
+            refresh(
+                newQueue = events.contains(Player.EVENT_TIMELINE_CHANGED),
+                updateQueue = events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
+                ),
+            )
     }
 
     private val controllerFuture = MediaController.Builder(
@@ -83,7 +92,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             connected.addListener(listener)
             pendingCommands.forEach { it(connected) }
             pendingCommands.clear()
-            refresh()
+            refresh(updateQueue = true)
         }
         viewModelScope.launch { tickPosition() }
     }
@@ -112,6 +121,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         if (tracks.isEmpty()) return
         withController { it.shuffleModeEnabled = false }
         playTracks(tracks, 0)
+    }
+
+    override fun enqueue(track: Track, atFront: Boolean) = withController {
+        it.sendCustomCommand(QueueCommands.add, QueueCommands.enqueueArgs(track, atFront))
+    }
+
+    override fun moveQueued(entryId: String, toEntryId: String) = withController {
+        it.sendCustomCommand(QueueCommands.move, Bundle().apply {
+            putString(QueueCommands.ENTRY, entryId)
+            putString(QueueCommands.DESTINATION, toEntryId)
+        })
+    }
+
+    override fun removeQueued(entryId: String) = withController {
+        it.sendCustomCommand(QueueCommands.remove, Bundle().apply { putString(QueueCommands.ENTRY, entryId) })
     }
 
     override fun togglePlayPause() = withController { player ->
@@ -151,6 +175,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    override fun volumeUp() = adjustMediaVolume(AudioManager.ADJUST_RAISE)
+
+    override fun volumeDown() = adjustMediaVolume(AudioManager.ADJUST_LOWER)
+
+    private fun adjustMediaVolume(direction: Int) {
+        val audio = getApplication<Application>().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+    }
+
     // endregion
 
     /** Runs [command] now if connected, otherwise as soon as the controller connects. */
@@ -170,12 +203,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     /** Copies the controller's current state into [state]. */
-    private fun refresh(newQueue: Boolean = false) {
+    private fun refresh(newQueue: Boolean = false, updateQueue: Boolean = false) {
         val player = controller ?: return
         val metadata = player.mediaMetadata
         updateSkipDirection(player, newQueue)
         isPlaying.value = player.isPlaying
+        val (queued, upcomingContext) = if (updateQueue) upcoming(player) else _state.value.let { it.queued to it.upcomingContext }
         _state.value = PlayerUiState(
+            queued = queued,
+            upcomingContext = upcomingContext,
             currentTrackId = player.currentMediaItem?.mediaId,
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
@@ -193,6 +229,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             },
             skipDirection = skipDirection,
         )
+    }
+
+    private fun upcoming(player: Player): Pair<List<QueueEntry>, List<QueueEntry>> {
+        val queued = mutableListOf<QueueEntry>()
+        val context = mutableListOf<QueueEntry>()
+        val timeline = player.currentTimeline
+        var index = player.currentMediaItemIndex
+        if (index !in 0 until timeline.windowCount) return queued to context
+        // Repeat-one doesn't hide the list. In repeat-all show each other song once.
+        val repeat = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        for (count in 1 until timeline.windowCount) {
+            index = timeline.getNextWindowIndex(index, repeat, player.shuffleModeEnabled)
+            if (index == C.INDEX_UNSET) break
+            val item = player.getMediaItemAt(index)
+            val entryId = item.queueEntryId
+            val entry = QueueEntry(entryId ?: "context:$index", item.mediaId,
+                item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString())
+            if (entryId == null) context += entry else queued += entry
+        }
+        return queued to context
     }
 
     /**

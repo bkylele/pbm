@@ -49,6 +49,22 @@ class MusicLibraryTest {
     }
 
     @Test
+    fun artistArtworkComesFromEarliestAlbum() {
+        val library = MusicLibrary(
+            listOf(
+                song("later/1.mp3", artist = "Artist", album = "Later", year = 2008, artwork = "content://art/later"),
+                song("early/1.mp3", artist = "Artist", album = "Early", year = 1999, artwork = "content://art/early"),
+            ),
+        )
+
+        assertEquals("Early", library.artists.single().albums.first().title)
+        assertEquals(
+            ArtworkSource.ImageFile(Uri.parse("content://art/early")),
+            library.artists.single().artwork,
+        )
+    }
+
+    @Test
     fun groupsByAlbumArtistAcrossFolders() {
         val library = MusicLibrary(
             listOf(

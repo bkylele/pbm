@@ -6,7 +6,7 @@ import androidx.media3.common.MediaMetadata
 import com.pbm.player.data.Track
 
 /** Builds the Media3 item for a [Track]; the media id round-trips back as [PlayerUiState.currentTrackId]. */
-fun Track.toMediaItem(): MediaItem =
+fun Track.toMediaItem(entryId: String? = null): MediaItem =
     MediaItem.Builder()
         .setMediaId(id)
         .setUri(uri)
@@ -22,20 +22,24 @@ fun Track.toMediaItem(): MediaItem =
                 .setRecordingYear(year)
                 // Wins over the picture ExoPlayer extracts from the file: folder covers are intended.
                 .setArtworkUri(artworkUri)
-                .setExtras(extras())
+                .setExtras(extras(entryId))
                 .build(),
         )
         .build()
 
-/** What MediaMetadata has no field for; null when everything is default. */
-private fun Track.extras(): Bundle? {
-    if (path.isEmpty() && dateAddedMs == 0L) return null
+/** A manual queue occurrence keeps its ID across edits, shuffle and service restarts. */
+internal val MediaItem.queueEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY)
+
+private fun Track.extras(entryId: String?): Bundle? {
+    if (path.isEmpty() && dateAddedMs == 0L && entryId == null) return null
     return Bundle().apply {
+        if (entryId != null) putString(EXTRA_QUEUE_ENTRY, entryId)
         if (path.isNotEmpty()) putString(EXTRA_PATH, path)
         if (dateAddedMs != 0L) putLong(EXTRA_DATE_ADDED_MS, dateAddedMs)
     }
 }
 
+private const val EXTRA_QUEUE_ENTRY = "com.pbm.player.queueEntry"
 private const val EXTRA_PATH = "path"
 private const val EXTRA_DATE_ADDED_MS = "dateAddedMs"
 

@@ -46,7 +46,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 /** What a gesture on a player screen can do. [None] means the gesture isn't detected at all. */
-enum class PlayerGestureAction { None, PlayPause, Next, Previous, ShowAlbum, ShowArtist, OpenPlayer, ClosePlayer }
+enum class PlayerGestureAction { None, PlayPause, Next, Previous, ShowAlbum, ShowArtist, OpenPlayer, ClosePlayer, VolumeUp, VolumeDown, QueueBack, QueueFront }
 
 /**
  * What every gesture on the player screens does, as one plain value so it can later come from a
@@ -60,10 +60,14 @@ data class PlayerGestures(
     val artworkLongPress: PlayerGestureAction = PlayerGestureAction.ShowArtist,
     val artworkSwipeLeft: PlayerGestureAction = PlayerGestureAction.Next,
     val artworkSwipeRight: PlayerGestureAction = PlayerGestureAction.Previous,
+    val artworkSwipeUp: PlayerGestureAction = PlayerGestureAction.VolumeUp,
+    val artworkSwipeDown: PlayerGestureAction = PlayerGestureAction.VolumeDown,
     val nowPlayingSwipeDown: PlayerGestureAction = PlayerGestureAction.ClosePlayer,
     val miniPlayerSwipeLeft: PlayerGestureAction = PlayerGestureAction.Next,
     val miniPlayerSwipeRight: PlayerGestureAction = PlayerGestureAction.Previous,
     val miniPlayerSwipeUp: PlayerGestureAction = PlayerGestureAction.OpenPlayer,
+    val listSwipeLeft: PlayerGestureAction = PlayerGestureAction.QueueBack,
+    val listSwipeRight: PlayerGestureAction = PlayerGestureAction.QueueFront,
 ) {
     companion object {
         val Default = PlayerGestures()
@@ -91,6 +95,9 @@ fun performPlayerGesture(
         PlayerGestureAction.ShowArtist -> onShowArtist()
         PlayerGestureAction.OpenPlayer -> onOpenPlayer()
         PlayerGestureAction.ClosePlayer -> onClosePlayer()
+        PlayerGestureAction.VolumeUp -> actions.volumeUp()
+        PlayerGestureAction.VolumeDown -> actions.volumeDown()
+        PlayerGestureAction.QueueBack, PlayerGestureAction.QueueFront -> Unit
     }
 }
 

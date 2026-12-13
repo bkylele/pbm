@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,6 +84,7 @@ import com.pbm.player.ui.components.FastScrollbar
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
+import com.pbm.player.ui.player.PlayerGestureAction
 import kotlinx.coroutines.launch
 
 /**
@@ -110,6 +112,10 @@ fun LibraryScreen(
     onArtistSortChange: (SortOrder<ArtistSortKey>) -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(),
     topBarActions: @Composable RowScope.() -> Unit = {},
+    onSettings: () -> Unit = {},
+    onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
+    trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
+    trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
 ) {
     // Side insets (navigation bar or camera cutout in landscape) for everything; the top bar
     // handles the status bar, and the parent passes the bottom inset in contentPadding.
@@ -127,6 +133,9 @@ fun LibraryScreen(
                         Icons.Rounded.FolderOpen,
                         stringResource(R.string.library_action_choose_folder),
                     )
+                }
+                IconButton(onClick = onSettings) {
+                    Icon(Icons.Rounded.Settings, stringResource(R.string.settings_title))
                 }
                 topBarActions()
             },
@@ -179,6 +188,9 @@ fun LibraryScreen(
                                 state = state,
                                 currentTrackId = currentTrackId,
                                 onTrackClick = onTrackClick,
+                                onTrackSwipe = onTrackSwipe,
+                                trackSwipeLeftAction = trackSwipeLeftAction,
+                                trackSwipeRightAction = trackSwipeRightAction,
                                 onShufflePlay = onShufflePlay,
                                 onPlayAll = onPlayAll,
                                 onSortChange = onSongSortChange,
@@ -339,6 +351,9 @@ private fun SongsTab(
     state: LibraryUiState,
     currentTrackId: String?,
     onTrackClick: (Int) -> Unit,
+    onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
+    trackSwipeLeftAction: PlayerGestureAction,
+    trackSwipeRightAction: PlayerGestureAction,
     onShufflePlay: () -> Unit,
     onPlayAll: () -> Unit,
     onSortChange: (SortOrder<SongSortKey>) -> Unit,
@@ -362,6 +377,8 @@ private fun SongsTab(
                     track = track,
                     isCurrent = track.id == currentTrackId,
                     onClick = { onTrackClick(index) },
+                    onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
+                    onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
                     artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
                     // Re-sorting moves rows to their new places instead of redrawing the list.
                     modifier = Modifier.animateItem(),

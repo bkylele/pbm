@@ -71,6 +71,20 @@ class QueueStoreTest {
     }
 
     @Test
+    fun roundTripsManualQueueOccurrencesAndResumesTheExactDuplicate() {
+        val entryIds = mapOf(1 to "queued-a", 2 to "queued-b")
+        store.saveTracks(listOf(tracks[0], tracks[1], tracks[1]), shuffleOrder = listOf(0, 2, 1), entryIds = entryIds)
+        store.savePosition(tracks[1].id, index = 2, positionMs = 1234, shuffle = true,
+            repeatMode = Player.REPEAT_MODE_OFF, entryId = "queued-b")
+
+        val saved = store.load()!!
+        assertEquals(entryIds, saved.entryIds)
+        assertEquals(2, saved.index)
+        assertEquals(1234L, saved.positionMs)
+        assertEquals(listOf(0, 2, 1), saved.shuffleOrder)
+    }
+
+    @Test
     fun clampsOutOfRangeValues() {
         store.saveTracks(tracks)
         store.savePosition(tracks[2].id, index = 99, positionMs = -5, shuffle = false, repeatMode = 1234)

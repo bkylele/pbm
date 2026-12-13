@@ -1,0 +1,177 @@
+package com.pbm.player.playback
+
+import android.os.Bundle
+import android.os.Process
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.pbm.player.data.Track
+import com.pbm.player.data.toJsonArray
+import com.pbm.player.data.toTracks
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONException
+
+internal object QueueCommands {
+    val add = SessionCommand("com.pbm.player.ENQUEUE", Bundle.EMPTY)
+    val move = SessionCommand("com.pbm.player.MOVE_QUEUED", Bundle.EMPTY)
+    val remove = SessionCommand("com.pbm.player.REMOVE_QUEUED", Bundle.EMPTY)
+
+    const val TRACK = "track"
+    const val FRONT = "front"
+    const val ENTRY = "entry"
+    const val DESTINATION = "destination"
+
+    fun enqueueArgs(track: Track, atFront: Boolean) = Bundle().apply {
+        putString(TRACK, listOf(track).toJsonArray().toString())
+        putBoolean(FRONT, atFront)
+    }
+}
+
+/** Native playlist entries tagged with an occurrence ID play before the remaining album or list. */
+@OptIn(UnstableApi::class)
+internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callback, Player.Listener {
+    private var aligning = false
+
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
+        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            .add(QueueCommands.add).add(QueueCommands.move).add(QueueCommands.remove).build()
+        return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
+    }
+
+    override fun onCustomCommand(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        customCommand: SessionCommand,
+        args: Bundle,
+    ): ListenableFuture<SessionResult> {
+        when (customCommand.customAction) {
+            QueueCommands.add.customAction -> {
+                val track = try {
+                    JSONArray(args.getString(QueueCommands.TRACK).orEmpty()).toTracks().singleOrNull()
+                } catch (_: JSONException) {
+                    null
+                }
+                if (track != null) enqueue(track, args.getBoolean(QueueCommands.FRONT))
+            }
+            QueueCommands.move.customAction -> {
+                val from = pendingIndexOf(args.getString(QueueCommands.ENTRY))
+                val to = pendingIndexOf(args.getString(QueueCommands.DESTINATION))
+                if (from != null && to != null && from != to) player.moveMediaItem(from, to)
+            }
+            QueueCommands.remove.customAction -> pendingIndexOf(args.getString(QueueCommands.ENTRY))?.let(player::removeMediaItem)
+            else -> return super.onCustomCommand(session, controller, customCommand, args)
+        }
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+    }
+
+    private fun enqueue(track: Track, atFront: Boolean) {
+        val item = track.toMediaItem(UUID.randomUUID().toString())
+        if (player.mediaItemCount == 0) {
+            player.setMediaItem(item)
+            player.prepare()
+            return
+        }
+
+        val current = player.currentMediaItemIndex
+        val after = if (atFront) current else pendingIndices().lastOrNull() ?: current
+        val ended = player.playbackState == Player.STATE_ENDED
+        player.addMediaItem(after + 1, item)
+        if (ended) {
+            player.pause()
+            player.seekTo(after + 1, 0L)
+            player.prepare()
+        }
+    }
+
+    // Selecting a different album replaces the context. Keep any unplayed manual requests after
+    // the newly selected song. The current request, if any, has already started playing.
+    override fun onSetMediaItems(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo,
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        if (startIndex !in mediaItems.indices || mediaItems.any { it.localConfiguration == null }) {
+            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        }
+        val pending = pendingIndices().map(player::getMediaItemAt)
+        val items = if (pending.isEmpty()) mediaItems else mediaItems.toMutableList().apply { addAll(startIndex + 1, pending) }
+        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, startIndex, startPositionMs))
+    }
+
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        val previous = oldPosition.mediaItem?.queueEntryId ?: return
+        if (previous != newPosition.mediaItem?.queueEntryId) {
+            pendingIndexOf(previous)?.let(player::removeMediaItem)
+        }
+    }
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        if (aligning || !events.containsAny(
+                Player.EVENT_TIMELINE_CHANGED,
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+            )
+        ) return
+        aligning = true
+        try {
+            alignPending()
+        } finally {
+            aligning = false
+        }
+    }
+
+    private fun pendingIndices(): List<Int> = (0 until player.mediaItemCount).filter {
+        it != player.currentMediaItemIndex && player.getMediaItemAt(it).queueEntryId != null
+    }
+
+    private fun pendingIndexOf(id: String?): Int? = id?.let {
+        (0 until player.mediaItemCount).firstOrNull { index ->
+            index != player.currentMediaItemIndex && player.getMediaItemAt(index).queueEntryId == id
+        }
+    }
+
+    private fun alignPending() {
+        var pending = pendingIndices()
+        if (pending.isEmpty()) return
+        // A seek from the notification or a skip backwards can change the current album song.
+        // Carry the pending block with it in natural order as well as shuffled order.
+        if (pending.first() != player.currentMediaItemIndex + 1 || pending.last() != player.currentMediaItemIndex + pending.size) {
+            val ids = pending.map { player.getMediaItemAt(it).queueEntryId }
+            ids.asReversed().forEach { id ->
+                val index = pendingIndexOf(id) ?: return@forEach
+                val destination = player.currentMediaItemIndex + if (index < player.currentMediaItemIndex) 0 else 1
+                if (index != destination) player.moveMediaItem(index, destination)
+            }
+            pending = pendingIndices()
+        }
+
+        val old = player.currentTimeline.playOrder(shuffled = true)
+        val pendingSet = pending.toSet()
+        val order = old.filterNot { it in pendingSet }.toMutableList()
+        val current = order.indexOf(player.currentMediaItemIndex)
+        if (current < 0) return
+        order.addAll(current + 1, pending)
+        if (order != old) player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
+    }
+}
+
+internal fun Timeline.playOrder(shuffled: Boolean): List<Int> = buildList(windowCount) {
+    var index = getFirstWindowIndex(shuffled)
+    while (index != C.INDEX_UNSET && size < windowCount) {
+        add(index)
+        index = getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffled)
+    }
+}

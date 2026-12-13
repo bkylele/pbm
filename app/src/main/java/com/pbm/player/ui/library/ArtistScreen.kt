@@ -3,8 +3,15 @@ package com.pbm.player.ui.library
 import android.net.Uri
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -24,9 +31,11 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
+import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.FastScrollbar
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
+import com.pbm.player.ui.player.PlayerGestureAction
 
 /**
  * One artist: their albums as a row of covers, then all their songs (album by album, oldest
@@ -49,6 +58,9 @@ fun ArtistScreen(
     onPlayAll: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
+    trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
+    trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
 ) {
     DetailScaffold(
         title = artist?.let { artistName(it) }.orEmpty(),
@@ -58,7 +70,7 @@ fun ArtistScreen(
         contentPadding = contentPadding,
         content = artist?.let {
             {
-                ArtistContent(artist, currentTrackId, onAlbumClick, onTrackClick, onShufflePlay, onPlayAll, contentPadding)
+                ArtistContent(artist, currentTrackId, onAlbumClick, onTrackClick, onShufflePlay, onPlayAll, contentPadding, onTrackSwipe, trackSwipeLeftAction, trackSwipeRightAction)
             }
         },
     )
@@ -73,6 +85,9 @@ private fun ArtistContent(
     onShufflePlay: () -> Unit,
     onPlayAll: () -> Unit,
     contentPadding: PaddingValues,
+    onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
+    trackSwipeLeftAction: PlayerGestureAction,
+    trackSwipeRightAction: PlayerGestureAction,
 ) {
     // Each song shows its album's artwork, shared with the album covers above.
     val albumOf = remember(artist) {
@@ -82,6 +97,9 @@ private fun ArtistContent(
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+            item(key = "artist header", contentType = "artist header") {
+                ArtistHeader(artist)
+            }
             item(key = "counts", contentType = "counts") {
                 Text(
                     artistCounts(artist),
@@ -112,6 +130,8 @@ private fun ArtistContent(
                     track = track,
                     isCurrent = track.id == currentTrackId,
                     onClick = { onTrackClick(index) },
+                    onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
+                    onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
                     subtitle = track.album ?: unknownAlbum,
                     artwork = albumOf[track.id]?.artwork ?: track.artwork,
                     modifier = Modifier.animateItem(),
@@ -124,6 +144,24 @@ private fun ArtistContent(
             modifier = Modifier.matchParentSize(),
             contentPadding = contentPadding,
         )
+    }
+}
+
+/** The image source is selected by [Artist.artwork], so its selection policy can evolve in one place. */
+@Composable
+private fun ArtistHeader(artist: Artist) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        artist.artwork?.let { artwork ->
+            Artwork(
+                model = artwork,
+                modifier = Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)),
+                contentDescription = stringResource(R.string.player_artwork),
+            )
+        }
     }
 }
 

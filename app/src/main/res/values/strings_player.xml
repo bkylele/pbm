@@ -13,4 +13,12 @@
     <string name="player_now_playing">Now playing</string>
     <string name="player_unknown_title">Unknown title</string>
     <string name="player_unknown_artist">Unknown artist</string>
+    <string name="queue_title">Queue</string>
+    <string name="queue_up_next">Up next</string>
+    <string name="queue_from_context">Then from this album or list</string>
+    <string name="queue_empty">No songs added to the queue</string>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_open">Open queue</string>
 </resources>
