@@ -138,12 +138,13 @@ class PlayerGesturesTest {
         compose.mainClock.autoAdvance = false
         val collapse = compose.onNodeWithText("Now playing")
         val start = collapse.fetchSemanticsNode().positionInRoot.y
+        val screenHeight = compose.onRoot().fetchSemanticsNode().size.height.toFloat()
         // Start on the Now Playing header, outside the artwork whose downward swipe adjusts volume.
         // A quick flick then carries the screen down with momentum.
-        compose.onRoot().performTouchInput {
-            down(Offset(centerX, height * 0.12f))
-            moveTo(Offset(centerX, height * 0.32f), delayMillis = 30)
-            moveTo(Offset(centerX, height * 0.65f), delayMillis = 30)
+        collapse.performTouchInput {
+            down(Offset(centerX, centerY))
+            moveTo(Offset(centerX, centerY + screenHeight * 0.2f), delayMillis = 30)
+            moveTo(Offset(centerX, centerY + screenHeight * 0.5f), delayMillis = 30)
             up()
         }
         compose.mainClock.advanceTimeByFrame()
