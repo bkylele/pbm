@@ -98,7 +98,8 @@ fun MusicApp(
     /** Optional player buttons (hidden by default; the gestures do their jobs). */
     playerButtons: PlayerButtons? = null,
 ) {
-    val settingsPreferences = remember { SettingsPreferences(LocalContext.current) }
+    val context = LocalContext.current
+    val settingsPreferences = remember(context) { SettingsPreferences(context) }
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by remember { mutableStateOf(false) }
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
