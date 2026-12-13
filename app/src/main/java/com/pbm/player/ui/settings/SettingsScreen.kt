@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,6 +36,7 @@ private enum class SettingsPage { Main, Appearance, Gestures }
 
 /** Settings hub with focused Appearance and Gestures subpages. */
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun SettingsScreen(
     state: SettingsState,
     onStateChange: (SettingsState) -> Unit,
