@@ -98,6 +98,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     // region PlayerActions
 
+    override fun setPlaybackContextName(name: String) {
+        _state.update { it.copy(upcomingContextName = name) }
+    }
+
     override fun playTracks(tracks: List<Track>, startIndex: Int) {
         if (tracks.isEmpty()) return
         val items = tracks.map { it.toMediaItem() }
@@ -124,6 +128,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun enqueue(track: Track, atFront: Boolean) = withController {
         it.sendCustomCommand(QueueCommands.add, QueueCommands.enqueueArgs(track, atFront))
+    }
+
+    override fun enqueueAll(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        withController {
+            // Keep each Binder transaction small when the user queues a large selection.
+            tracks.chunked(QUEUE_BATCH_SIZE).forEach { batch ->
+                it.sendCustomCommand(QueueCommands.addAll, QueueCommands.enqueueAllArgs(batch))
+            }
+        }
     }
 
     override fun moveQueued(entryId: String, toEntryId: String) = move(QueueCommands.move, entryId, toEntryId)
@@ -210,6 +224,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         _state.value = PlayerUiState(
             queued = queued,
             upcomingContext = upcomingContext,
+            upcomingContextName = _state.value.upcomingContextName,
             currentTrackId = player.currentMediaItem?.mediaId,
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
@@ -304,3 +319,5 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         private const val PROGRESS_INTERVAL_MS = 500L
     }
 }
+
+private const val QUEUE_BATCH_SIZE = 32

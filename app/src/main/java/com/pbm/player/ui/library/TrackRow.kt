@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +82,7 @@ fun TrackRow(
     artwork: Any? = track.artwork,
     onSwipeLeft: (() -> Unit)? = null,
     onSwipeRight: (() -> Unit)? = null,
+    selected: Boolean = false,
     swipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     swipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
     leadingContent: @Composable () -> Unit = {
@@ -156,6 +158,9 @@ fun TrackRow(
         ListItem(
             onClick = onClick,
             onLongClick = onLongClick,
+            colors = ListItemDefaults.colors(
+                containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+            ),
             modifier = Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .then(if (canSwipe) Modifier.draggable(
                     state = dragState,

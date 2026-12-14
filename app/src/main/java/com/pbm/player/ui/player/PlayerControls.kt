@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -114,12 +115,21 @@ private fun toggleTint(on: Boolean) = animateColorAsState(
 ).value
 
 @Composable
+private fun toggleEmphasis(on: Boolean) = animateFloatAsState(
+    targetValue = if (on) 1.06f else 1f,
+    animationSpec = tween(MOTION_MEDIUM),
+    label = "toggleEmphasis",
+).value
+
+@Composable
 fun ShuffleButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
+    val emphasis = toggleEmphasis(enabled)
     IconButton(onClick = onClick, modifier = modifier.pressScale(interaction), interactionSource = interaction) {
         Icon(
             Icons.Rounded.Shuffle,
             contentDescription = stringResource(R.string.player_shuffle),
+            modifier = Modifier.graphicsLayer { scaleX = emphasis; scaleY = emphasis },
             tint = toggleTint(enabled),
         )
     }
@@ -130,6 +140,7 @@ fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, modifier: Modifier = Mod
     val interaction = remember { MutableInteractionSource() }
     val description = stringResource(if (mode == RepeatMode.One) R.string.player_repeat_one else R.string.player_repeat)
     val tint = toggleTint(mode != RepeatMode.Off)
+    val emphasis = toggleEmphasis(mode != RepeatMode.Off)
     IconButton(
         onClick = onClick,
         modifier = modifier.pressScale(interaction).semantics { contentDescription = description },
@@ -139,6 +150,7 @@ fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, modifier: Modifier = Mod
             Icon(
                 imageVector = if (one) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                 contentDescription = null,
+                modifier = Modifier.graphicsLayer { scaleX = emphasis; scaleY = emphasis },
                 tint = tint,
             )
         }

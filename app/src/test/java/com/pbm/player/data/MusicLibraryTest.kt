@@ -190,20 +190,34 @@ class MusicLibraryTest {
     fun artistAlbumsAndTracksAreInAlbumOrder() {
         val library = MusicLibrary(
             listOf(
-                song("n/1.mp3", artist = "Me", album = "Untagged year", track = 1),
-                song("l/2.mp3", artist = "Me", album = "Later", year = 2010, track = 2),
-                song("l/1.mp3", artist = "Me", album = "Later", year = 2010, track = 1),
-                song("e/1.mp3", artist = "Me", album = "Early", year = 1990, track = 1),
-                song("e/2.mp3", artist = "Someone", album = "Early", year = 1990, track = 2),
-                song("a/1.mp3", artist = "Me", album = "Alpha", year = 2010, track = 1),
+                song("n/1.mp3", artist = "Me", album = "Untagged year", albumArtist = "Me", track = 1),
+                song("l/2.mp3", artist = "Me", album = "Later", albumArtist = "Me", year = 2010, track = 2),
+                song("l/1.mp3", artist = "Me", album = "Later", albumArtist = "Me", year = 2010, track = 1),
+                song("e/1.mp3", artist = "Me", album = "Early", albumArtist = "Me", year = 1990, track = 1),
+                song("e/2.mp3", artist = "Someone", album = "Early", albumArtist = "Me", year = 1990, track = 2),
+                song("a/1.mp3", artist = "Me", album = "Alpha", albumArtist = "Me", year = 2010, track = 1),
             ),
         )
         val me = library.artists.first { it.name == "Me" }
         assertEquals(listOf("Early", "Alpha", "Later", "Untagged year"), me.albums.map { it.title })
-        assertEquals(listOf("e/1.mp3", "a/1.mp3", "l/1.mp3", "l/2.mp3", "n/1.mp3"), me.tracks.map { it.id })
-        val someone = library.artists.first { it.name == "Someone" }
-        assertEquals(listOf("e/2.mp3"), someone.tracks.map { it.id })
+        assertEquals(listOf("e/1.mp3", "e/2.mp3", "a/1.mp3", "l/1.mp3", "l/2.mp3", "n/1.mp3"), me.tracks.map { it.id })
+        assertEquals(1, library.artists.size)
         assertEquals(me.albums.first().artwork, me.artwork)
+    }
+
+    @Test
+    fun artistListUsesAlbumArtistsRatherThanTrackContributors() {
+        val library = MusicLibrary(
+            listOf(
+                song("comp/1.mp3", artist = "Singer A", album = "Compilation", albumArtist = "Various Artists"),
+                song("comp/2.mp3", artist = "Singer B", album = "Compilation", albumArtist = "Various Artists"),
+                song("solo/1.mp3", artist = "Singer A", album = "Solo", albumArtist = "Singer A"),
+            ),
+        )
+
+        assertEquals(listOf("Singer A", "Various Artists"), library.artists.map { it.name.orEmpty() }.sorted())
+        assertEquals(listOf("Solo"), library.artists.single { it.name == "Singer A" }.albums.map { it.title })
+        assertEquals(listOf("comp/1.mp3", "comp/2.mp3"), library.artists.single { it.name == "Various Artists" }.tracks.map { it.id })
     }
 
     @Test
@@ -279,7 +293,7 @@ class MusicLibraryTest {
 
     @Test
     fun artistRulesCanBeChanged() {
-        val songs = listOf(song("a/1.mp3", artist = "X"), song("a/2.mp3", artist = "X feat. Y"))
+        val songs = listOf(song("a/1.mp3", artist = "X"), song("b/2.mp3", artist = "X feat. Y"))
         val literal = MusicLibrary(songs, ArtistRules(featuringWords = emptyList()))
         assertEquals(listOf("X", "X feat. Y"), literal.artists.map { it.name })
     }

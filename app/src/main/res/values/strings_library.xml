@@ -30,6 +30,10 @@
     <string name="library_tab_songs">Songs</string>
     <string name="library_tab_albums">Albums</string>
     <string name="library_tab_artists">Artists</string>
+    <string name="library_play_selected">Play</string>
+    <string name="library_queue_selected">Add to queue</string>
+    <string name="library_clear_selection">Clear selection</string>
+    <string name="library_selection_context">Selection</string>
     <plurals name="library_album_count">
         <item quantity="one">%d album</item>
         <item quantity="other">%d albums</item>
@@ -37,6 +41,10 @@
     <plurals name="library_artist_count">
         <item quantity="one">%d artist</item>
         <item quantity="other">%d artists</item>
+    </plurals>
+    <plurals name="library_selection_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
     </plurals>
 
     <!-- Sorting -->
@@ -56,6 +64,7 @@
     <!-- Album and artist screens -->
     <string name="album_disc">Disc %d</string>
     <string name="album_not_found">This isn\'t in your library anymore.</string>
+    <string name="album_add_to_queue">Add album to queue</string>
     <string name="duration_minutes">%d min</string>
     <string name="duration_hours_minutes">%1$d h %2$d min</string>
     <string name="artist_section_albums">Albums</string>

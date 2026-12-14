@@ -219,7 +219,7 @@ fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Un
             }
             if (state.upcomingContext.isNotEmpty()) {
                 item(key = "context_header") {
-                    Text(stringResource(R.string.queue_from_context), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.queue_from_context, state.upcomingContextName ?: stringResource(R.string.library_tab_songs)), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 itemsIndexed(optimisticContext ?: state.upcomingContext, key = { _, entry -> "context:${entry.entryId}" }) { _, entry ->
                     val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "context:${entry.entryId}" }

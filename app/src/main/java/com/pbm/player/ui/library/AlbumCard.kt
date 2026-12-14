@@ -1,6 +1,7 @@
 package com.pbm.player.ui.library
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,11 +10,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pbm.player.data.Album
@@ -30,11 +33,14 @@ fun AlbumCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String = albumArtist(album),
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(8.dp),
     ) {
         Artwork(
@@ -60,10 +66,18 @@ fun AlbumCard(
 
 /** One artist in a list: round picture (their first album's art), name, album and song counts. */
 @Composable
-fun ArtistRow(artist: Artist, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ArtistRow(
+    artist: Artist,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
     ListItem(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier,
+        colors = ListItemDefaults.colors(containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),
         leadingContent = {
             Artwork(model = artist.artwork, modifier = Modifier.size(48.dp).clip(CircleShape))
         },

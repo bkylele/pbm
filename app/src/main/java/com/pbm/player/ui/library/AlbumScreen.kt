@@ -16,9 +16,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +31,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.QueueMusic
 import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.MusicLibrary
@@ -37,6 +43,7 @@ import com.pbm.player.ui.components.FastScrollbar
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
+import kotlinx.coroutines.launch
 
 /**
  * One album: its cover, title, artist and year, Shuffle / Play, and every song of the album
@@ -61,16 +68,19 @@ fun AlbumScreen(
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
     trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
+    onQueueAlbum: (() -> Unit)? = null,
 ) {
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     DetailScaffold(
         title = "",
         loading = loading,
         onBack = onBack,
-        modifier = modifier,
+        modifier = modifier.observeTopEdgeTap { scope.launch { listState.animateScrollToItem(0) } },
         contentPadding = contentPadding,
         content = album?.let {
             {
-                AlbumContent(album, currentTrackId, onTrackClick, onShufflePlay, onPlayAll, onArtistClick, contentPadding, onTrackSwipe, trackSwipeLeftAction, trackSwipeRightAction)
+                AlbumContent(album, currentTrackId, onTrackClick, onShufflePlay, onPlayAll, onArtistClick, contentPadding, onTrackSwipe, trackSwipeLeftAction, trackSwipeRightAction, onQueueAlbum, listState)
             }
         },
     )
@@ -94,15 +104,23 @@ private fun AlbumContent(
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
     trackSwipeLeftAction: PlayerGestureAction,
     trackSwipeRightAction: PlayerGestureAction,
+    onQueueAlbum: (() -> Unit)?,
+    listState: androidx.compose.foundation.lazy.LazyListState,
 ) {
     val rows = remember(album) { albumRows(album) }
     val unknownArtist = stringResource(R.string.library_unknown_artist)
-    val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
             item(key = "header", contentType = "header") { AlbumHeader(album, onArtistClick) }
             item(key = "buttons", contentType = "buttons") {
                 PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlayAll, modifier = Modifier.padding(bottom = 8.dp))
+                if (onQueueAlbum != null) {
+                    Button(onClick = onQueueAlbum, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Icon(Icons.Rounded.QueueMusic, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.album_add_to_queue))
+                    }
+                }
             }
             items(
                 rows,

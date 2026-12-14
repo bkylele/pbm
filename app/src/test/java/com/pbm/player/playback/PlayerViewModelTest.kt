@@ -192,4 +192,20 @@ class PlayerViewModelTest {
         assertEquals(tracks.drop(1).map { it.id }, vm.state.value.upcomingContext.map { it.trackId })
         assertEquals(tracks[0].id, servicePlayer.currentMediaItem?.mediaId)
     }
+
+    @Test
+    fun appendsAllSelectedTracksToQueueInOrder() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+
+        vm.enqueueAll(listOf(tracks[4], tracks[3]))
+
+        waitUntil { vm.state.value.queued.size == 2 }
+        assertEquals(listOf(tracks[4].id, tracks[3].id), vm.state.value.queued.map { it.trackId })
+        assertEquals(
+            listOf(tracks[4].id, tracks[3].id) + tracks.drop(1).map { it.id },
+            servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).mediaId },
+        )
+    }
 }

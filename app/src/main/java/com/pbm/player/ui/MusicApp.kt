@@ -58,6 +58,8 @@ import com.pbm.player.ui.library.AlbumScreen
 import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryViewModel
+import com.pbm.player.ui.library.albumTitle
+import com.pbm.player.ui.library.artistName
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestures
@@ -109,6 +111,7 @@ fun MusicApp(
     val haptic = LocalHapticFeedback.current
     val queuedNextMessage = stringResource(R.string.queue_added_next)
     val queuedEndMessage = stringResource(R.string.queue_added_end)
+    val songsContextName = stringResource(R.string.library_tab_songs)
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by remember { mutableStateOf(false) }
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
@@ -217,9 +220,9 @@ fun MusicApp(
                     currentTrackId = currentTrackId,
                     onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
                     onRescan = libraryViewModel::rescan,
-                    onTrackClick = { index -> playerViewModel.playTracks(library.tracks, index) },
-                    onShufflePlay = { playerViewModel.shufflePlay(library.tracks) },
-                    onPlayAll = { playerViewModel.playAll(library.tracks) },
+                    onTrackClick = { index -> playerViewModel.setPlaybackContextName(songsContextName); playerViewModel.playTracks(library.tracks, index) },
+                    onShufflePlay = { playerViewModel.setPlaybackContextName(songsContextName); playerViewModel.shufflePlay(library.tracks) },
+                    onPlayAll = { playerViewModel.setPlaybackContextName(songsContextName); playerViewModel.playAll(library.tracks) },
                     onAlbumClick = openAlbum,
                     onArtistClick = openArtist,
                     onSongSortChange = libraryViewModel::setSongSort,
@@ -231,6 +234,11 @@ fun MusicApp(
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
+                    onPlaySelected = { tracks ->
+                        playerViewModel.setPlaybackContextName(context.getString(R.string.library_selection_context))
+                        playerViewModel.playAll(tracks)
+                    },
+                    onQueueSelected = playerViewModel::enqueueAll,
                 )
                 CrashReportDialog(crashReportsViewModel)
             }
@@ -243,13 +251,14 @@ fun MusicApp(
                     loading = library.isLoading || library.library.tracks.isEmpty(),
                     currentTrackId = currentTrackId,
                     onBack = navigateUp,
-                    onTrackClick = { index -> playerViewModel.playTracks(tracks, index) },
-                    onShufflePlay = { playerViewModel.shufflePlay(tracks) },
-                    onPlayAll = { playerViewModel.playAll(tracks) },
+                    onTrackClick = { index -> album?.let { playerViewModel.setPlaybackContextName(albumTitle(it)) }; playerViewModel.playTracks(tracks, index) },
+                    onShufflePlay = { album?.let { playerViewModel.setPlaybackContextName(albumTitle(it)) }; playerViewModel.shufflePlay(tracks) },
+                    onPlayAll = { album?.let { playerViewModel.setPlaybackContextName(albumTitle(it)) }; playerViewModel.playAll(tracks) },
                     onArtistClick = artist?.let { { openArtist(it) } },
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
+                    onQueueAlbum = { playerViewModel.enqueueAll(tracks) },
                     contentPadding = bottomPadding(),
                 )
             }
@@ -262,9 +271,9 @@ fun MusicApp(
                     currentTrackId = currentTrackId,
                     onBack = navigateUp,
                     onAlbumClick = openAlbum,
-                    onTrackClick = { index -> playerViewModel.playTracks(tracks, index) },
-                    onShufflePlay = { playerViewModel.shufflePlay(tracks) },
-                    onPlayAll = { playerViewModel.playAll(tracks) },
+                    onTrackClick = { index -> artist?.let { playerViewModel.setPlaybackContextName(artistName(it)) }; playerViewModel.playTracks(tracks, index) },
+                    onShufflePlay = { artist?.let { playerViewModel.setPlaybackContextName(artistName(it)) }; playerViewModel.shufflePlay(tracks) },
+                    onPlayAll = { artist?.let { playerViewModel.setPlaybackContextName(artistName(it)) }; playerViewModel.playAll(tracks) },
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,

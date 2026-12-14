@@ -23,12 +23,14 @@ import org.json.JSONException
 
 internal object QueueCommands {
     val add = SessionCommand("com.pbm.player.ENQUEUE", Bundle.EMPTY)
+    val addAll = SessionCommand("com.pbm.player.ENQUEUE_ALL", Bundle.EMPTY)
     val move = SessionCommand("com.pbm.player.MOVE_QUEUED", Bundle.EMPTY)
     val moveContext = SessionCommand("com.pbm.player.MOVE_CONTEXT", Bundle.EMPTY)
     val remove = SessionCommand("com.pbm.player.REMOVE_QUEUED", Bundle.EMPTY)
     val clear = SessionCommand("com.pbm.player.CLEAR_QUEUE", Bundle.EMPTY)
 
     const val TRACK = "track"
+    const val TRACKS = "tracks"
     const val FRONT = "front"
     const val ENTRY = "entry"
     const val DESTINATION = "destination"
@@ -36,6 +38,10 @@ internal object QueueCommands {
     fun enqueueArgs(track: Track, atFront: Boolean) = Bundle().apply {
         putString(TRACK, listOf(track).toJsonArray().toString())
         putBoolean(FRONT, atFront)
+    }
+
+    fun enqueueAllArgs(tracks: List<Track>) = Bundle().apply {
+        putString(TRACKS, tracks.toJsonArray().toString())
     }
 }
 
@@ -47,7 +53,7 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-            .add(QueueCommands.add).add(QueueCommands.move).add(QueueCommands.moveContext)
+            .add(QueueCommands.add).add(QueueCommands.addAll).add(QueueCommands.move).add(QueueCommands.moveContext)
             .add(QueueCommands.remove).add(QueueCommands.clear).build()
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
     }
@@ -66,6 +72,14 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
                     null
                 }
                 if (track != null) enqueue(track, args.getBoolean(QueueCommands.FRONT))
+            }
+            QueueCommands.addAll.customAction -> {
+                val tracks = try {
+                    JSONArray(args.getString(QueueCommands.TRACKS).orEmpty()).toTracks()
+                } catch (_: JSONException) {
+                    emptyList()
+                }
+                enqueueAll(tracks)
             }
             QueueCommands.move.customAction -> {
                 val from = pendingIndexOf(args.getString(QueueCommands.ENTRY))
@@ -104,9 +118,18 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
     }
 
     private fun enqueue(track: Track, atFront: Boolean) {
-        val item = track.toMediaItem(UUID.randomUUID().toString())
+        enqueue(listOf(track), atFront)
+    }
+
+    private fun enqueueAll(tracks: List<Track>) {
+        enqueue(tracks, atFront = false)
+    }
+
+    private fun enqueue(tracks: List<Track>, atFront: Boolean) {
+        if (tracks.isEmpty()) return
+        val items = tracks.map { it.toMediaItem(UUID.randomUUID().toString()) }
         if (player.mediaItemCount == 0) {
-            player.setMediaItem(item)
+            player.setMediaItems(items)
             player.prepare()
             return
         }
@@ -114,7 +137,7 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
         val current = player.currentMediaItemIndex
         val after = if (atFront) current else pendingIndices().lastOrNull() ?: current
         val ended = player.playbackState == Player.STATE_ENDED
-        player.addMediaItem(after + 1, item)
+        player.addMediaItems(after + 1, items)
         if (ended) {
             player.pause()
             player.seekTo(after + 1, 0L)

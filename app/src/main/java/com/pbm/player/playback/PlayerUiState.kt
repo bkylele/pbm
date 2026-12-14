@@ -34,6 +34,8 @@ data class PlayerUiState(
     /** Manually queued songs, followed in playback by the remaining album or library selection. */
     val queued: List<QueueEntry> = emptyList(),
     val upcomingContext: List<QueueEntry> = emptyList(),
+    /** Name of the source whose remaining tracks follow manually queued songs. */
+    val upcomingContextName: String? = null,
 ) {
     val hasTrack: Boolean get() = currentTrackId != null
 }
@@ -58,6 +60,8 @@ enum class SkipDirection { Forward, Backward }
  * implement them in [PlayerViewModel].
  */
 interface PlayerActions {
+    /** Updates the displayed name of the selected playback source. */
+    fun setPlaybackContextName(name: String) {}
     /** Selects [tracks] as the playback context and starts playing at [startIndex]. */
     fun playTracks(tracks: List<Track>, startIndex: Int)
 
@@ -68,6 +72,10 @@ interface PlayerActions {
     fun playAll(tracks: List<Track>)
 
     fun enqueue(track: Track, atFront: Boolean) {}
+    /** Adds a group of tracks as one ordered block at the end of the manual queue. */
+    fun enqueueAll(tracks: List<Track>) {
+        tracks.forEach { enqueue(it, atFront = false) }
+    }
     fun moveQueued(entryId: String, toEntryId: String) {}
     fun moveContext(entryId: String, toEntryId: String) {}
     fun removeQueued(entryId: String) {}

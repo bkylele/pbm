@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -36,6 +37,7 @@ import com.pbm.player.ui.components.FastScrollbar
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
+import kotlinx.coroutines.launch
 
 /**
  * One artist: their albums as a row of covers, then all their songs (album by album, oldest
@@ -62,15 +64,17 @@ fun ArtistScreen(
     trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
 ) {
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     DetailScaffold(
         title = artist?.let { artistName(it) }.orEmpty(),
         loading = loading,
         onBack = onBack,
-        modifier = modifier,
+        modifier = modifier.observeTopEdgeTap { scope.launch { listState.animateScrollToItem(0) } },
         contentPadding = contentPadding,
         content = artist?.let {
             {
-                ArtistContent(artist, currentTrackId, onAlbumClick, onTrackClick, onShufflePlay, onPlayAll, contentPadding, onTrackSwipe, trackSwipeLeftAction, trackSwipeRightAction)
+                ArtistContent(artist, currentTrackId, onAlbumClick, onTrackClick, onShufflePlay, onPlayAll, contentPadding, onTrackSwipe, trackSwipeLeftAction, trackSwipeRightAction, listState)
             }
         },
     )
@@ -88,13 +92,13 @@ private fun ArtistContent(
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
     trackSwipeLeftAction: PlayerGestureAction,
     trackSwipeRightAction: PlayerGestureAction,
+    listState: androidx.compose.foundation.lazy.LazyListState,
 ) {
     // Each song shows its album's artwork, shared with the album covers above.
     val albumOf = remember(artist) {
         artist.albums.flatMap { album -> album.tracks.map { it.id to album } }.toMap()
     }
     val unknownAlbum = stringResource(R.string.library_unknown_album)
-    val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
             item(key = "artist header", contentType = "artist header") {

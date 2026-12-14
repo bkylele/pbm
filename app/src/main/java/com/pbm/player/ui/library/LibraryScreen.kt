@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -42,6 +43,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -58,10 +60,16 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -69,6 +77,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
 import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
@@ -116,23 +125,58 @@ fun LibraryScreen(
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
     trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
+    onPlaySelected: (List<Track>) -> Unit = {},
+    onQueueSelected: (List<Track>) -> Unit = {},
 ) {
+    var topScrollRequest by remember { mutableIntStateOf(0) }
+    var selectionTab by remember { mutableStateOf<LibraryTab?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selectedTracks = when (selectionTab) {
+        LibraryTab.Songs -> state.tracks.filter { it.id in selectedIds }
+        LibraryTab.Albums -> state.albums.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
+        LibraryTab.Artists -> state.artists.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
+        null -> emptyList()
+    }
+    val selectionActive = selectedIds.isNotEmpty()
+    fun clearSelection() {
+        selectedIds = emptySet()
+        selectionTab = null
+    }
+    fun toggleSelection(tab: LibraryTab, id: String) {
+        val current = if (selectionTab == tab) selectedIds else emptySet()
+        val updated = if (id in current) current - id else current + id
+        selectionTab = tab.takeIf { updated.isNotEmpty() }
+        selectedIds = updated
+    }
+    BackHandler(enabled = selectionActive, onBack = ::clearSelection)
+    LaunchedEffect(state.library) { clearSelection() }
     // Side insets (navigation bar or camera cutout in landscape) for everything; the top bar
     // handles the status bar, and the parent passes the bottom inset in contentPadding.
-    Column(modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+    Column(modifier = modifier
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        .observeTopEdgeTap { topScrollRequest++ }) {
         TopAppBar(
-            title = { Text(state.folderName ?: stringResource(R.string.library_default_title)) },
+            title = {
+                if (selectionActive) Text(pluralStringResource(R.plurals.library_selection_count, selectedIds.size, selectedIds.size))
+                else Text(state.folderName ?: stringResource(R.string.library_default_title))
+            },
             actions = {
-                IconButton(onClick = onChooseFolder) {
-                    Icon(
-                        Icons.Rounded.FolderOpen,
-                        stringResource(R.string.library_action_choose_folder),
-                    )
+                if (selectionActive) {
+                    TextButton(onClick = { onQueueSelected(selectedTracks); clearSelection() }) { Text(stringResource(R.string.library_queue_selected)) }
+                    TextButton(onClick = {
+                        onPlaySelected(selectedTracks)
+                        clearSelection()
+                    }) { Text(stringResource(R.string.library_play_selected)) }
+                    IconButton(onClick = ::clearSelection) { Icon(Icons.Rounded.Close, stringResource(R.string.library_clear_selection)) }
+                } else {
+                    IconButton(onClick = onChooseFolder) {
+                        Icon(Icons.Rounded.FolderOpen, stringResource(R.string.library_action_choose_folder))
+                    }
+                    IconButton(onClick = onSettings) {
+                        Icon(Icons.Rounded.Settings, stringResource(R.string.settings_title))
+                    }
+                    topBarActions()
                 }
-                IconButton(onClick = onSettings) {
-                    Icon(Icons.Rounded.Settings, stringResource(R.string.settings_title))
-                }
-                topBarActions()
             },
         )
         // A rescan's progress bar slides in under the top bar and away again when done.
@@ -172,6 +216,9 @@ fun LibraryScreen(
                 LibraryBody.NoTracks -> NoTracksState(onChooseFolder, fill, contentPadding)
                 LibraryBody.Tabs -> Column(fill) {
                     val pagerState = rememberPagerState { LibraryTab.entries.size }
+                    LaunchedEffect(pagerState.currentPage) {
+                        if (selectionTab != null && LibraryTab.entries[pagerState.currentPage] != selectionTab) clearSelection()
+                    }
                     LibraryTabRow(pagerState)
                     HorizontalPager(
                         state = pagerState,
@@ -191,9 +238,13 @@ fun LibraryScreen(
                                 onPlayAll = onPlayAll,
                                 onSortChange = onSongSortChange,
                                 contentPadding = contentPadding,
+                                topScrollRequest = topScrollRequest,
+                                selectionMode = selectionTab == LibraryTab.Songs,
+                                selectedIds = selectedIds,
+                                onToggleSelection = { toggleSelection(LibraryTab.Songs, it) },
                             )
-                            LibraryTab.Albums -> AlbumsTab(state, onAlbumClick, onAlbumSortChange, contentPadding)
-                            LibraryTab.Artists -> ArtistsTab(state, onArtistClick, onArtistSortChange, contentPadding)
+                            LibraryTab.Albums -> AlbumsTab(state, onAlbumClick, onAlbumSortChange, contentPadding, topScrollRequest, selectionTab == LibraryTab.Albums, selectedIds, { toggleSelection(LibraryTab.Albums, it) })
+                            LibraryTab.Artists -> ArtistsTab(state, onArtistClick, onArtistSortChange, contentPadding, topScrollRequest, selectionTab == LibraryTab.Artists, selectedIds, { toggleSelection(LibraryTab.Artists, it) })
                         }
                     }
                 }
@@ -356,8 +407,13 @@ private fun SongsTab(
     onPlayAll: () -> Unit,
     onSortChange: (SortOrder<SongSortKey>) -> Unit,
     contentPadding: PaddingValues,
+    topScrollRequest: Int,
+    selectionMode: Boolean,
+    selectedIds: Set<String>,
+    onToggleSelection: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) listState.animateScrollToItem(0) }
     PullToRefreshBox(
         isRefreshing = state.isRefreshing,
         onRefresh = onRescan,
@@ -376,18 +432,23 @@ private fun SongsTab(
                 )
             }
             itemsIndexed(state.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-                TrackRow(
-                    track = track,
-                    isCurrent = track.id == currentTrackId,
-                    onClick = { onTrackClick(index) },
-                    onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
-                    onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
-                    swipeLeftAction = trackSwipeLeftAction,
-                    swipeRightAction = trackSwipeRightAction,
-                    artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
-                    // Re-sorting moves rows to their new places instead of redrawing the list.
-                    modifier = Modifier.animateItem(),
-                )
+                Column {
+                    TrackRow(
+                        track = track,
+                        isCurrent = track.id == currentTrackId,
+                        onClick = { if (selectionMode) onToggleSelection(track.id) else onTrackClick(index) },
+                        onLongClick = { onToggleSelection(track.id) },
+                        onSwipeLeft = if (selectionMode) null else trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
+                        onSwipeRight = if (selectionMode) null else trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
+                        selected = track.id in selectedIds,
+                        swipeLeftAction = trackSwipeLeftAction,
+                        swipeRightAction = trackSwipeRightAction,
+                        artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
+                        // Re-sorting moves rows to their new places instead of redrawing the list.
+                        modifier = Modifier.animateItem(),
+                    )
+                    if (index < state.tracks.lastIndex) HorizontalDivider(Modifier.padding(start = 72.dp), thickness = 0.5.dp)
+                }
             }
         }
         // Item 0 is the header; the songs follow.
@@ -411,8 +472,13 @@ private fun AlbumsTab(
     onAlbumClick: (Album) -> Unit,
     onSortChange: (SortOrder<AlbumSortKey>) -> Unit,
     contentPadding: PaddingValues,
+    topScrollRequest: Int,
+    selectionMode: Boolean,
+    selectedIds: Set<String>,
+    onToggleSelection: (String) -> Unit,
 ) {
     val gridState = rememberLazyGridState()
+    LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) gridState.animateScrollToItem(0) }
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 150.dp),
@@ -433,7 +499,13 @@ private fun AlbumsTab(
                 }
             }
             items(state.albums, key = { it.id }, contentType = { "album" }) { album ->
-                AlbumCard(album = album, onClick = { onAlbumClick(album) }, modifier = Modifier.animateItem())
+                AlbumCard(
+                    album = album,
+                    selected = album.id in selectedIds,
+                    onLongClick = { onToggleSelection(album.id) },
+                    onClick = { if (selectionMode) onToggleSelection(album.id) else onAlbumClick(album) },
+                    modifier = Modifier.animateItem(),
+                )
             }
         }
         FastScrollbar(
@@ -455,8 +527,13 @@ private fun ArtistsTab(
     onArtistClick: (Artist) -> Unit,
     onSortChange: (SortOrder<ArtistSortKey>) -> Unit,
     contentPadding: PaddingValues,
+    topScrollRequest: Int,
+    selectionMode: Boolean,
+    selectedIds: Set<String>,
+    onToggleSelection: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) listState.animateScrollToItem(0) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
             item(key = "header", contentType = "header") {
@@ -468,7 +545,13 @@ private fun ArtistsTab(
                 }
             }
             items(state.artists, key = { it.id }, contentType = { "artist" }) { artist ->
-                ArtistRow(artist = artist, onClick = { onArtistClick(artist) }, modifier = Modifier.animateItem())
+                ArtistRow(
+                    artist = artist,
+                    selected = artist.id in selectedIds,
+                    onLongClick = { onToggleSelection(artist.id) },
+                    onClick = { if (selectionMode) onToggleSelection(artist.id) else onArtistClick(artist) },
+                    modifier = Modifier.animateItem(),
+                )
             }
         }
         FastScrollbar(

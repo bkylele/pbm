@@ -36,7 +36,7 @@ class MusicLibrary(
     private val albumsByTrackId: Map<String, Album> = HashMap<String, Album>(tracks.size * 2).also { map ->
         for (album in albumList) for (track in album.tracks) map.putIfAbsent(track.id, album)
     }
-    private val artistList: List<Artist> = buildArtists(tracks, albumList, artistNames, titleSortPrefixes)
+    private val artistList: List<Artist> = buildArtists(albumList, artistNames, titleSortPrefixes)
     private val artistsById: Map<String, Artist> = artistList.associateBy { it.id }
 
     /** Every album, ordered by title (see [sortAlbums] for other orders). */
@@ -174,19 +174,19 @@ private fun buildAlbums(tracks: List<Track>, names: ArtistNames): List<Album> {
     }
 }
 
-private fun buildArtists(tracks: List<Track>, albums: List<Album>, names: ArtistNames, titles: SortPrefixes): List<Artist> {
-    val artistNames = LinkedHashMap<String, String?>() // key -> main artist as written in the first song
-    for (track in tracks) artistNames.putIfAbsent(artistKey(track.artist, names), names.mainArtist(track.artist))
+private fun buildArtists(albums: List<Album>, names: ArtistNames, titles: SortPrefixes): List<Artist> {
+    val artistNames = LinkedHashMap<String, String?>() // key -> album artist as written on the first album
     val songs = HashMap<String, MutableList<Track>>()
     val artistAlbums = HashMap<String, MutableList<Album>>()
-    // Walking the albums in artist-album order fills every artist's lists in the right order.
+    // An album belongs to its album artist, not each performer credited on its tracks. Albums
+    // without an album-artist tag use Album.artist's shared-artist fallback; compilations with
+    // several contributors and no album artist have no artist page.
     for (album in sortAlbumsForArtist(albums, titles)) {
-        for (track in album.tracks) {
-            val key = artistKey(track.artist, names)
-            songs.getOrPut(key) { ArrayList() }.add(track)
-            val list = artistAlbums.getOrPut(key) { ArrayList() }
-            if (list.lastOrNull() !== album) list.add(album)
-        }
+        val albumArtist = album.artist ?: continue
+        val key = artistKey(albumArtist, names)
+        artistNames.putIfAbsent(key, names.mainArtist(albumArtist))
+        songs.getOrPut(key) { ArrayList() }.addAll(album.tracks)
+        artistAlbums.getOrPut(key) { ArrayList() }.add(album)
     }
     return artistNames.map { (key, name) ->
         Artist(id = key, name = name, tracks = songs.getValue(key), albums = artistAlbums.getValue(key))
