@@ -265,10 +265,10 @@ private fun NowPlayingArtwork(
         slideInProgress = true
         try {
             // One image leaves completely before the single visible image changes.
-            offset.animateTo(direction * widthPx, tween(ARTWORK_SLIDE_MS, easing = PlayerEasing))
+            offset.animateTo(direction * widthPx.toFloat(), tween(ARTWORK_SLIDE_MS, easing = PlayerEasing))
             displayedArtwork = state.currentArtwork ?: state.artworkUri
             displayedEntryId = currentEntryId
-            offset.snapTo(-direction * widthPx)
+            offset.snapTo(-direction * widthPx.toFloat())
             offset.animateTo(0f, tween(ARTWORK_SLIDE_MS, easing = PlayerEasing))
         } finally {
             slideInProgress = false

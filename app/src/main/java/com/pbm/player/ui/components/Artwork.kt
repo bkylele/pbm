@@ -14,8 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
-import coil3.compose.LocalImageLoader
 import coil3.size.Scale
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -66,7 +66,7 @@ fun Artwork(
 fun PreloadArtwork(model: Any?, sizePx: Int) {
     if (model == null || sizePx <= 1) return
     val context = LocalContext.current
-    val imageLoader = LocalImageLoader.current
+    val imageLoader = SingletonImageLoader.get(context)
     LaunchedEffect(model, sizePx, imageLoader) {
         imageLoader.enqueue(
             ImageRequest.Builder(context)
