@@ -244,6 +244,7 @@ fun MusicApp(
             }
             composable(Routes.ALBUM) { entry ->
                 val album = entry.arguments?.getString(ARG_ID)?.let(library.library::album)
+                val albumContextName = album?.let { albumTitle(it) }
                 val artist = album?.takeUnless { it.hasVariousArtists }?.let { library.library.artistNamed(it.artist) }
                 val tracks = album?.tracks.orEmpty()
                 AlbumScreen(
@@ -251,9 +252,9 @@ fun MusicApp(
                     loading = library.isLoading || library.library.tracks.isEmpty(),
                     currentTrackId = currentTrackId,
                     onBack = navigateUp,
-                    onTrackClick = { index -> album?.let { playerViewModel.setPlaybackContextName(albumTitle(it)) }; playerViewModel.playTracks(tracks, index) },
-                    onShufflePlay = { album?.let { playerViewModel.setPlaybackContextName(albumTitle(it)) }; playerViewModel.shufflePlay(tracks) },
-                    onPlayAll = { album?.let { playerViewModel.setPlaybackContextName(albumTitle(it)) }; playerViewModel.playAll(tracks) },
+                    onTrackClick = { index -> albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playTracks(tracks, index) },
+                    onShufflePlay = { albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.shufflePlay(tracks) },
+                    onPlayAll = { albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playAll(tracks) },
                     onArtistClick = artist?.let { { openArtist(it) } },
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
@@ -264,6 +265,7 @@ fun MusicApp(
             }
             composable(Routes.ARTIST) { entry ->
                 val artist = entry.arguments?.getString(ARG_ID)?.let(library.library::artist)
+                val artistContextName = artist?.let { artistName(it) }
                 val tracks = artist?.tracks.orEmpty()
                 ArtistScreen(
                     artist = artist,
@@ -271,9 +273,9 @@ fun MusicApp(
                     currentTrackId = currentTrackId,
                     onBack = navigateUp,
                     onAlbumClick = openAlbum,
-                    onTrackClick = { index -> artist?.let { playerViewModel.setPlaybackContextName(artistName(it)) }; playerViewModel.playTracks(tracks, index) },
-                    onShufflePlay = { artist?.let { playerViewModel.setPlaybackContextName(artistName(it)) }; playerViewModel.shufflePlay(tracks) },
-                    onPlayAll = { artist?.let { playerViewModel.setPlaybackContextName(artistName(it)) }; playerViewModel.playAll(tracks) },
+                    onTrackClick = { index -> artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playTracks(tracks, index) },
+                    onShufflePlay = { artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.shufflePlay(tracks) },
+                    onPlayAll = { artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playAll(tracks) },
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
