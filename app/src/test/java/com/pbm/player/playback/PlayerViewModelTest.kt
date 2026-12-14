@@ -16,6 +16,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -118,6 +119,40 @@ class PlayerViewModelTest {
                 vm.state.value.currentArtwork == ArtworkSource.ImageFile(secondCover)
         }
         assertEquals(ArtworkSource.ImageFile(firstCover), vm.state.value.previous?.artwork)
+    }
+
+    @Test
+    fun skippingThroughThousandsOfSongsReusesQueueRows() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        val playlist = (0 until 2_048).map { index ->
+            val uri = Uri.parse("content://test/large/$index")
+            Track(uri.toString(), uri, "Song $index")
+        }
+        servicePlayer.setMediaItems(playlist.map { it.toMediaItem() }, 0, 0L)
+        waitUntil { vm.state.value.upcomingContext.size == playlist.lastIndex }
+        val initial = vm.state.value.upcomingContext
+
+        for (index in 1..5) {
+            vm.skipToNext()
+            waitUntil { vm.state.value.currentTrackId == playlist[index].id }
+            val upcoming = vm.state.value.upcomingContext
+            assertEquals(playlist.lastIndex - index, upcoming.size)
+            assertSame(initial[index], upcoming.first())
+            assertSame(initial.last(), upcoming.last())
+            assertEquals(playlist[index + 1].id, vm.state.value.next?.trackId)
+        }
+
+        servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
+        servicePlayer.seekTo(playlist.lastIndex, 0L)
+        waitUntil {
+            vm.state.value.currentTrackId == playlist.last().id && vm.state.value.repeatMode == RepeatMode.All
+        }
+        val wrapped = vm.state.value.upcomingContext
+        assertEquals(playlist.lastIndex, wrapped.size)
+        assertEquals(playlist.first().id, wrapped.first().trackId)
+        assertSame(initial.first(), wrapped[1])
+        assertSame(initial[initial.lastIndex - 1], wrapped.last())
     }
 
     @Test

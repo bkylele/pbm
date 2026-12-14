@@ -49,6 +49,16 @@ internal object QueueCommands {
 @OptIn(UnstableApi::class)
 internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callback, Player.Listener {
     private var aligning = false
+    private var indexedTimeline: Timeline? = null
+    private var manualIndices: List<Int> = emptyList()
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        // Source preparation updates durations and seekability, keeping the playlist entries.
+        // A playlist edit (including a restored queue) can move or replace any occurrence.
+        indexedTimeline = if (reason == Player.TIMELINE_CHANGE_REASON_SOURCE_UPDATE &&
+            indexedTimeline?.windowCount == timeline.windowCount
+        ) timeline else null
+    }
 
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
@@ -184,14 +194,19 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
         }
     }
 
-    private fun pendingIndices(): List<Int> = (0 until player.mediaItemCount).filter {
-        it != player.currentMediaItemIndex && player.getMediaItemAt(it).queueEntryId != null
+    private fun pendingIndices(): List<Int> {
+        val timeline = player.currentTimeline
+        // A nested move or removal can take effect before its listener callback is delivered.
+        if (indexedTimeline !== timeline) {
+            manualIndices = (0 until timeline.windowCount).filter { player.getMediaItemAt(it).queueEntryId != null }
+            indexedTimeline = timeline
+        }
+        val current = player.currentMediaItemIndex
+        return if (current in manualIndices) manualIndices.filterNot { it == current } else manualIndices
     }
 
     private fun pendingIndexOf(id: String?): Int? = id?.let {
-        (0 until player.mediaItemCount).firstOrNull { index ->
-            index != player.currentMediaItemIndex && player.getMediaItemAt(index).queueEntryId == id
-        }
+        pendingIndices().firstOrNull { index -> player.getMediaItemAt(index).queueEntryId == id }
     }
 
     private fun alignPending() {
@@ -209,13 +224,21 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
             pending = pendingIndices()
         }
 
-        val old = player.currentTimeline.playOrder(shuffled = true)
+        val timeline = player.currentTimeline
+        var next = player.currentMediaItemIndex
+        if (pending.all { index ->
+                next = timeline.getNextWindowIndex(next, Player.REPEAT_MODE_OFF, true)
+                next == index
+            }
+        ) return
+
+        val old = timeline.playOrder(shuffled = true)
         val pendingSet = pending.toSet()
         val order = old.filterNot { it in pendingSet }.toMutableList()
         val current = order.indexOf(player.currentMediaItemIndex)
         if (current < 0) return
         order.addAll(current + 1, pending)
-        if (order != old) player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
+        player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
     }
 }
 

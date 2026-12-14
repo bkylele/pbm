@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
+import com.pbm.player.data.ArtworkSource
 import com.pbm.player.data.Track
 import java.util.UUID
 
@@ -42,6 +43,18 @@ internal val MediaItem.queueEntryId: String? get() = mediaMetadata.extras?.getSt
 /** An occurrence, even when two songs have the same media ID. Untagged external items use a guarded index. */
 internal fun MediaItem.occurrenceId(index: Int): String =
     queueEntryId ?: mediaMetadata.extras?.getString(EXTRA_CONTEXT_ENTRY) ?: "external:$index:$mediaId"
+
+internal fun MediaItem.toQueueEntry(index: Int) = QueueEntry(
+    entryId = occurrenceId(index),
+    trackId = mediaId,
+    title = mediaMetadata.title?.toString().orEmpty(),
+    artist = mediaMetadata.artist?.toString(),
+    artwork = artworkSource(),
+)
+
+internal fun MediaItem.artworkSource(): ArtworkSource? =
+    mediaMetadata.artworkUri?.let(ArtworkSource::ImageFile)
+        ?: localConfiguration?.uri?.let(ArtworkSource::Embedded)
 
 private fun Track.extras(entryId: String?, playbackId: String): Bundle {
     return Bundle().apply {

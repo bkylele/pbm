@@ -10,14 +10,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.session.SessionCommand
 import com.pbm.player.data.Track
-import com.pbm.player.data.ArtworkSource
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -50,6 +49,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private val isPlaying = MutableStateFlow(false)
 
     private var controller: MediaController? = null
+    private var queueOrder: QueueOrder? = null
 
     // What the UI needs to animate a song change: the song and queue position it last saw.
     private var shownOccurrenceId: String? = null
@@ -64,14 +64,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private val pendingCommands = mutableListOf<(MediaController) -> Unit>()
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) =
+        private var playlistChanged = false
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            // Preparing a source can update its duration without changing the playlist order.
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) playlistChanged = true
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            val changed = playlistChanged
+            playlistChanged = false
             refresh(
-                newQueue = events.contains(Player.EVENT_TIMELINE_CHANGED),
-                updateQueue = events.containsAny(
-                    Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
-                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
-                ),
+                newQueue = changed,
+                reorderQueue = events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED),
             )
+        }
     }
 
     private val controllerFuture = MediaController.Builder(
@@ -93,7 +100,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             connected.addListener(listener)
             pendingCommands.forEach { it(connected) }
             pendingCommands.clear()
-            refresh(updateQueue = true)
+            refresh()
         }
         viewModelScope.launch { tickPosition() }
     }
@@ -215,76 +222,62 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     /** Copies the controller's current state into [state]. */
-    private fun refresh(newQueue: Boolean = false, updateQueue: Boolean = false) {
+    private fun refresh(newQueue: Boolean = false, reorderQueue: Boolean = false) {
         val player = controller ?: return
         val metadata = player.mediaMetadata
         val currentItem = player.currentMediaItem
-        updateSkipDirection(player, newQueue)
+        val index = player.currentMediaItemIndex
+        val entryId = currentItem?.occurrenceId(index)
+        val moved = index != shownIndex || entryId != shownOccurrenceId
+        val repeatMode = when (player.repeatMode) {
+            Player.REPEAT_MODE_ALL -> RepeatMode.All
+            Player.REPEAT_MODE_ONE -> RepeatMode.One
+            else -> RepeatMode.Off
+        }
+        val timeline = player.currentTimeline
+        val rebuildQueue = newQueue || reorderQueue || queueOrder?.size != timeline.windowCount
+        if (rebuildQueue) queueOrder = QueueOrder(timeline, player.shuffleModeEnabled)
+        updateSkipDirection(player, newQueue, index, entryId)
         isPlaying.value = player.isPlaying
         val old = _state.value
-        val (queued, upcomingContext) = if (updateQueue) upcoming(player) else old.queued to old.upcomingContext
+        val queueChanged = rebuildQueue || moved || repeatMode != old.repeatMode
+        val upcoming = if (queueChanged) queueOrder?.after(index, repeatMode == RepeatMode.All) else null
         _state.value = PlayerUiState(
-            queued = queued,
-            upcomingContext = upcomingContext,
-            upcomingArtwork = if (updateQueue) player.upcomingIndices(UPCOMING_PRELOAD_COUNT).mapNotNull {
-                artworkFor(player.getMediaItemAt(it))
+            queued = upcoming?.manual ?: old.queued,
+            upcomingContext = upcoming?.context ?: old.upcomingContext,
+            upcomingArtwork = if (queueChanged) player.upcomingIndices(UPCOMING_PRELOAD_COUNT).mapNotNull {
+                player.getMediaItemAt(it).artworkSource()
             } else old.upcomingArtwork,
             next = queueEntryAt(player, player.nextMediaItemIndex),
             previous = queueEntryAt(player, player.previousMediaItemIndex),
             upcomingContextName = old.upcomingContextName,
             currentTrackId = currentItem?.mediaId,
-            currentEntryId = currentItem?.occurrenceId(player.currentMediaItemIndex),
+            currentEntryId = entryId,
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
             album = metadata.albumTitle?.toString(),
             artworkUri = currentItem?.mediaMetadata?.artworkUri,
-            currentArtwork = currentItem?.let(::artworkFor),
+            currentArtwork = currentItem?.artworkSource(),
             isPlaying = !Util.shouldShowPlayButton(player),
             positionMs = player.currentPosition,
             durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L,
             maxSeekToPreviousPositionMs = player.maxSeekToPreviousPosition,
             shuffleEnabled = player.shuffleModeEnabled,
-            repeatMode = when (player.repeatMode) {
-                Player.REPEAT_MODE_ALL -> RepeatMode.All
-                Player.REPEAT_MODE_ONE -> RepeatMode.One
-                else -> RepeatMode.Off
-            },
+            repeatMode = repeatMode,
             skipDirection = skipDirection,
         )
     }
 
-    private fun upcoming(player: Player): Pair<List<QueueEntry>, List<QueueEntry>> {
-        val queued = mutableListOf<QueueEntry>()
-        val context = mutableListOf<QueueEntry>()
-        for (index in player.upcomingIndices()) {
-            val item = player.getMediaItemAt(index)
-            val entry = QueueEntry(item.occurrenceId(index), item.mediaId,
-                item.mediaMetadata.title?.toString().orEmpty(),
-                item.mediaMetadata.artist?.toString(),
-                artwork = artworkFor(item))
-            if (item.queueEntryId == null) context += entry else queued += entry
-        }
-        return queued to context
-    }
-
     private fun queueEntryAt(player: Player, index: Int): QueueEntry? {
         if (index !in 0 until player.mediaItemCount) return null
-        val item = player.getMediaItemAt(index)
-        return QueueEntry(item.occurrenceId(index), item.mediaId,
-            item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString(), artworkFor(item))
+        return player.getMediaItemAt(index).toQueueEntry(index)
     }
-
-    private fun artworkFor(item: MediaItem): ArtworkSource? =
-        item.mediaMetadata.artworkUri?.let(ArtworkSource::ImageFile)
-            ?: item.localConfiguration?.uri?.let(ArtworkSource::Embedded)
 
     /**
      * Sets [skipDirection] when the current song changed: Backward if the new song is the one
      * before the old in play order, else Forward (automatic advance, a new queue, ...).
      */
-    private fun updateSkipDirection(player: MediaController, newQueue: Boolean) {
-        val index = player.currentMediaItemIndex
-        val occurrenceId = player.currentMediaItem?.occurrenceId(index)
+    private fun updateSkipDirection(player: MediaController, newQueue: Boolean, index: Int, occurrenceId: String?) {
         if (occurrenceId != shownOccurrenceId) {
             val timeline = player.currentTimeline
             val shuffle = player.shuffleModeEnabled
