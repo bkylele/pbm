@@ -226,11 +226,11 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
 
         val timeline = player.currentTimeline
         var next = player.currentMediaItemIndex
-        if (pending.all { index ->
-                next = timeline.getNextWindowIndex(next, Player.REPEAT_MODE_OFF, true)
-                next == index
-            }
-        ) return
+        val shuffleAligned = pending.all { index ->
+            next = timeline.getNextWindowIndex(next, Player.REPEAT_MODE_OFF, true)
+            next == index
+        }
+        if (shuffleAligned) return
 
         val old = timeline.playOrder(shuffled = true)
         val pendingSet = pending.toSet()

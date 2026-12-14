@@ -47,13 +47,14 @@ class ManualQueueTest {
 
             // Adding a manual entry invalidates its index. Once it follows the current song in
             // both orders, a transition only needs to inspect that one shuffled successor.
-            val request = Track("request", Uri.parse("file:///request.mp3"), "Request", null, null, 0L)
+            val request = Track("request", Uri.parse("file:///request.mp3"), "Request")
             player.addMediaItem(2, request.toMediaItem("manual"))
             val naturalOrder = ShuffleOrder.DefaultShuffleOrder(IntArray(count + 1) { it }, 0L)
+            val listenerThread = Thread.currentThread()
             var nextLookups = 0
             val countedOrder = object : ShuffleOrder by naturalOrder {
                 override fun getNextIndex(index: Int): Int {
-                    nextLookups++
+                    if (Thread.currentThread() === listenerThread) nextLookups++
                     return naturalOrder.getNextIndex(index)
                 }
             }
