@@ -9,6 +9,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
@@ -40,12 +43,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -78,6 +82,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Full-screen now playing. Gestures (see [PlayerGestures]): the artwork reacts to tap, double
@@ -120,7 +125,7 @@ fun NowPlayingScreen(
     val closes = gestures.nowPlayingSwipeDown == PlayerGestureAction.ClosePlayer
     // Like Spotify and YouTube Music, the screen takes on the artwork's color, fading from one
     // song's color to the next. Read only while drawing, so the fade doesn't recompose the screen.
-    val artworkColor = rememberArtworkColor(state.artworkData ?: state.artworkUri)
+    val artworkColor = rememberArtworkColor(state.currentArtwork ?: state.artworkUri)
     val tint = animateColorAsState(
         targetValue = artworkColor ?: MaterialTheme.colorScheme.primaryContainer,
         animationSpec = tween(COLOR_FADE_MS),
@@ -205,8 +210,6 @@ private const val CLOSE_DRAG_FRACTION = 0.25f
 private const val SWIPE_DRAG_FRACTION = 0.3f
 
 /** What the cover shows; [id] decides when it counts as a different song worth animating. */
-private data class ArtworkFace(val id: String?, val model: Any?)
-
 /**
  * The large rounded cover. The gestures live on a fixed outer box so they keep working while
  * the artwork inside slides to the next song; the artwork follows the finger while swiping and
@@ -236,13 +239,17 @@ private fun NowPlayingArtwork(
         label = "artworkPlaying",
     )
     val artworkShape = RoundedCornerShape(16.dp)
-    val peekEntry = if (state.repeatMode == RepeatMode.One) null
-    else state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull()
-    val peekDirection = when {
-        gestures.artworkSwipeLeft == PlayerGestureAction.Next -> -1
-        gestures.artworkSwipeRight == PlayerGestureAction.Next -> 1
-        else -> 0
-    }
+    val leftAction by rememberUpdatedState(gestures.artworkSwipeLeft)
+    val rightAction by rememberUpdatedState(gestures.artworkSwipeRight)
+    var cardTransition by remember { mutableStateOf(false) }
+    var outgoingArtwork by remember { mutableStateOf<Any?>(null) }
+    var pinnedPreview by remember { mutableStateOf<com.pbm.player.playback.QueueEntry?>(null) }
+    val isRepeatOne = state.repeatMode == RepeatMode.One
+    val nextEntry = if (isRepeatOne) null else state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull()
+    val previousEntry = if (isRepeatOne) null else state.previous
+    val flingPx = with(LocalDensity.current) { 800.dp.toPx() }
+    val currentId = state.currentTrackId
+    val latestCurrentId by rememberUpdatedState(currentId)
 
     fun flashBadge() {
         badgeShowsPlay = !isPlaying // The icon of what the tap is about to do.
@@ -257,13 +264,51 @@ private fun NowPlayingArtwork(
     Box(
         modifier = modifier
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
-            .horizontalSwipe(
-                offset = offset,
-                canSwipeLeft = gestures.artworkSwipeLeft != none,
-                canSwipeRight = gestures.artworkSwipeRight != none,
-                thresholdFraction = SWIPE_DRAG_FRACTION,
-                onSwipeLeft = { onAction(gestures.artworkSwipeLeft) },
-                onSwipeRight = { onAction(gestures.artworkSwipeRight) },
+            .draggable(
+                state = rememberDraggableState { delta ->
+                    offset.dragBy(
+                        delta,
+                        min = if (gestures.artworkSwipeLeft != none) -widthPx.toFloat() else 0f,
+                        max = if (gestures.artworkSwipeRight != none) widthPx.toFloat() else 0f,
+                    )
+                },
+                orientation = Orientation.Horizontal,
+                onDragStopped = { velocity ->
+                    val fling = abs(velocity) > flingPx
+                    val towardLeft = if (fling) velocity < 0f else offset.value < 0f
+                    val action = if (towardLeft) leftAction else rightAction
+                    val commits = action != none && (fling || abs(offset.value) > SWIPE_DRAG_FRACTION * widthPx)
+                    // Previous restarts the current track after three seconds; keep its art centered.
+                    val restartsCurrent = action == PlayerGestureAction.Previous && state.positionMs > PREVIOUS_RESTART_THRESHOLD_MS
+                    val targetEntry = when (action) {
+                        PlayerGestureAction.Next -> nextEntry
+                        PlayerGestureAction.Previous -> previousEntry
+                        else -> null
+                    }
+                    if (commits && !restartsCurrent && targetEntry != null && targetEntry.trackId != currentId) {
+                        cardTransition = true
+                        outgoingArtwork = state.currentArtwork ?: state.artworkUri
+                        pinnedPreview = targetEntry
+                        scope.launch {
+                            offset.animateTo(if (towardLeft) -widthPx.toFloat() else widthPx.toFloat())
+                            onAction(action)
+                            withTimeoutOrNull(1_200) {
+                                while (latestCurrentId == currentId) delay(16)
+                            }
+                            if (latestCurrentId == currentId) {
+                                offset.springBack()
+                            } else {
+                                offset.snapToAndWait(0f)
+                            }
+                            pinnedPreview = null
+                            outgoingArtwork = null
+                            cardTransition = false
+                        }
+                    } else {
+                        offset.springBack()
+                        if (commits) onAction(action)
+                    }
+                },
             )
             .tapGestures(
                 onTap = gestures.artworkTap.takeIf { it != none }?.let { action ->
@@ -281,20 +326,28 @@ private fun NowPlayingArtwork(
                 },
             ),
     ) {
-        if (peekEntry?.artwork != null && peekDirection != 0) {
+        val preview = if (cardTransition) pinnedPreview else if (offset.value == 0f) {
+            nextEntry
+        } else if (offset.value < 0f) {
+            if (leftAction == PlayerGestureAction.Next) nextEntry else previousEntry
+        } else {
+            if (rightAction == PlayerGestureAction.Next) nextEntry else previousEntry
+        }
+        if (preview?.artwork != null) {
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val progress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
-                    val draggingNext = if (offset.value < 0f) peekDirection == -1 else peekDirection == 1
-                    val enteringFrom = -peekDirection
-                    translationX = if (draggingNext) enteringFrom * size.width * (1f - progress) else enteringFrom * size.width
-                    scaleX = 0.94f
+                    // The next cover is already loaded directly under the current one. It becomes
+                    // visible only as the front card moves away from the finger.
+                    val dragProgress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
+                    val enteringFrom = if (offset.value < 0f) -1f else 1f
+                    translationX = enteringFrom * size.width * 0.035f * dragProgress
+                    scaleX = 1f - 0.06f * dragProgress
                     scaleY = scaleX
-                    rotationZ = enteringFrom * CARD_STACK_TILT
+                    rotationZ = enteringFrom * CARD_STACK_TILT * dragProgress
                 },
             ) {
                 Artwork(
-                    model = peekEntry.artwork,
+                    model = preview.artwork,
                     modifier = Modifier.matchParentSize().clip(artworkShape),
                     contentDescription = null,
                     crossfade = false,
@@ -309,19 +362,16 @@ private fun NowPlayingArtwork(
                 translationX = offset.value
                 scaleX = playScale * (1f - SWIPE_SHRINK * progress)
                 scaleY = scaleX
-                alpha = 1f - SWIPE_FADE * progress
+                rotationZ = (if (offset.value < 0f) -1f else 1f) * CARD_STACK_TILT * progress
                 shape = artworkShape
                 shadowElevation = (PAUSED_SHADOW + (PLAYING_SHADOW - PAUSED_SHADOW) * playing.value).dp.toPx()
             },
         ) {
-            ArtworkCardTransition(
-                face = ArtworkFace(
-                    state.currentTrackId,
-                    peekEntry?.takeIf { it.trackId == state.currentTrackId }?.artwork
-                        ?: state.artworkData ?: state.artworkUri,
-                ),
-                direction = state.skipDirection,
-                modifier = Modifier.fillMaxSize(),
+            Artwork(
+                model = if (cardTransition) outgoingArtwork else state.currentArtwork ?: state.artworkUri,
+                modifier = Modifier.fillMaxSize().clip(artworkShape),
+                contentDescription = stringResource(R.string.player_artwork),
+                crossfade = false,
             )
         }
         Box(
@@ -346,86 +396,7 @@ private fun NowPlayingArtwork(
     }
 }
 
-/** The incoming cover waits behind the current one, then slides into its place like a card deck. */
-@Composable
-private fun ArtworkCardTransition(
-    face: ArtworkFace,
-    direction: SkipDirection,
-    modifier: Modifier = Modifier,
-) {
-    val progress = remember { Animatable(1f) }
-    var front by remember { mutableStateOf(face) }
-    var leaving by remember { mutableStateOf<ArtworkFace?>(null) }
-    var travelDirection by remember { mutableIntStateOf(1) }
-    val shape = RoundedCornerShape(16.dp)
-
-    // Artwork data may resolve after the track changes. Update it without restarting the motion.
-    SideEffect {
-        if (front.id == face.id && front.model == null && face.model != null) front = face
-    }
-
-    LaunchedEffect(face.id) {
-        if (front.id != face.id) {
-            leaving = front
-            front = face
-            travelDirection = if (direction == SkipDirection.Forward) 1 else -1
-            progress.snapTo(0f)
-            progress.animateTo(1f, tween(SKIP_ANIMATION_MS, easing = PlayerEasing))
-            leaving = null
-        }
-    }
-
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val amount = 1f - progress.value
-                    translationX = travelDirection * size.width * CARD_STACK_PEEK * amount
-                    translationY = size.height * CARD_STACK_DROP * amount
-                    rotationZ = travelDirection * CARD_STACK_TILT * amount
-                    scaleX = CARD_STACK_SCALE + (1f - CARD_STACK_SCALE) * progress.value
-                    scaleY = scaleX
-                },
-        ) {
-            Artwork(
-                model = front.model,
-                modifier = Modifier.matchParentSize().clip(shape),
-                contentDescription = stringResource(R.string.player_artwork),
-                crossfade = false,
-            )
-        }
-        leaving?.let { oldFace ->
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val amount = progress.value
-                        translationX = -travelDirection * size.width * amount
-                        translationY = -size.height * CARD_EXIT_LIFT * amount
-                        rotationZ = -travelDirection * CARD_EXIT_TILT * amount
-                        scaleX = 1f - CARD_EXIT_SHRINK * amount
-                        scaleY = scaleX
-                    },
-            ) {
-                Artwork(
-                    model = oldFace.model,
-                    modifier = Modifier.matchParentSize().clip(shape),
-                    contentDescription = null,
-                    crossfade = false,
-                )
-            }
-        }
-    }
-}
-
-private const val CARD_STACK_PEEK = 0.28f
-private const val CARD_STACK_DROP = 0.035f
 private const val CARD_STACK_TILT = 5f
-private const val CARD_STACK_SCALE = 0.94f
-private const val CARD_EXIT_LIFT = 0.025f
-private const val CARD_EXIT_TILT = 9f
-private const val CARD_EXIT_SHRINK = 0.06f
 
 private val BADGE_SIZE = 72.dp
 private const val BADGE_MIN_SCALE = 0.6f
@@ -433,7 +404,7 @@ private const val BADGE_IN_MS = 180
 private const val BADGE_HOLD_MS = 250L
 private const val BADGE_OUT_MS = 350
 private const val SWIPE_SHRINK = 0.08f
-private const val SWIPE_FADE = 0.3f
+private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
 
 /** Title/artist, seek bar and transport controls. */
 @Composable

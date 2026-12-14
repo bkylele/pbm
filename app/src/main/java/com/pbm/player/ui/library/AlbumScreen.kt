@@ -23,7 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +44,6 @@ import com.pbm.player.ui.components.FastScrollbar
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
-import kotlinx.coroutines.launch
 
 /**
  * One album: its cover, title, artist and year, Shuffle / Play, and every song of the album
@@ -73,12 +71,11 @@ fun AlbumScreen(
     onQueueAlbum: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     DetailScaffold(
         title = "",
         loading = loading,
         onBack = onBack,
-        modifier = modifier.observeTopEdgeTap { scope.launch { listState.animateScrollToItem(0) } },
+        modifier = modifier,
         contentPadding = contentPadding,
         content = album?.let {
             {

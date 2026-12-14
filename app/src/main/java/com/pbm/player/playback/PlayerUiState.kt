@@ -16,10 +16,10 @@ data class PlayerUiState(
     val title: String? = null,
     val artist: String? = null,
     val album: String? = null,
-    /** Encoded embedded artwork (JPEG/PNG bytes) of the current item, if any. */
-    val artworkData: ByteArray? = null,
-    /** Image file of the current item, used when there is no embedded [artworkData]. */
+    /** Image file of the current item, used when its media item has an artwork URI. */
     val artworkUri: android.net.Uri? = null,
+    /** Artwork resolved from the current media item, matching [currentTrackId] exactly. */
+    val currentArtwork: ArtworkSource? = null,
     /** True when the play/pause button should show "pause" (playing or about to play). */
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
@@ -35,6 +35,8 @@ data class PlayerUiState(
     /** Manually queued songs, followed in playback by the remaining album or library selection. */
     val queued: List<QueueEntry> = emptyList(),
     val upcomingContext: List<QueueEntry> = emptyList(),
+    /** The immediately previous item in the controller's playback order, when available. */
+    val previous: QueueEntry? = null,
     /** Name of the source whose remaining tracks follow manually queued songs. */
     val upcomingContextName: String? = null,
 ) {

@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
@@ -205,33 +206,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         if (connected != null) command(connected) else pendingCommands += command
     }
 
-    /**
-     * [data], or the array already in [state] if it holds the same picture. Arrays compare by
-     * identity, so a fresh copy of the same artwork (the player hands out new metadata objects on
-     * many updates) would make the screens reload and flash the picture; this keeps it steady.
-     */
-    private fun stableArtwork(data: ByteArray?): ByteArray? {
-        val shown = _state.value.artworkData
-        return if (shown != null && data != null && (shown === data || shown.contentEquals(data))) shown else data
-    }
-
     /** Copies the controller's current state into [state]. */
     private fun refresh(newQueue: Boolean = false, updateQueue: Boolean = false) {
         val player = controller ?: return
         val metadata = player.mediaMetadata
+        val currentItem = player.currentMediaItem
         updateSkipDirection(player, newQueue)
         isPlaying.value = player.isPlaying
         val (queued, upcomingContext) = if (updateQueue) upcoming(player) else _state.value.let { it.queued to it.upcomingContext }
         _state.value = PlayerUiState(
             queued = queued,
             upcomingContext = upcomingContext,
+            previous = previous(player),
             upcomingContextName = _state.value.upcomingContextName,
-            currentTrackId = player.currentMediaItem?.mediaId,
+            currentTrackId = currentItem?.mediaId,
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
             album = metadata.albumTitle?.toString(),
-            artworkData = stableArtwork(metadata.artworkData),
-            artworkUri = metadata.artworkUri,
+            artworkUri = currentItem?.mediaMetadata?.artworkUri,
+            currentArtwork = currentItem?.let(::artworkFor),
             isPlaying = !Util.shouldShowPlayButton(player),
             positionMs = player.currentPosition,
             durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L,
@@ -253,12 +246,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             val entry = QueueEntry(item.occurrenceId(index), item.mediaId,
                 item.mediaMetadata.title?.toString().orEmpty(),
                 item.mediaMetadata.artist?.toString(),
-                artwork = item.mediaMetadata.artworkUri?.let(ArtworkSource::ImageFile)
-                    ?: item.localConfiguration?.uri?.let(ArtworkSource::Embedded))
+                artwork = artworkFor(item))
             if (item.queueEntryId == null) context += entry else queued += entry
         }
         return queued to context
     }
+
+    private fun previous(player: Player): QueueEntry? {
+        val index = player.currentTimeline.getPreviousWindowIndex(
+            player.currentMediaItemIndex,
+            player.repeatMode,
+            player.shuffleModeEnabled,
+        )
+        if (index !in 0 until player.mediaItemCount) return null
+        val item = player.getMediaItemAt(index)
+        return QueueEntry(item.occurrenceId(index), item.mediaId,
+            item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString(), artworkFor(item))
+    }
+
+    private fun artworkFor(item: MediaItem): ArtworkSource? =
+        item.mediaMetadata.artworkUri?.let(ArtworkSource::ImageFile)
+            ?: item.localConfiguration?.uri?.let(ArtworkSource::Embedded)
 
     /**
      * Sets [skipDirection] when the current song changed: Backward if the new song is the one

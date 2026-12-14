@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.HorizontalDivider
@@ -74,13 +75,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.BackHandler
 import com.pbm.player.R
 import com.pbm.player.data.Album
@@ -98,7 +99,6 @@ import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
-import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /**
@@ -127,6 +127,8 @@ fun LibraryScreen(
     contentPadding: PaddingValues = PaddingValues(),
     topBarActions: @Composable RowScope.() -> Unit = {},
     onSettings: () -> Unit = {},
+    pagerState: PagerState = rememberPagerState { LibraryTab.entries.size },
+    tabsAtBottom: Boolean = false,
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
     trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
@@ -156,14 +158,16 @@ fun LibraryScreen(
     BackHandler(enabled = selectionActive, onBack = ::clearSelection)
     LaunchedEffect(state.library) { clearSelection() }
     // Side insets (navigation bar or camera cutout in landscape) for everything; the top bar
-    // handles the status bar, and the parent passes the bottom inset in contentPadding.
+    // handles the status bar, while the parent keeps the bottom stack outside this viewport.
     Column(modifier = modifier
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-        .observeTopEdgeTap { topScrollRequest++ }) {
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         TopAppBar(
             title = {
                 if (selectionActive) Text(pluralStringResource(R.plurals.library_selection_count, selectedIds.size, selectedIds.size))
-                else Text(state.folderName ?: stringResource(R.string.library_default_title))
+                else Text(
+                    state.folderName ?: stringResource(R.string.library_default_title),
+                    modifier = Modifier.clickable(onClickLabel = stringResource(R.string.library_scroll_to_top)) { topScrollRequest++ },
+                )
             },
             actions = {
                 if (selectionActive) {
@@ -220,18 +224,10 @@ fun LibraryScreen(
                     ErrorState(state.errorMessage.orEmpty(), onRescan, onChooseFolder, fill, contentPadding)
                 LibraryBody.NoTracks -> NoTracksState(onChooseFolder, fill, contentPadding)
                 LibraryBody.Tabs -> Column(fill) {
-                    val pagerState = rememberPagerState { LibraryTab.entries.size }
-                    val pagerScope = rememberCoroutineScope()
-                    val showAlbumsFromSeparator: () -> Unit = remember(pagerState, pagerScope) {
-                        {
-                            pagerScope.launch { pagerState.animateScrollToPage(LibraryTab.Albums.ordinal) }
-                            Unit
-                        }
-                    }
                     LaunchedEffect(pagerState.currentPage) {
                         if (selectionTab != null && LibraryTab.entries[pagerState.currentPage] != selectionTab) clearSelection()
                     }
-                    LibraryTabRow(pagerState)
+                    if (!tabsAtBottom) LibraryTabRow(pagerState)
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
@@ -251,7 +247,6 @@ fun LibraryScreen(
                                 onSortChange = onSongSortChange,
                                 contentPadding = contentPadding,
                                 topScrollRequest = topScrollRequest,
-                                onSeparatorSwipe = showAlbumsFromSeparator,
                                 selectionMode = selectionTab == LibraryTab.Songs,
                                 selectedIds = selectedIds,
                                 onToggleSelection = { toggleSelection(LibraryTab.Songs, it) },
@@ -393,9 +388,9 @@ enum class LibraryTab(@param:StringRes val title: Int) {
 }
 
 @Composable
-private fun LibraryTabRow(pagerState: PagerState) {
+fun LibraryTabRow(pagerState: PagerState, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
+    PrimaryTabRow(selectedTabIndex = pagerState.currentPage, modifier = modifier) {
         LibraryTab.entries.forEachIndexed { index, tab ->
             Tab(
                 selected = pagerState.currentPage == index,
@@ -421,17 +416,17 @@ private fun SongsTab(
     onSortChange: (SortOrder<SongSortKey>) -> Unit,
     contentPadding: PaddingValues,
     topScrollRequest: Int,
-    onSeparatorSwipe: () -> Unit,
     selectionMode: Boolean,
     selectedIds: Set<String>,
     onToggleSelection: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) listState.animateScrollToItem(0) }
+    Column(Modifier.fillMaxSize()) {
     PullToRefreshBox(
         isRefreshing = state.isRefreshing,
         onRefresh = onRescan,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxWidth().weight(1f),
     ) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
@@ -443,17 +438,8 @@ private fun SongsTab(
                     },
                 )
             }
-            stickyHeader(key = "play_buttons", contentType = "sticky_controls") {
-                PlayButtons(
-                    onShufflePlay = onShufflePlay,
-                    onPlay = onPlayAll,
-                    modifier = Modifier.background(MaterialTheme.colorScheme.surface),
-                )
-            }
             itemsIndexed(state.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-                Column(
-                    if (index < state.tracks.lastIndex) Modifier.separatorSwipe(onSeparatorSwipe) else Modifier,
-                ) {
+                Column {
                     TrackRow(
                         track = track,
                         isCurrent = track.id == currentTrackId,
@@ -474,18 +460,20 @@ private fun SongsTab(
                 }
             }
         }
-        // The first song is item 2 after the count/sort header and sticky play controls.
+        // The first song follows the single count/sort header.
         FastScrollbar(
             target = rememberFastScrollTarget(listState),
             modifier = Modifier.matchParentSize(),
             contentPadding = contentPadding,
             sectionLabel = { index ->
-                state.tracks.getOrNull(index - 2)?.let {
+                state.tracks.getOrNull(index - 1)?.let {
                     sectionLabel(it, state.songSort.key, state.library.artistNames, state.library.titleSortPrefixes)
                 }
             },
         )
     }
+    }
+    CompactPlayButtons(onShufflePlay, onPlayAll, Modifier.align(Alignment.End))
     }
 }
 
@@ -623,41 +611,24 @@ fun LibraryHeader(
     )
 }
 
-/** Lets a horizontal swipe beginning beside a divider change tabs without expanding every row. */
-private fun Modifier.separatorSwipe(onSwipe: () -> Unit): Modifier = pointerInput(onSwipe) {
-    val zone = 16.dp.toPx()
-    val dividerStart = 72.dp.toPx()
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val down = event.changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
-            if (down.position.y < size.height - zone || down.position.x < dividerStart) continue
-
-            val pointerId = down.id
-            var previous = down.position
-            var distanceX = 0f
-            var distanceY = 0f
-            var horizontal = false
-            while (true) {
-                val next = awaitPointerEvent(PointerEventPass.Initial)
-                val change = next.changes.firstOrNull { it.id == pointerId } ?: break
-                if (!change.pressed) {
-                    if (horizontal) onSwipe()
-                    break
-                }
-                val delta = change.position - previous
-                previous = change.position
-                distanceX += delta.x
-                distanceY += delta.y
-                if (!horizontal) {
-                    if (abs(distanceX) > viewConfiguration.touchSlop && abs(distanceX) > abs(distanceY)) {
-                        horizontal = true
-                    } else if (abs(distanceY) > viewConfiguration.touchSlop) {
-                        break // Leave vertical movement to the song list.
-                    }
-                }
-                if (horizontal) change.consume()
-            }
+@Composable
+private fun CompactPlayButtons(onShufflePlay: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onShufflePlay,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+        ) {
+            Icon(Icons.Rounded.Shuffle, contentDescription = stringResource(R.string.library_shuffle), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        IconButton(
+            onClick = onPlay,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+        ) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.library_play), tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
 }

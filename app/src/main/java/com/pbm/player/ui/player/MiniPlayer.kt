@@ -116,7 +116,7 @@ fun MiniPlayer(
                 AnimatedContent(
                     targetState = MiniFace(
                         state.currentTrackId,
-                        state.artworkData ?: state.artworkUri,
+                        state.currentArtwork ?: state.artworkUri,
                         state.title,
                         state.artist,
                     ),

@@ -110,8 +110,8 @@ class ScreenRenderTest {
             )
         }
         compose.onNodeWithText("${state.tracks.size} songs").assertIsDisplayed()
-        compose.onNodeWithText("Shuffle").performClick()
-        compose.onNodeWithText("Play").performClick()
+        compose.onNodeWithContentDescription("Shuffle").performClick()
+        compose.onNodeWithContentDescription("Play").performClick()
         compose.onNodeWithText(state.tracks[0].title).performClick()
         assertEquals(true, shuffled)
         assertEquals(true, playedAll)
@@ -305,10 +305,8 @@ class ScreenRenderTest {
     @Test
     fun nowPlaying() {
         val actions = RecordingActions()
-        // Created once: artwork bytes are compared by identity, as they would be in the app.
-        val withArtwork = playing.copy(artworkData = sampleArtwork())
         render("now_playing", darkTheme = true, waitForImages = true) {
-            NowPlayingScreen(state = withArtwork, actions = actions, onCollapse = {})
+            NowPlayingScreen(state = playing, actions = actions, onCollapse = {})
         }
         // By default only shuffle and repeat are buttons; the artwork's gestures do the rest, and
         // screen readers get them as actions on the title.
@@ -353,17 +351,10 @@ class ScreenRenderTest {
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     fun nowPlayingLandscape() {
         render("now_playing_landscape", darkTheme = false) {
-            NowPlayingScreen(state = playing.copy(artworkData = sampleArtwork()), actions = NoOpPlayerActions, onCollapse = {})
+            NowPlayingScreen(state = playing, actions = NoOpPlayerActions, onCollapse = {})
         }
         compose.onNodeWithContentDescription("Shuffle").assertIsDisplayed()
         compose.onNodeWithContentDescription("Repeat").assertIsDisplayed()
-    }
-
-    /** A small PNG standing in for embedded album art. */
-    private fun sampleArtwork(): ByteArray {
-        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-        for (x in 0 until 64) for (y in 0 until 64) bitmap.setPixel(x, y, android.graphics.Color.rgb(x * 4, 80, y * 4))
-        return java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     }
 
     @Test

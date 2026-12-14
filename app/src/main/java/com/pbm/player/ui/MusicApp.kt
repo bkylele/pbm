@@ -10,11 +10,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -28,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,6 +57,8 @@ import com.pbm.player.ui.diagnostics.RefreshCrashReportsOnStart
 import com.pbm.player.ui.library.AlbumScreen
 import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
+import com.pbm.player.ui.library.LibraryTab
+import com.pbm.player.ui.library.LibraryTabRow
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.library.albumTitle
 import com.pbm.player.ui.library.artistName
@@ -129,6 +131,9 @@ fun MusicApp(
     val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val showMiniPlayer = hasTrack && backStackEntry?.destination?.route !in setOf(Routes.NOW_PLAYING, Routes.SETTINGS)
+    val libraryPagerState = rememberPagerState { LibraryTab.entries.size }
+    val showLibraryTabs = backStackEntry?.destination?.route == Routes.LIBRARY &&
+        library.folderName != null && !library.isLoading && library.errorMessage == null && library.tracks.isNotEmpty()
 
     // After Android recreates the app, the back stack can reopen on Now Playing before the saved
     // queue is back, or with none at all: return to the library if no song shows up soon.
@@ -176,38 +181,35 @@ fun MusicApp(
     }
 
     Scaffold(
-        // Each screen handles its own insets; the mini player pads for the navigation bar and cutouts.
+        // Screens handle their top insets; the shared bottom stack reserves the bottom and side insets.
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            AnimatedVisibility(
-                visible = showMiniPlayer,
-                enter = slideInVertically(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate)) { it } + fadeIn(),
-                exit = slideOutVertically(tween(MOTION_MEDIUM, easing = EmphasizedAccelerate)) { it } + fadeOut(),
-            ) {
-                MiniPlayer(
-                    state = playerState.value,
-                    actions = playerViewModel,
-                    onClick = openNowPlaying,
-                    gestures = activeGestures,
-                    buttons = activeButtons,
-                    modifier = Modifier
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                        .padding(bottom = 8.dp),
-                )
+            if (showMiniPlayer || showLibraryTabs) {
+                Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+                    AnimatedVisibility(
+                        visible = showMiniPlayer,
+                        enter = slideInVertically(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate)) { it } + fadeIn(),
+                        exit = slideOutVertically(tween(MOTION_MEDIUM, easing = EmphasizedAccelerate)) { it } + fadeOut(),
+                    ) {
+                        MiniPlayer(
+                            state = playerState.value,
+                            actions = playerViewModel,
+                            onClick = openNowPlaying,
+                            gestures = activeGestures,
+                            buttons = activeButtons,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    if (showLibraryTabs) LibraryTabRow(libraryPagerState)
+                }
             }
         },
     ) { innerPadding ->
-        // Lists scroll under the mini player (when shown) and the navigation bar, but can still
-        // scroll their last item above both.
-        val bottomPadding = @Composable {
-            val navigationBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            PaddingValues(bottom = maxOf(innerPadding.calculateBottomPadding(), navigationBarPadding))
-        }
         NavHost(
             navController = navController,
             startDestination = Routes.LIBRARY,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding()),
             enterTransition = Transitions.enter,
             exitTransition = Transitions.exit,
             popEnterTransition = Transitions.popEnter,
@@ -229,7 +231,9 @@ fun MusicApp(
                     onSongSortChange = libraryViewModel::setSongSort,
                     onAlbumSortChange = libraryViewModel::setAlbumSort,
                     onArtistSortChange = libraryViewModel::setArtistSort,
-                    contentPadding = bottomPadding(),
+                    contentPadding = PaddingValues(),
+                    pagerState = libraryPagerState,
+                    tabsAtBottom = true,
                     topBarActions = { CrashReportsMenu(crashReportsViewModel) },
                     onSettings = { navController.navigate(Routes.SETTINGS) },
                     onTrackSwipe = trackSwipe,
@@ -261,7 +265,7 @@ fun MusicApp(
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
                     onQueueAlbum = { playerViewModel.enqueueAll(tracks) },
-                    contentPadding = bottomPadding(),
+                    contentPadding = PaddingValues(),
                 )
             }
             composable(Routes.ARTIST) { entry ->
@@ -280,7 +284,7 @@ fun MusicApp(
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
-                    contentPadding = bottomPadding(),
+                    contentPadding = PaddingValues(),
                 )
             }
             composable(Routes.NOW_PLAYING) {

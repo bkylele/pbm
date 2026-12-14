@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.media3.common.Player
 import com.pbm.player.data.Track
+import com.pbm.player.data.ArtworkSource
 import com.pbm.player.testing.startBindablePlaybackService
 import java.io.File
 import org.junit.After
@@ -93,6 +94,22 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.repeatMode == RepeatMode.One }
         vm.toggleShuffle()
         waitUntil { vm.state.value.shuffleEnabled }
+    }
+
+    @Test
+    fun artworkSourceTracksTheActiveMediaItem() {
+        val firstCover = Uri.parse("content://test/covers/first.jpg")
+        val secondCover = Uri.parse("content://test/covers/second.jpg")
+        val playlist = listOf(tracks[0].copy(artworkUri = firstCover), tracks[1].copy(artworkUri = secondCover))
+        val vm = newViewModel()
+        vm.playTracks(playlist, 0)
+        waitUntil { vm.state.value.currentArtwork == ArtworkSource.ImageFile(firstCover) }
+
+        servicePlayer.seekTo(1, 0L)
+        waitUntil {
+            vm.state.value.currentTrackId == playlist[1].id &&
+                vm.state.value.currentArtwork == ArtworkSource.ImageFile(secondCover)
+        }
     }
 
     @Test
