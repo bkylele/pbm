@@ -1,6 +1,7 @@
 package com.pbm.player.playback
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.FlagSet
 import androidx.media3.common.MediaItem
@@ -8,6 +9,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder
+import androidx.media3.session.MediaSession
 import com.pbm.player.data.Track
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -20,6 +22,46 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ManualQueueTest {
+    @Test
+    fun aHistoryJumpThroughAnUnchangedShuffleKeepsTheNativePlaylist() {
+        val app = RuntimeEnvironment.getApplication()
+        val player = ExoPlayer.Builder(app).build()
+        val history = PlaybackHistory()
+        val queue = ManualQueue(player, history)
+        player.addListener(queue)
+        val session = MediaSession.Builder(app, player).setCallback(queue).build()
+        val controller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+            app.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true,
+        )
+        try {
+            val items = List(4) { Track("song-$it", Uri.parse("file:///song-$it.mp3"), "Song $it").toMediaItem() }
+            player.setMediaItems(items, 1, 0L)
+            player.setShuffleOrder(CurrentFirstShuffleOrder.of(listOf(2, 0, 3, 1)))
+            player.shuffleModeEnabled = true
+            player.repeatMode = Player.REPEAT_MODE_ALL
+            player.seekToNextMediaItem()
+            player.seekToNextMediaItem()
+            assertEquals(listOf("song-1", "song-2"), history.visits.value.map { it.track.id })
+
+            fun tap(id: String) {
+                queue.onCustomCommand(session, controller, QueueCommands.seek, Bundle().apply {
+                    putString(QueueCommands.ENTRY, id)
+                })
+            }
+            tap(history.visits.value.first().entryId)
+            assertEquals(1, player.currentMediaItemIndex)
+            assertEquals(4, player.mediaItemCount)
+            assertEquals(emptyList<HistoryVisit>(), history.visits.value)
+            // A subsequent forward tap records the departure normally after the rewind.
+            tap(items[3].occurrenceId(3))
+            assertEquals(3, player.currentMediaItemIndex)
+            assertEquals(listOf("song-1"), history.visits.value.map { it.track.id })
+        } finally {
+            session.release()
+            player.release()
+        }
+    }
+
     @Test
     fun skipsAndSourceUpdatesReuseTheManualEntryIndex() {
         val player = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).build()

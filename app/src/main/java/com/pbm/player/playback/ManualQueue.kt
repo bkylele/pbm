@@ -28,6 +28,7 @@ internal object QueueCommands {
     val moveContext = SessionCommand("com.pbm.player.MOVE_CONTEXT", Bundle.EMPTY)
     val remove = SessionCommand("com.pbm.player.REMOVE_QUEUED", Bundle.EMPTY)
     val clear = SessionCommand("com.pbm.player.CLEAR_QUEUE", Bundle.EMPTY)
+    val seek = SessionCommand("com.pbm.player.SEEK_QUEUE_ENTRY", Bundle.EMPTY)
 
     const val TRACK = "track"
     const val TRACKS = "tracks"
@@ -47,10 +48,30 @@ internal object QueueCommands {
 
 /** Native playlist entries tagged with an occurrence ID play before the remaining album or list. */
 @OptIn(UnstableApi::class)
-internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callback, Player.Listener {
+internal class ManualQueue(
+    private val player: ExoPlayer,
+    private val history: PlaybackHistory = PlaybackHistory(),
+) : MediaSession.Callback, Player.Listener {
     private var aligning = false
     private var indexedTimeline: Timeline? = null
     private var manualIndices: List<Int> = emptyList()
+    private var lastItem = player.currentMediaItem
+    private var lastIndex = player.currentMediaItemIndex
+    private var rewinding = false
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        val previous = lastItem
+        val previousIndex = lastIndex
+        lastItem = mediaItem
+        lastIndex = player.currentMediaItemIndex
+        if (mediaItem == null) {
+            history.clear()
+        } else if (!rewinding && previous != null &&
+            previous.occurrenceId(previousIndex) != mediaItem.occurrenceId(lastIndex)
+        ) {
+            history.remember(previous, previousIndex)
+        }
+    }
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         // Source preparation updates durations and seekability, keeping the playlist entries.
@@ -64,7 +85,7 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
         if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
             .add(QueueCommands.add).add(QueueCommands.addAll).add(QueueCommands.move).add(QueueCommands.moveContext)
-            .add(QueueCommands.remove).add(QueueCommands.clear).build()
+            .add(QueueCommands.remove).add(QueueCommands.clear).add(QueueCommands.seek).build()
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
     }
 
@@ -97,11 +118,93 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
                 if (from != null && to != null && from != to) player.moveMediaItem(from, to)
             }
             QueueCommands.remove.customAction -> pendingIndexOf(args.getString(QueueCommands.ENTRY))?.let(player::removeMediaItem)
-            QueueCommands.clear.customAction -> pendingIndices().asReversed().forEach(player::removeMediaItem)
+            QueueCommands.clear.customAction -> {
+                history.clear()
+                removeRequests(pendingIndices())
+            }
+            QueueCommands.seek.customAction -> args.getString(QueueCommands.ENTRY)?.let(::seekToEntry)
             QueueCommands.moveContext.customAction -> moveContext(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
             else -> return super.onCustomCommand(session, controller, customCommand, args)
         }
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+    }
+
+    private fun seekToEntry(id: String) {
+        val current = player.currentMediaItem ?: return
+        val currentIndex = player.currentMediaItemIndex
+        if (current.occurrenceId(currentIndex) == id) {
+            player.seekTo(currentIndex, 0L)
+            return
+        }
+
+        val visits = history.rewind(id)
+        if (visits != null) {
+            rewind(visits, current)
+            return
+        }
+
+        // Advancing the queue cursor passes over any requests before the selected row.
+        // Keep the currently playing request in place until its ordinary departure callback.
+        val passedRequests = mutableListOf<Int>()
+        for (index in player.upcomingIndices()) {
+            val item = player.getMediaItemAt(index)
+            if (item.occurrenceId(index) == id) {
+                val target = index - passedRequests.count { it < index }
+                removeRequests(passedRequests)
+                player.seekTo(target, 0L)
+                return
+            }
+            if (item.queueEntryId != null) passedRequests.add(index)
+        }
+    }
+
+    private fun removeRequests(indices: List<Int>) {
+        val first = indices.minOrNull() ?: return
+        val last = indices.max()
+        if (last - first + 1 == indices.size) {
+            // The aligned request block can be retired in one playlist edit.
+            player.removeMediaItems(first, last + 1)
+        } else {
+            indices.sortedDescending().forEach(player::removeMediaItem)
+        }
+    }
+
+    private fun rewind(visits: List<HistoryVisit>, current: MediaItem) {
+        rewinding = true
+        try {
+            val start = nativeRewindIndex(visits, current)
+            if (start != C.INDEX_UNSET) {
+                player.seekTo(start, 0L)
+                return
+            }
+            // A consumed request or a previous playback context may no longer be in the
+            // playlist. Replay the historical path through the live song, then resume the
+            // existing requests and context. These copies follow the normal one-shot rules.
+            val replay = visits.map { it.track.toMediaItem(it.entryId) }.toMutableList()
+            current.toTrack()?.let { replay.add(it.toMediaItem(UUID.randomUUID().toString())) }
+            player.addMediaItems(player.currentMediaItemIndex + 1, replay)
+            // Anchor the whole block to the live song before seeking into it, also in shuffle.
+            alignPending()
+            player.seekTo(player.currentMediaItemIndex + 1, 0L)
+        } finally {
+            rewinding = false
+        }
+    }
+
+    private fun nativeRewindIndex(visits: List<HistoryVisit>, current: MediaItem): Int {
+        // Seeking away consumes a live manual request. Pending requests would also be moved
+        // to follow the historical song. Either case needs the explicit replay path above.
+        if (current.queueEntryId != null || pendingIndices().isNotEmpty()) return C.INDEX_UNSET
+        val timeline = player.currentTimeline
+        val repeat = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        var index = player.currentMediaItemIndex
+        for (visit in visits.asReversed()) {
+            index = timeline.getPreviousWindowIndex(index, repeat, player.shuffleModeEnabled)
+            if (index == C.INDEX_UNSET || player.getMediaItemAt(index).occurrenceId(index) != visit.originalEntryId) {
+                return C.INDEX_UNSET
+            }
+        }
+        return index
     }
 
     private fun moveContext(sourceId: String?, destinationId: String?) {

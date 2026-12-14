@@ -238,10 +238,6 @@ fun MusicApp(
                         playerViewModel.setPlaybackContextName(songsContextName)
                         playerViewModel.shufflePlay(tracks)
                     },
-                    onPlayAll = { tracks ->
-                        playerViewModel.setPlaybackContextName(songsContextName)
-                        playerViewModel.playAll(tracks)
-                    },
                     onAlbumClick = openAlbum,
                     onArtistClick = openArtist,
                     onSongSortChange = libraryViewModel::setSongSort,

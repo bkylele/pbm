@@ -16,14 +16,12 @@ import androidx.media3.session.MediaSessionService
 import com.pbm.player.MainActivity
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -44,19 +42,27 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var manualQueue: ManualQueue? = null
     private val scope = MainScope()
     private lateinit var queueStore: QueueStore
+    private val history get() = (application as PbmApplication).playbackHistory
 
     /**
      * Queue file access, one at a time so two saves never write the file concurrently. Not tied
      * to [scope]: a save queued just before the service is destroyed still completes.
      */
-    private val queueFileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val queueFileScope get() = (application as PbmApplication).playbackFiles
     private var saveTracksJob: Job? = null
+    private var saveHistoryJob: Job? = null
     private var periodicSaveJob: Job? = null
     private var playlistChanged = false
 
-    private data class SavedQueueKey(val trackIds: List<String>, val entryIds: Map<Int, String>, val order: List<Int>)
+    private data class SavedQueueKey(
+        val trackIds: List<String>,
+        val entryIds: Map<Int, String>,
+        val contextEntryIds: Map<Int, String>,
+        val order: List<Int>,
+    )
     private var savedQueueKey: SavedQueueKey? = null
 
     @OptIn(UnstableApi::class)
@@ -79,7 +85,7 @@ class PlaybackService : MediaSessionService() {
         player.preloadConfiguration = ExoPlayer.PreloadConfiguration(NEXT_AUDIO_PRELOAD_US)
         player.setShuffleOrder(CurrentFirstShuffleOrder())
         player.addListener(ShuffleFromCurrent(player))
-        val manualQueue = ManualQueue(player)
+        val manualQueue = ManualQueue(player, history).also { this.manualQueue = it }
         player.addListener(manualQueue)
         player.addListener(SkipFailedTracks(player))
         player.addListener(SaveQueue(player))
@@ -104,10 +110,17 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         mediaSession?.run {
             savePosition(player)
+            manualQueue?.let(player::removeListener)
             player.release()
             release()
         }
         mediaSession = null
+        manualQueue = null
+        saveHistoryJob?.let { job ->
+            job.cancel()
+            val visits = history.visits.value
+            queueFileScope.launch { queueStore.saveHistory(visits) }
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -177,18 +190,20 @@ class PlaybackService : MediaSessionService() {
     private fun saveTracks(player: Player) {
         val tracks = mutableListOf<Track>()
         val entryIds = mutableMapOf<Int, String>()
+        val contextEntryIds = mutableMapOf<Int, String>()
         for (i in 0 until player.mediaItemCount) {
             val item = player.getMediaItemAt(i)
             val track = item.toTrack() ?: continue
             item.queueEntryId?.let { entryIds[tracks.size] = it }
+            item.contextEntryId?.let { contextEntryIds[tracks.size] = it }
             tracks += track
         }
         val order = player.currentTimeline.playOrder(shuffled = true)
-        val key = SavedQueueKey(tracks.map { it.id }, entryIds, order)
+        val key = SavedQueueKey(tracks.map { it.id }, entryIds, contextEntryIds, order)
         if (key == savedQueueKey) return
         savedQueueKey = key
         saveTracksJob?.cancel()
-        saveTracksJob = queueFileScope.launch { queueStore.saveTracks(tracks, order, entryIds) }
+        saveTracksJob = queueFileScope.launch { queueStore.saveTracks(tracks, order, entryIds, contextEntryIds) }
     }
 
     private fun savePosition(player: Player) {
@@ -217,14 +232,27 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     private fun restoreQueue(player: ExoPlayer) {
         scope.launch {
-            val saved = queueFileScope.async { queueStore.load() }.await() ?: return@launch
+            val (saved, savedHistory) = queueFileScope.async {
+                val queue = queueStore.load()
+                queue to if (queue == null) emptyList() else queueStore.loadHistory()
+            }.await()
+            history.restore(savedHistory)
+            saveHistoryJob = queueFileScope.launch {
+                history.visits.collectLatest { visits ->
+                    if (visits.isNotEmpty()) delay(HISTORY_SAVE_DELAY_MS)
+                    queueStore.saveHistory(visits)
+                }
+            }
+            if (saved == null) return@launch
             val untouched = !playlistChanged && player.mediaItemCount == 0 &&
                 !player.shuffleModeEnabled &&
                 player.repeatMode == Player.REPEAT_MODE_OFF
             if (!untouched) return@launch
             player.repeatMode = saved.repeatMode
             player.shuffleModeEnabled = saved.shuffle
-            val items = saved.tracks.mapIndexed { index, track -> track.toMediaItem(saved.entryIds[index]) }
+            val items = saved.tracks.mapIndexed { index, track ->
+                track.toMediaItem(saved.entryIds[index], saved.contextEntryIds[index])
+            }
             player.setMediaItems(items, saved.index, saved.positionMs)
             // Continue the same shuffle, so songs already played don't come up again.
             saved.shuffleOrder?.let { player.setShuffleOrder(CurrentFirstShuffleOrder.of(it)) }
@@ -235,5 +263,6 @@ class PlaybackService : MediaSessionService() {
     private companion object {
         const val POSITION_SAVE_INTERVAL_MS = 15_000L
         const val NEXT_AUDIO_PRELOAD_US = 3_000_000L
+        const val HISTORY_SAVE_DELAY_MS = 250L
     }
 }

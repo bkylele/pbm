@@ -48,6 +48,8 @@ data class PlayerUiState(
     val upcomingContextName: String? = null,
     /** Artwork for the next distinct queue occurrences that a manual skip can reach. */
     val upcomingArtwork: List<ArtworkSource> = emptyList(),
+    /** Songs already visited in playback, oldest first. */
+    val playbackHistory: List<QueueEntry> = emptyList(),
 ) {
     val hasTrack: Boolean get() = currentTrackId != null
     val hasPlayback: Boolean get() = hasTrack || queued.isNotEmpty() || upcomingContext.isNotEmpty()
@@ -60,6 +62,8 @@ data class QueueEntry(
     val artist: String?,
     /** Artwork source for the queue row and the next-track preview. */
     val artwork: ArtworkSource? = null,
+    /** A historical row can seek directly to this occurrence if it is still in the playlist. */
+    val originalEntryId: String? = null,
 )
 
 enum class RepeatMode { Off, All, One }
@@ -93,6 +97,7 @@ interface PlayerActions {
     }
     fun moveQueued(entryId: String, toEntryId: String) {}
     fun moveContext(entryId: String, toEntryId: String) {}
+    fun skipToQueueEntry(entryId: String) {}
     fun removeQueued(entryId: String) {}
     fun clearQueue() {}
     /** Stops playback and clears the current song, its playback context, and all requests. */

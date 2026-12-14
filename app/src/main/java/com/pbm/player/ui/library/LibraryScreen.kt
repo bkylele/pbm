@@ -128,7 +128,6 @@ fun LibraryScreen(
     onRescan: () -> Unit,
     onTrackClick: (tracks: List<Track>, index: Int) -> Unit,
     onShufflePlay: (List<Track>) -> Unit,
-    onPlayAll: (List<Track>) -> Unit,
     modifier: Modifier = Modifier,
     onAlbumClick: (Album) -> Unit = {},
     onArtistClick: (Artist) -> Unit = {},
@@ -276,7 +275,6 @@ fun LibraryScreen(
                                 trackSwipeLeftAction = trackSwipeLeftAction,
                                 trackSwipeRightAction = trackSwipeRightAction,
                                 onShufflePlay = { focus.clearFocus(); onShufflePlay(visible.tracks) },
-                                onPlayAll = { focus.clearFocus(); onPlayAll(visible.tracks) },
                                 onSortChange = onSongSortChange,
                                 contentPadding = contentPadding,
                                 topScrollRequest = topScrollRequest,
@@ -454,7 +452,6 @@ private fun SongsTab(
     trackSwipeLeftAction: PlayerGestureAction,
     trackSwipeRightAction: PlayerGestureAction,
     onShufflePlay: () -> Unit,
-    onPlayAll: () -> Unit,
     onSortChange: (SortOrder<SongSortKey>) -> Unit,
     contentPadding: PaddingValues,
     topScrollRequest: Int,
@@ -486,20 +483,8 @@ private fun SongsTab(
         PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRescan, modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listPadding) {
                 item(key = "header", contentType = "header") {
-                    Column {
-                        LibraryHeader(trackCount = tracks.size) {
-                            SortButton(state.songSort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
-                        }
-                        if (tracks.isNotEmpty() && !selectionMode) {
-                            FilledTonalButton(
-                                onClick = onPlayAll,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.library_play))
-                            }
-                        }
+                    LibraryHeader(trackCount = tracks.size) {
+                        SortButton(state.songSort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
                     }
                 }
                 itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
@@ -709,7 +694,7 @@ private fun ShufflePlayButton(onShufflePlay: () -> Unit, modifier: Modifier = Mo
     }
 }
 
-/** Shuffle and Play side by side, for the library, an album or an artist. */
+/** Shuffle and Play side by side for an album or artist. */
 @Composable
 fun PlayButtons(onShufflePlay: () -> Unit, onPlay: () -> Unit, modifier: Modifier = Modifier) {
     Row(
@@ -748,7 +733,7 @@ private val previewState = MusicLibrary(previewTracks).let { library ->
 @Composable
 private fun PreviewLibrary(state: LibraryUiState) {
     PbmTheme {
-        LibraryScreen(state, "2", {}, {}, { _, _ -> }, {}, {}, Modifier.fillMaxSize())
+        LibraryScreen(state, "2", {}, {}, { _, _ -> }, {}, Modifier.fillMaxSize())
     }
 }
 

@@ -94,9 +94,9 @@ class ScreenRenderTest {
 
     @Test
     fun libraryWithTracks() {
+        var playedTracks = emptyList<Track>()
         var clickedIndex = -1
         var shuffled = false
-        var playedAll = false
         val state = libraryState()
         render("library", darkTheme = false) {
             LibraryScreen(
@@ -104,17 +104,19 @@ class ScreenRenderTest {
                 currentTrackId = state.tracks[1].id,
                 onChooseFolder = {},
                 onRescan = {},
-                onTrackClick = { _, index -> clickedIndex = index },
+                onTrackClick = { tracks, index ->
+                    playedTracks = tracks
+                    clickedIndex = index
+                },
                 onShufflePlay = { shuffled = true },
-                onPlayAll = { playedAll = true },
             )
         }
         compose.onNodeWithText("${state.tracks.size} songs").assertIsDisplayed()
+        compose.onNodeWithText("Play").assertDoesNotExist()
         compose.onNodeWithContentDescription("Shuffle").performClick()
-        compose.onNodeWithText("Play").performClick()
         compose.onNodeWithText(state.tracks[0].title).performClick()
         assertEquals(true, shuffled)
-        assertEquals(true, playedAll)
+        assertEquals(state.tracks, playedTracks)
         assertEquals(0, clickedIndex)
     }
 
@@ -124,7 +126,7 @@ class ScreenRenderTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(libraryState(), null, {}, {}, { _, _ -> }, {}, {}, onSongSortChange = { order = it })
+                    LibraryScreen(libraryState(), null, {}, {}, { _, _ -> }, {}, onSongSortChange = { order = it })
                 }
             }
         }
@@ -153,7 +155,7 @@ class ScreenRenderTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(state, null, {}, {}, { _, _ -> }, {}, {})
+                    LibraryScreen(state, null, {}, {}, { _, _ -> }, {})
                 }
             }
         }
@@ -179,7 +181,7 @@ class ScreenRenderTest {
             PbmTheme(darkTheme = true, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     LibraryScreen(
-                        state, null, {}, {}, { _, _ -> }, {}, {},
+                        state, null, {}, {}, { _, _ -> }, {},
                         onAlbumClick = { album = it },
                         onArtistClick = { artist = it },
                     )
@@ -209,7 +211,7 @@ class ScreenRenderTest {
                 LibraryScreen(state, null, {}, {}, { tracks, index ->
                     played = tracks
                     position = index
-                }, {}, {})
+                }, {})
             }
         }
         val search = compose.onNodeWithContentDescription("Search songs, albums, artists")
@@ -310,7 +312,6 @@ class ScreenRenderTest {
                 onRescan = {},
                 onTrackClick = { _, _ -> },
                 onShufflePlay = {},
-                onPlayAll = {},
             )
         }
         compose.onNodeWithText("Choose your music folder").assertIsDisplayed()
@@ -325,7 +326,7 @@ class ScreenRenderTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(state, null, {}, { retried = true }, { _, _ -> }, {}, {})
+                    LibraryScreen(state, null, {}, { retried = true }, { _, _ -> }, {})
                 }
             }
         }

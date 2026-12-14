@@ -19,6 +19,8 @@
     <string name="player_unknown_title">Unknown title</string>
     <string name="player_unknown_artist">Unknown artist</string>
     <string name="queue_title">Queue</string>
+    <string name="queue_history">Played</string>
+    <string name="queue_play_song">Play song</string>
     <string name="queue_up_next">Up next</string>
     <string name="queue_from_context">Then from %1$s</string>
     <string name="queue_empty">No songs added to the queue</string>

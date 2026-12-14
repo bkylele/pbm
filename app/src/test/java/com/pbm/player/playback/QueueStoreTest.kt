@@ -44,6 +44,7 @@ class QueueStoreTest {
     @Before
     fun setUp() {
         File(context.filesDir, "queue.json").delete()
+        File(context.filesDir, "queue_history.json").delete()
         context.getSharedPreferences("playback", Context.MODE_PRIVATE).edit().clear().commit()
         store = QueueStore(context)
     }
@@ -82,6 +83,39 @@ class QueueStoreTest {
         assertEquals(2, saved.index)
         assertEquals(1234L, saved.positionMs)
         assertEquals(listOf(0, 2, 1), saved.shuffleOrder)
+    }
+
+    @Test
+    fun savesAndClearsHistorySeparatelyFromTheSelectedPlaylist() {
+        val contextIds = mapOf(0 to "context:a", 1 to "context:b", 2 to "context:c")
+        store.saveTracks(tracks, contextEntryIds = contextIds)
+        val history = listOf(
+            HistoryVisit("visit-1", "context:a", tracks[0]),
+            HistoryVisit("visit-2", "manual-request", tracks[1]),
+            HistoryVisit("visit-3", "context:a", tracks[0]),
+        )
+        store.saveHistory(history)
+
+        assertEquals(history, store.loadHistory())
+        assertEquals(contextIds, store.load()!!.contextEntryIds)
+        store.saveHistory(emptyList())
+        assertEquals(emptyList<HistoryVisit>(), store.loadHistory())
+        assertEquals(tracks, store.load()!!.tracks)
+    }
+
+    @Test
+    fun rewindingAcrossHistoryBlocksKeepsEarlierSnapshotsReadable() {
+        val history = PlaybackHistory()
+        repeat(70) { index -> history.remember(tracks[index % tracks.size].toMediaItem(), index) }
+        val original = history.visits.value
+        val replay = history.rewind(original[32].entryId)
+        assertEquals(original.drop(32), replay)
+        assertEquals(original.take(32), history.visits.value)
+
+        history.remember(tracks[0].toMediaItem(), 0)
+        assertEquals(33, history.visits.value.size)
+        assertEquals(original[32].entryId, replay!!.first().entryId)
+        assertEquals(70, original.rows.size)
     }
 
     @Test

@@ -29,7 +29,7 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   Titles and names sort without a leading "The" or "A", ellipsis or double
   quote ("The Wall" under W, "...Baby One More Time" under B, `"Heroes"` under H).
 - **Search** by song, album or artist in any library tab. The query follows you
-  between tabs, and Play and Shuffle use the songs shown in the results.
+  between tabs. Tapping a song or using Shuffle starts playback from the song results.
 - **Fast scrolling** in the library. Tap or drag on the alphabet at the right of any library
   tab to jump to a letter. Album and artist detail pages have a proportional
   scrollbar for jumping within the page.
@@ -63,15 +63,18 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   seek bar, shuffle play, shuffle toggle, repeat (off / all / one).
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaSessionService`).
+- Tap an upcoming or previously played song in the queue to jump to it. The
+  current song is highlighted. **Clear** forgets played songs and pending
+  requests while the selected playlist continues.
 - Pauses when headphones are unplugged; skips files that fail to play.
 - Remembers the queue, position, shuffle (including the shuffled order) and
   repeat, and restores them (paused) when the app is opened again, even after
   Android killed it.
 - Portrait and landscape layouts for the Now Playing screen.
 
-**Shuffle** plays the list shuffled and **Play** plays it in the order shown
-(the whole library on the Songs tab, or one album or artist); tapping a song
-keeps the current shuffle setting.
+On the Songs tab, tap the first song to start the list or use **Shuffle**.
+Tapping a song keeps the current shuffle setting. The **Play** button on album
+and artist pages starts playback from the first track in order.
 
 "Date added" is when the app first saw a song; songs found by the very first
 scan use the file's modification date.

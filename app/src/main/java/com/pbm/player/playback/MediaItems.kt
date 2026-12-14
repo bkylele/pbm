@@ -11,7 +11,7 @@ import java.util.UUID
 
 /** Builds the Media3 item for a [Track]; the media id round-trips back as [PlayerUiState.currentTrackId]. */
 @OptIn(UnstableApi::class)
-fun Track.toMediaItem(entryId: String? = null): MediaItem {
+fun Track.toMediaItem(entryId: String? = null, contextEntryId: String? = null): MediaItem {
     val playbackId = UUID.randomUUID().toString()
     return MediaItem.Builder()
         .setMediaId(id)
@@ -31,7 +31,7 @@ fun Track.toMediaItem(entryId: String? = null): MediaItem {
                 .setRecordingYear(year)
                 // Wins over the picture ExoPlayer extracts from the file: folder covers are intended.
                 .setArtworkUri(artworkUri)
-                .setExtras(extras(entryId, playbackId))
+                .setExtras(extras(entryId, contextEntryId ?: "context:$playbackId"))
                 .build(),
         )
         .build()
@@ -39,10 +39,11 @@ fun Track.toMediaItem(entryId: String? = null): MediaItem {
 
 /** A manual queue occurrence keeps its ID across edits, shuffle and service restarts. */
 internal val MediaItem.queueEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY)
+internal val MediaItem.contextEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_CONTEXT_ENTRY)
 
 /** An occurrence, even when two songs have the same media ID. Untagged external items use a guarded index. */
 internal fun MediaItem.occurrenceId(index: Int): String =
-    queueEntryId ?: mediaMetadata.extras?.getString(EXTRA_CONTEXT_ENTRY) ?: "external:$index:$mediaId"
+    queueEntryId ?: contextEntryId ?: "external:$index:$mediaId"
 
 internal fun MediaItem.toQueueEntry(index: Int) = QueueEntry(
     entryId = occurrenceId(index),
@@ -56,12 +57,12 @@ internal fun MediaItem.artworkSource(): ArtworkSource? =
     mediaMetadata.artworkUri?.let(ArtworkSource::ImageFile)
         ?: localConfiguration?.uri?.let(ArtworkSource::Embedded)
 
-private fun Track.extras(entryId: String?, playbackId: String): Bundle {
+private fun Track.extras(entryId: String?, contextEntryId: String): Bundle {
     return Bundle().apply {
         if (entryId != null) {
             putString(EXTRA_QUEUE_ENTRY, entryId)
         } else {
-            putString(EXTRA_CONTEXT_ENTRY, "context:$playbackId")
+            putString(EXTRA_CONTEXT_ENTRY, contextEntryId)
         }
         if (path.isNotEmpty()) putString(EXTRA_PATH, path)
         if (dateAddedMs != 0L) putLong(EXTRA_DATE_ADDED_MS, dateAddedMs)

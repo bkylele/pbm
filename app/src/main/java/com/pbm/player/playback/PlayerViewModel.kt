@@ -16,6 +16,7 @@ import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.session.SessionCommand
+import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -47,6 +48,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+    private val history = (application as PbmApplication).playbackHistory
 
     /** Mirrors [PlayerUiState.isPlaying]; separate so the position ticker doesn't subscribe to [state]. */
     private val isPlaying = MutableStateFlow(false)
@@ -65,6 +67,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
      * "previous" in a two-song repeat-all queue, where both land on the same song.
      */
     private var requestedDirection: SkipDirection? = null
+    private var queueJump: QueueJump? = null
+    private data class QueueJump(val entryId: String, val originalEntryId: String?, val direction: SkipDirection)
     private val pendingCommands = mutableListOf<(MediaController) -> Unit>()
 
     private val listener = object : Player.Listener {
@@ -113,6 +117,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             refresh()
         }
         viewModelScope.launch { tickPosition() }
+        viewModelScope.launch {
+            history.visits.collect { visits -> _state.update { it.copy(playbackHistory = visits.rows) } }
+        }
     }
 
     // region PlayerActions
@@ -174,6 +181,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         it.sendCustomCommand(QueueCommands.remove, Bundle().apply { putString(QueueCommands.ENTRY, entryId) })
     }
 
+    override fun skipToQueueEntry(entryId: String) = withController {
+        val visit = history.visits.value.firstOrNull { it.entryId == entryId }
+        queueJump = QueueJump(entryId, visit?.originalEntryId, if (visit == null) SkipDirection.Forward else SkipDirection.Backward)
+        it.sendCustomCommand(QueueCommands.seek, Bundle().apply { putString(QueueCommands.ENTRY, entryId) })
+    }
+
     override fun clearQueue() = withController {
         it.sendCustomCommand(QueueCommands.clear, Bundle.EMPTY)
     }
@@ -199,11 +212,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun skipToNext() = withController {
+        queueJump = null
         requestedDirection = SkipDirection.Forward
         it.seekToNext()
     }
 
     override fun skipToPrevious() = withController {
+        queueJump = null
         requestedDirection = SkipDirection.Backward
         it.seekToPrevious()
     }
@@ -279,6 +294,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             shuffleEnabled = player.shuffleModeEnabled,
             repeatMode = repeatMode,
             skipDirection = skipDirection,
+            playbackHistory = old.playbackHistory,
         )
     }
 
@@ -314,8 +330,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             val timeline = player.currentTimeline
             val shuffle = player.shuffleModeEnabled
             val old = shownIndex
+            val jump = queueJump?.takeIf { occurrenceId != null && (occurrenceId == it.entryId || occurrenceId == it.originalEntryId) }
             // Indices of a replaced queue mean nothing against the new one.
-            skipDirection = if (newQueue || old !in 0 until timeline.windowCount) {
+            skipDirection = if (jump != null) {
+                jump.direction
+            } else if (newQueue || old !in 0 until timeline.windowCount) {
                 SkipDirection.Forward
             } else {
                 val previous = timeline.getPreviousWindowIndex(old, Player.REPEAT_MODE_ALL, shuffle) == index
@@ -327,6 +346,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 }
             }
             requestedDirection = null
+            queueJump = null
         }
         shownOccurrenceId = occurrenceId
         shownIndex = index

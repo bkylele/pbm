@@ -5,14 +5,20 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.pbm.player.diagnostics.CrashLog
+import com.pbm.player.playback.PlaybackHistory
 import com.pbm.player.playback.PlaybackPreloadCache
 import com.pbm.player.ui.components.artworkImageLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /**
  * Application class: starts crash logging and provides the app-wide artwork image loader to Coil.
  */
 class PbmApplication : Application(), SingletonImageLoader.Factory {
     internal val playbackCache by lazy { PlaybackPreloadCache(this) }
+    internal val playbackHistory = PlaybackHistory()
+    internal val playbackFiles = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     override fun onCreate() {
         super.onCreate()
