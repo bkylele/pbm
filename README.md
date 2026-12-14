@@ -10,8 +10,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 
 ## Features
 
-- Choose a music folder with the system folder picker (scanned recursively,
-  remembered across launches, no storage permission needed).
+- Choose a music folder in **Settings → General**. PBM scans it recursively
+  and remembers it across launches.
 - **Songs, Albums and Artists tabs**, organized from the file tags (the files
   themselves are never moved). Albums group by album and album artist (or, without
   an album artist tag, by album and folder, so compilations stay together).
@@ -28,20 +28,19 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   date added or year; artists by name, number of songs or number of albums.
   Titles and names sort without a leading "The" or "A", ellipsis or double
   quote ("The Wall" under W, "...Baby One More Time" under B, `"Heroes"` under H).
-- **Fast scrolling** on every list: drag along the right edge to jump to the
-  same point of the list (bottom of the screen = end of the list). Move the
-  finger away from the edge while dragging to slow down for precise positioning
-  (like YouTube's precise seeking). When the list is sorted by name, a bubble
-  shows the current letter (or the year when sorted by year).
+- **Search** by song, album or artist in any library tab. The query follows you
+  between tabs, and Play and Shuffle use the songs shown in the results.
+- **Fast scrolling** in the library. Tap or drag on the alphabet at the right of any library
+  tab to jump to a letter. Album and artist detail pages have a proportional
+  scrollbar for jumping within the page.
 - **A clean player**: Now Playing shows only shuffle and repeat (no close arrow,
   play/pause or skip buttons) and the mini player no skip button; the gestures
   below do their jobs, and screen readers still get them as actions. Each button
   can be turned back on in `PlayerButtons`.
-- **Gestures on the player** (all configurable in one place, `PlayerGestures`):
-  on the Now Playing artwork, tap to play/pause, double-tap to open the album,
+- **Player gestures.** On the Now Playing artwork, tap to play/pause, double-tap to open the album,
   press and hold to open the artist, swipe left/right for the next/previous
   song; swipe Now Playing down to close it; on the mini player, swipe up to open
-  the player and left/right to skip.
+  the player, left/right to skip, or down to dismiss it and clear playback.
 - **Motion everywhere**: nothing pops in or out. Now Playing slides up and back
   down; other screens slide along a shared horizontal axis; the artwork (and
   title) slides left or right with the skip; the background takes on the
@@ -76,8 +75,6 @@ keeps the current shuffle setting.
 
 "Date added" is when the app first saw a song; songs found by the very first
 scan use the file's modification date.
-
-Not included yet, on purpose: filtering, search and playlists (see TODO).
 
 ## Screenshots
 
@@ -292,10 +289,6 @@ Reported on a phone with a 2000+ song library; not started yet.
 - [ ] **More sort keys** (duration, file name…).
   Start here: add the key to the enum in `LibrarySort`, its comparator in
   `sortSongs` / `sortAlbums` / `sortArtists`, and its label in `LibraryLabels`.
-- [ ] **Filtering / search.**
-  Start here: narrow the lists in `LibraryViewModel.derive`; the search field or
-  filter chips go in `LibraryHeader` / `CountAndSortRow` or the top bar of
-  `LibraryScreen`.
 - [ ] **Playlists.**
   Start here: a playlist store in `data/` (like `QueueStore`), a `TrackSource`
   per playlist, and a new route in `Routes` plus a `composable` in `MusicApp`.
@@ -402,9 +395,9 @@ Reported on a phone with a 2000+ song library; not started yet.
     there to open it.
 13. Change the sort order and reverse it on each tab; close and reopen the app:
     the orders are kept.
-14. On each list (Songs, Albums, Artists, an album, an artist), drag along the
-    right edge: the list follows the finger proportionally; moving the finger
-    left while dragging slows it down; sorted by name, a letter bubble shows.
+14. Drag to a letter on the right of Songs, Albums or Artists. The list jumps
+    to that letter. Search for a song, album or artist and switch tabs to check
+    that each tab shows results for the same query.
 15. Songs tagged "X feat. Y", "X; Y", "X w/ Y", "X × Y" appear on X's artist
     page, and "X & Y" / "X, Y" too when X has songs of their own; band names
     like "Simon & Garfunkel" stay whole; "The Beatles", "A Perfect Circle" and
@@ -417,5 +410,6 @@ Reported on a phone with a 2000+ song library; not started yet.
     The back gesture (swipe from the screen's edge) slides Now Playing down with
     the finger, and slides album/artist pages aside; letting go finishes it,
     swiping back cancels it.
-17. Mini player: swipe up opens the player, left/right skips.
+17. Swipe up on the mini player to open the player. Swipe left or right to skip.
+    Swipe down to dismiss the mini player and clear playback.
 18. Nothing on any screen appears or disappears instantly.
