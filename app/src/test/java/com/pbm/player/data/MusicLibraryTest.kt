@@ -106,14 +106,11 @@ class MusicLibraryTest {
     }
 
     @Test
-    fun untaggedSongsFormUnknownAlbumAndArtistPerFolder() {
+    fun untaggedSongsFormUnknownAlbumsPerFolderButNoArtistPages() {
         val library = MusicLibrary(listOf(song("x/1.mp3"), song("x/2.mp3"), song("y/3.mp3")))
         assertEquals(listOf(null, null), library.albums.map { it.title })
         assertEquals(listOf(1, 2), library.albums.map { it.tracks.size }.sorted())
-        val unknown = library.artists.single()
-        assertNull(unknown.name)
-        assertEquals(3, unknown.tracks.size)
-        assertEquals(2, unknown.albums.size)
+        assertTrue(library.artists.isEmpty())
     }
 
     @Test
@@ -129,9 +126,8 @@ class MusicLibraryTest {
         val tagged = library.albums.first { it.title != null }
         assertEquals("Album", tagged.title)
         assertEquals(2, tagged.tracks.size)
-        assertEquals(2, library.artists.size)
+        assertEquals(1, library.artists.size)
         assertEquals("Band", library.artists.first { it.name != null }.name)
-        assertNull(library.artists.first { it.name == null }.name)
     }
 
     @Test
@@ -230,7 +226,7 @@ class MusicLibraryTest {
             ),
         )
         assertEquals(listOf("alpha", "Beta", null), library.albums.map { it.title })
-        assertEquals(listOf("Ábel", "zed", null), library.artists.map { it.name })
+        assertEquals(listOf("Ábel", "zed"), library.artists.map { it.name })
     }
 
     @Test

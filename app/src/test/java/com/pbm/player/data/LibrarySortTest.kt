@@ -201,12 +201,14 @@ class LibrarySortTest {
         )
         val artists = library.artists
         fun names(order: SortOrder<ArtistSortKey>) = sortArtists(artists, order).map { it.name }
-        assertEquals(listOf("Ann", "bob", "Cy", null), names(SortOrder(ArtistSortKey.Name)))
-        assertEquals(listOf("Cy", "bob", "Ann", null), names(SortOrder(ArtistSortKey.Name, true)))
-        assertEquals(listOf("Ann", null, "Cy", "bob"), names(SortOrder(ArtistSortKey.SongCount)))
-        assertEquals(listOf("bob", "Cy", "Ann", null), names(SortOrder(ArtistSortKey.SongCount, true)))
-        assertEquals(listOf("Ann", null, "bob", "Cy"), names(SortOrder(ArtistSortKey.AlbumCount)))
-        assertEquals(listOf("bob", "Cy", "Ann", null), names(SortOrder(ArtistSortKey.AlbumCount, true)))
+        // Ann and Cy are both contributors to the compilation. Only Bob (with two solo albums)
+        // and Cy (with one solo album) have artist pages.
+        assertEquals(listOf("bob", "Cy"), names(SortOrder(ArtistSortKey.Name)))
+        assertEquals(listOf("Cy", "bob"), names(SortOrder(ArtistSortKey.Name, true)))
+        assertEquals(listOf("Cy", "bob"), names(SortOrder(ArtistSortKey.SongCount)))
+        assertEquals(listOf("bob", "Cy"), names(SortOrder(ArtistSortKey.SongCount, true)))
+        assertEquals(listOf("Cy", "bob"), names(SortOrder(ArtistSortKey.AlbumCount)))
+        assertEquals(listOf("bob", "Cy"), names(SortOrder(ArtistSortKey.AlbumCount, true)))
     }
 
     // --- Performance ---
