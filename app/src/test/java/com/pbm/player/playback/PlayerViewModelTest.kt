@@ -102,14 +102,20 @@ class PlayerViewModelTest {
         val secondCover = Uri.parse("content://test/covers/second.jpg")
         val playlist = listOf(tracks[0].copy(artworkUri = firstCover), tracks[1].copy(artworkUri = secondCover))
         val vm = newViewModel()
-        vm.playTracks(playlist, 0)
+        waitUntil { service.get().sessions.isNotEmpty() }
+        // These items cannot be decoded. Keep the service from advancing past them on errors.
+        servicePlayer.playWhenReady = false
+        servicePlayer.setMediaItems(playlist.map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.repeatMode = Player.REPEAT_MODE_ONE
         waitUntil { vm.state.value.currentArtwork == ArtworkSource.ImageFile(firstCover) }
+        assertEquals(ArtworkSource.ImageFile(secondCover), vm.state.value.next?.artwork)
 
         servicePlayer.seekTo(1, 0L)
         waitUntil {
             vm.state.value.currentTrackId == playlist[1].id &&
                 vm.state.value.currentArtwork == ArtworkSource.ImageFile(secondCover)
         }
+        assertEquals(ArtworkSource.ImageFile(firstCover), vm.state.value.previous?.artwork)
     }
 
     @Test
