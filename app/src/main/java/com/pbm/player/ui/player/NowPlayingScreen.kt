@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -44,8 +43,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,13 +76,14 @@ import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.RepeatMode
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.PreloadArtwork
 import com.pbm.player.ui.components.rememberArtworkColor
 import com.pbm.player.ui.theme.PbmTheme
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Full-screen now playing. Gestures (see [PlayerGestures]): the artwork reacts to tap, double
@@ -207,15 +207,12 @@ private const val WIDE_LAYOUT_RATIO = 1.2f
 /** Fraction of the screen height a downward drag must pass to close it. */
 private const val CLOSE_DRAG_FRACTION = 0.25f
 
-/** Fraction of the cover's width a horizontal drag must pass to skip. */
 private const val SWIPE_DRAG_FRACTION = 0.3f
+private const val ARTWORK_SLIDE_MS = 220
 
-/** What the cover shows; [id] decides when it counts as a different song worth animating. */
-/**
- * The large rounded cover. The gestures live on a fixed outer box so they keep working while
- * the artwork inside slides to the next song; the artwork follows the finger while swiping and
- * a tap flashes a round play/pause badge in the middle.
- */
+private data class PendingArtworkSlide(val sourceEntryId: String?, val direction: Int)
+
+/** The cover moves on a single horizontal line; the next image is loaded without being drawn. */
 @Composable
 private fun NowPlayingArtwork(
     state: PlayerUiState,
@@ -225,40 +222,61 @@ private fun NowPlayingArtwork(
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val offset = rememberDragOffset()
+    val offset = remember { Animatable(0f) }
     val badge = remember { Animatable(0f) }
     var badgeShowsPlay by remember { mutableStateOf(false) }
     var badgeJob by remember { mutableStateOf<Job?>(null) }
     var widthPx by remember { mutableIntStateOf(1) }
     var dragStartOffset by remember { mutableFloatStateOf(0f) }
-    var dragDirection by remember { mutableIntStateOf(0) }
-    var activeDrag by remember { mutableStateOf(false) }
+    var dragActive by remember { mutableStateOf(false) }
+    var displayedEntryId by remember { mutableStateOf(state.currentEntryId ?: state.currentTrackId) }
+    var displayedArtwork by remember { mutableStateOf(state.currentArtwork ?: state.artworkUri) }
+    var pendingSlide by remember { mutableStateOf<PendingArtworkSlide?>(null) }
+    var slideInProgress by remember { mutableStateOf(false) }
     val none = PlayerGestureAction.None
-    val isPlaying = state.isPlaying
-    // Like Apple Music: the artwork settles back a little while paused and springs forward,
-    // with a deeper shadow, when the music plays.
-    val playing = animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow),
-        label = "artworkPlaying",
-    )
-    val artworkShape = RoundedCornerShape(16.dp)
     val leftAction by rememberUpdatedState(gestures.artworkSwipeLeft)
     val rightAction by rememberUpdatedState(gestures.artworkSwipeRight)
-    var cardTransition by remember { mutableStateOf(false) }
-    var promotingPreview by remember { mutableStateOf(false) }
-    var outgoingArtwork by remember { mutableStateOf<Any?>(null) }
-    var pinnedPreview by remember { mutableStateOf<com.pbm.player.playback.QueueEntry?>(null) }
-    var transitionJob by remember { mutableStateOf<Job?>(null) }
-    val isRepeatOne = state.repeatMode == RepeatMode.One
-    val nextEntry = if (isRepeatOne) null else state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull()
-    val previousEntry = if (isRepeatOne) null else state.previous
-    val flingPx = with(LocalDensity.current) { 800.dp.toPx() }
-    val currentId = state.currentTrackId
-    val latestCurrentId by rememberUpdatedState(currentId)
+    val currentEntryId = state.currentEntryId ?: state.currentTrackId
+    val nextArtwork = (state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull())?.artwork
+    val previousArtwork = state.previous?.artwork
+    val flingVelocityPx = with(LocalDensity.current) { 800.dp.toPx() }
+
+    PreloadArtwork(nextArtwork, widthPx)
+    PreloadArtwork(previousArtwork, widthPx)
+
+    LaunchedEffect(currentEntryId, state.currentArtwork, state.artworkUri) {
+        if (currentEntryId == displayedEntryId) {
+            displayedArtwork = state.currentArtwork ?: state.artworkUri
+            return@LaunchedEffect
+        }
+        if (currentEntryId == null) {
+            displayedEntryId = null
+            displayedArtwork = null
+            offset.snapTo(0f)
+            return@LaunchedEffect
+        }
+
+        val request = pendingSlide?.takeIf { it.sourceEntryId == displayedEntryId }
+        val direction = request?.direction ?: when (state.skipDirection) {
+            SkipDirection.Forward -> -1
+            SkipDirection.Backward -> 1
+        }
+        pendingSlide = null
+        slideInProgress = true
+        try {
+            // One image leaves completely before the single visible image changes.
+            offset.animateTo(direction * widthPx, tween(ARTWORK_SLIDE_MS, easing = PlayerEasing))
+            displayedArtwork = state.currentArtwork ?: state.artworkUri
+            displayedEntryId = currentEntryId
+            offset.snapTo(-direction * widthPx)
+            offset.animateTo(0f, tween(ARTWORK_SLIDE_MS, easing = PlayerEasing))
+        } finally {
+            slideInProgress = false
+        }
+    }
 
     fun flashBadge() {
-        badgeShowsPlay = !isPlaying // The icon of what the tap is about to do.
+        badgeShowsPlay = !state.isPlaying
         badgeJob?.cancel()
         badgeJob = scope.launch {
             badge.animateTo(1f, tween(BADGE_IN_MS, easing = PlayerEasing))
@@ -272,149 +290,73 @@ private fun NowPlayingArtwork(
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             .draggable(
                 state = rememberDraggableState { delta ->
-                    if (!activeDrag) {
-                        activeDrag = true
+                    val interruptingSlide = slideInProgress
+                    if (!dragActive) {
+                        dragActive = true
                         dragStartOffset = offset.value
-                        dragDirection = 0
                     }
-                    if (transitionJob?.isActive == true) {
-                        // A new gesture takes over the same card motion. Cancel the prior settle
-                        // before applying this finger's movement so successive skips don't race.
-                        transitionJob?.cancel()
-                        transitionJob = null
-                        cardTransition = false
-                        promotingPreview = false
-                        outgoingArtwork = null
-                        pinnedPreview = null
-                        offset.snapTo(0f)
+                    if (slideInProgress) {
+                        // A fresh gesture takes over a settling cover at the current track.
+                        displayedEntryId = currentEntryId
+                        displayedArtwork = state.currentArtwork ?: state.artworkUri
+                        pendingSlide = null
+                        slideInProgress = false
                         dragStartOffset = 0f
                     }
-                    offset.dragBy(
-                        delta,
-                        min = if (gestures.artworkSwipeLeft != none) -widthPx.toFloat() else 0f,
-                        max = if (gestures.artworkSwipeRight != none) widthPx.toFloat() else 0f,
-                    )
-                    dragDirection = when {
-                        offset.value < dragStartOffset -> -1
-                        offset.value > dragStartOffset -> 1
-                        else -> dragDirection
+                    val minimum = if (leftAction == none) 0f else -widthPx.toFloat()
+                    val maximum = if (rightAction == none) 0f else widthPx.toFloat()
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (interruptingSlide) offset.snapTo(0f)
+                        offset.snapTo((offset.value + delta).coerceIn(minimum, maximum))
                     }
                 },
                 orientation = Orientation.Horizontal,
                 onDragStopped = { velocity ->
-                    val gestureDistance = offset.value - dragStartOffset
-                    activeDrag = false
-                    val fling = abs(velocity) > flingPx
-                    val towardLeft = if (fling) velocity < 0f else gestureDistance < 0f
-                    val action = if (towardLeft) leftAction else rightAction
-                    val commits = action != none && (fling || abs(gestureDistance) > SWIPE_DRAG_FRACTION * widthPx)
-                    // Previous restarts the current track after three seconds; keep its art centered.
-                    val restartsCurrent = action == PlayerGestureAction.Previous && state.positionMs > PREVIOUS_RESTART_THRESHOLD_MS
-                    val targetEntry = when (action) {
-                        PlayerGestureAction.Next -> nextEntry
-                        PlayerGestureAction.Previous -> previousEntry
-                        else -> null
+                    val distance = offset.value - dragStartOffset
+                    dragStartOffset = 0f
+                    dragActive = false
+                    val fling = abs(velocity) > flingVelocityPx
+                    val swipeLeft = when {
+                        distance < 0f -> true
+                        distance > 0f -> false
+                        else -> velocity < 0f
                     }
-                    if (commits && !restartsCurrent && targetEntry != null && targetEntry.trackId != currentId) {
-                        cardTransition = true
-                        promotingPreview = false
-                        outgoingArtwork = state.currentArtwork ?: state.artworkUri
-                        pinnedPreview = targetEntry
-                        transitionJob = scope.launch {
-                            onAction(action)
-                            offset.animateTo(if (towardLeft) -widthPx.toFloat() else widthPx.toFloat())
-                            withTimeoutOrNull(1_200) {
-                                while (latestCurrentId == currentId) delay(16)
+                    val action = if (swipeLeft) leftAction else rightAction
+                    val commits = action != none && (fling || abs(distance) > SWIPE_DRAG_FRACTION * widthPx)
+                    if (commits) {
+                        val request = PendingArtworkSlide(displayedEntryId, if (swipeLeft) -1 else 1)
+                        pendingSlide = request
+                        onAction(action)
+                        scope.launch {
+                            delay(700)
+                            if (pendingSlide == request) {
+                                pendingSlide = null
+                                offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
                             }
-                            if (latestCurrentId != currentId) {
-                                cardTransition = false
-                                promotingPreview = true
-                            }
-                            // Settle the replacement card and its rotation together instead of
-                            // snapping the swipe offset after the media item changes.
-                            offset.animateTo(0f)
-                            pinnedPreview = null
-                            outgoingArtwork = null
-                            cardTransition = false
-                            promotingPreview = false
-                            transitionJob = null
                         }
                     } else {
-                        offset.springBack()
-                        if (commits) onAction(action)
+                        scope.launch {
+                            offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
+                        }
                     }
                 },
             )
             .tapGestures(
                 onTap = gestures.artworkTap.takeIf { it != none }?.let { action ->
-                    {
-                        if (action == PlayerGestureAction.PlayPause) flashBadge()
-                        onAction(action)
-                    }
+                    { if (action == PlayerGestureAction.PlayPause) flashBadge(); onAction(action) }
                 },
                 onDoubleTap = gestures.artworkDoubleTap.takeIf { it != none }?.let { action -> { onAction(action) } },
                 onLongPress = gestures.artworkLongPress.takeIf { it != none }?.let { action ->
-                    {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onAction(action)
-                    }
+                    { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onAction(action) }
                 },
             ),
     ) {
-        val previewDirection = when {
-            activeDrag && dragDirection != 0 -> dragDirection
-            offset.value < 0f -> -1
-            offset.value > 0f -> 1
-            else -> 0
-        }
-        val preview = if (cardTransition || promotingPreview) pinnedPreview else if (previewDirection == 0) {
-            nextEntry
-        } else if (previewDirection < 0) {
-            if (leftAction == PlayerGestureAction.Next) nextEntry else previousEntry
-        } else {
-            if (rightAction == PlayerGestureAction.Next) nextEntry else previousEntry
-        }
-        val playScale = PAUSED_SCALE + (1f - PAUSED_SCALE) * playing.value
-        if (preview?.artwork != null) {
-            Box(
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    // The next cover is already loaded directly under the current one. It becomes
-                    // visible only as the front card moves away from the finger.
-                    val dragProgress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
-                    val enteringFrom = if (offset.value < 0f) -1f else 1f
-                    translationX = enteringFrom * size.width * 0.035f * dragProgress
-                    scaleX = playScale * (1f - 0.06f * dragProgress)
-                    scaleY = scaleX
-                    rotationZ = enteringFrom * CARD_STACK_TILT * dragProgress
-                },
-            ) {
-                Artwork(
-                    model = preview.artwork,
-                    modifier = Modifier.matchParentSize().clip(artworkShape),
-                    contentDescription = null,
-                    crossfade = false,
-                )
-            }
-        }
-        Box(
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                // Follows the finger and shrinks slightly; springs back after release.
-                val progress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
-                translationX = offset.value
-                scaleX = playScale * (1f - SWIPE_SHRINK * progress)
-                scaleY = scaleX
-                rotationZ = (if (offset.value < 0f) -1f else 1f) * CARD_STACK_TILT * progress
-                shape = artworkShape
-                shadowElevation = (PAUSED_SHADOW + (PLAYING_SHADOW - PAUSED_SHADOW) * playing.value).dp.toPx()
-            },
-        ) {
-            Artwork(
-                model = if (cardTransition) outgoingArtwork else state.currentArtwork ?: state.artworkUri,
-                modifier = Modifier.fillMaxSize().clip(artworkShape),
-                contentDescription = stringResource(R.string.player_artwork),
-                crossfade = false,
-            )
-        }
+        Artwork(
+            model = displayedArtwork,
+            modifier = Modifier.fillMaxSize().graphicsLayer { translationX = offset.value }.clip(RoundedCornerShape(16.dp)),
+            contentDescription = stringResource(R.string.player_artwork),
+            crossfade = false,
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -429,7 +371,7 @@ private fun NowPlayingArtwork(
         ) {
             Icon(
                 imageVector = if (badgeShowsPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                contentDescription = null, // Decorative: the real buttons carry the labels.
+                contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(BADGE_SIZE / 2),
             )
@@ -437,15 +379,11 @@ private fun NowPlayingArtwork(
     }
 }
 
-private const val CARD_STACK_TILT = 5f
-
 private val BADGE_SIZE = 72.dp
 private const val BADGE_MIN_SCALE = 0.6f
 private const val BADGE_IN_MS = 180
 private const val BADGE_HOLD_MS = 250L
 private const val BADGE_OUT_MS = 350
-private const val SWIPE_SHRINK = 0.08f
-private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
 
 /** Title/artist, seek bar and transport controls. */
 @Composable
@@ -599,10 +537,3 @@ private const val COLOR_FADE_MS = 600
 
 /** Strength of the artwork color at the top of the screen; it fades into the surface below. */
 private const val TINT_ALPHA = 0.5f
-
-/** Artwork size while paused, relative to playing. */
-private const val PAUSED_SCALE = 0.86f
-
-/** Artwork shadow (dp) while paused and while playing. */
-private const val PAUSED_SHADOW = 2f
-private const val PLAYING_SHADOW = 16f

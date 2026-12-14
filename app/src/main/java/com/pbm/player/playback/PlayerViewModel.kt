@@ -52,7 +52,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private var controller: MediaController? = null
 
     // What the UI needs to animate a song change: the song and queue position it last saw.
-    private var shownMediaId: String? = null
+    private var shownOccurrenceId: String? = null
     private var shownIndex = C.INDEX_UNSET
     private var skipDirection = SkipDirection.Forward
 
@@ -220,6 +220,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             previous = previous(player),
             upcomingContextName = _state.value.upcomingContextName,
             currentTrackId = currentItem?.mediaId,
+            currentEntryId = currentItem?.occurrenceId(player.currentMediaItemIndex),
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
             album = metadata.albumTitle?.toString(),
@@ -274,9 +275,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
      * before the old in play order, else Forward (automatic advance, a new queue, ...).
      */
     private fun updateSkipDirection(player: MediaController, newQueue: Boolean) {
-        val id = player.currentMediaItem?.mediaId
         val index = player.currentMediaItemIndex
-        if (id != shownMediaId) {
+        val occurrenceId = player.currentMediaItem?.occurrenceId(index)
+        if (occurrenceId != shownOccurrenceId) {
             val timeline = player.currentTimeline
             val shuffle = player.shuffleModeEnabled
             val old = shownIndex
@@ -294,7 +295,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             }
             requestedDirection = null
         }
-        shownMediaId = id
+        shownOccurrenceId = occurrenceId
         shownIndex = index
     }
 

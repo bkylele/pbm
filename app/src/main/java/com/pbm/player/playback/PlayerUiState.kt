@@ -13,6 +13,8 @@ import com.pbm.player.data.ArtworkSource
 data class PlayerUiState(
     /** Media id of the current item, equal to [Track.id]; null when nothing is loaded. */
     val currentTrackId: String? = null,
+    /** Unique occurrence ID, including repeated copies of the same media item. */
+    val currentEntryId: String? = null,
     val title: String? = null,
     val artist: String? = null,
     val album: String? = null,
