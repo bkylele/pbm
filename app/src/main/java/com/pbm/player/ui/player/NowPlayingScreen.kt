@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -271,8 +272,7 @@ private fun NowPlayingArtwork(
                 },
             ),
     ) {
-        AnimatedContent(
-            targetState = ArtworkFace(state.currentTrackId, state.artworkData ?: state.artworkUri),
+        Box(
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 // Follows the finger, shrinking and fading slightly; springs back after release.
                 val progress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
@@ -284,14 +284,11 @@ private fun NowPlayingArtwork(
                 shape = artworkShape
                 shadowElevation = (PAUSED_SHADOW + (PLAYING_SHADOW - PAUSED_SHADOW) * playing.value).dp.toPx()
             },
-            transitionSpec = { skipTransform(state.skipDirection, clip = false) },
-            contentKey = { it.id },
-            label = "artwork",
-        ) { face ->
-            Artwork(
-                model = face.model,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
-                contentDescription = stringResource(R.string.player_artwork),
+        ) {
+            ArtworkCardTransition(
+                face = ArtworkFace(state.currentTrackId, state.artworkData ?: state.artworkUri),
+                direction = state.skipDirection,
+                modifier = Modifier.fillMaxSize(),
             )
         }
         Box(
@@ -315,6 +312,85 @@ private fun NowPlayingArtwork(
         }
     }
 }
+
+/** The incoming cover waits behind the current one, then slides into its place like a card deck. */
+@Composable
+private fun ArtworkCardTransition(
+    face: ArtworkFace,
+    direction: SkipDirection,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember { Animatable(1f) }
+    var front by remember { mutableStateOf(face) }
+    var leaving by remember { mutableStateOf<ArtworkFace?>(null) }
+    var travelDirection by remember { mutableIntStateOf(1) }
+    val shape = RoundedCornerShape(16.dp)
+
+    // Artwork data may resolve after the track changes. Update it without restarting the motion.
+    SideEffect {
+        if (front.id == face.id && front.model != face.model) front = face
+    }
+
+    LaunchedEffect(face.id) {
+        if (front.id != face.id) {
+            leaving = front
+            front = face
+            travelDirection = if (direction == SkipDirection.Forward) 1 else -1
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(SKIP_ANIMATION_MS, easing = PlayerEasing))
+            leaving = null
+        }
+    }
+
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val amount = 1f - progress.value
+                    translationX = travelDirection * size.width * CARD_STACK_PEEK * amount
+                    translationY = size.height * CARD_STACK_DROP * amount
+                    rotationZ = travelDirection * CARD_STACK_TILT * amount
+                    scaleX = CARD_STACK_SCALE + (1f - CARD_STACK_SCALE) * progress.value
+                    scaleY = scaleX
+                },
+        ) {
+            Artwork(
+                model = front.model,
+                modifier = Modifier.matchParentSize().clip(shape),
+                contentDescription = stringResource(R.string.player_artwork),
+            )
+        }
+        leaving?.let { oldFace ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val amount = progress.value
+                        translationX = -travelDirection * size.width * amount
+                        translationY = -size.height * CARD_EXIT_LIFT * amount
+                        rotationZ = -travelDirection * CARD_EXIT_TILT * amount
+                        scaleX = 1f - CARD_EXIT_SHRINK * amount
+                        scaleY = scaleX
+                    },
+            ) {
+                Artwork(
+                    model = oldFace.model,
+                    modifier = Modifier.matchParentSize().clip(shape),
+                    contentDescription = null,
+                )
+            }
+        }
+    }
+}
+
+private const val CARD_STACK_PEEK = 0.28f
+private const val CARD_STACK_DROP = 0.035f
+private const val CARD_STACK_TILT = 5f
+private const val CARD_STACK_SCALE = 0.94f
+private const val CARD_EXIT_LIFT = 0.025f
+private const val CARD_EXIT_TILT = 9f
+private const val CARD_EXIT_SHRINK = 0.06f
 
 private val BADGE_SIZE = 72.dp
 private const val BADGE_MIN_SCALE = 0.6f
