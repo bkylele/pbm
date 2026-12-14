@@ -5,11 +5,20 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.media3.common.FlagSet
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
+import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,5 +158,52 @@ class PlaybackServiceTest {
         val saved = store.load()!!
         assertEquals(2, saved.index)
         assertEquals(5_000L, saved.positionMs)
+    }
+
+    @Test
+    fun cachesThreeBoundedPrefixesInShuffledPlayOrder() {
+        val preloader = (context as PbmApplication).playbackCache
+        val playlist = tracks.mapIndexed { index, track ->
+            val file = File.createTempFile("track-$index", ".mp3", context.cacheDir)
+            file.writeBytes(ByteArray(1024 * 1024 + 512) { index.toByte() })
+            track.copy(uri = Uri.fromFile(file)).toMediaItem()
+        }
+        val player = ExoPlayer.Builder(context).build()
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            player.setMediaItems(playlist, 3, 0L)
+            player.setShuffleOrder(CurrentFirstShuffleOrder.of(listOf(2, 3, 1, 4, 0)))
+            player.shuffleModeEnabled = true
+            val readyPlayer = object : ForwardingPlayer(player) {
+                override fun getPlaybackState() = Player.STATE_READY
+            }
+            preloader.preloadUpcoming(scope).onEvents(readyPlayer, Player.Events(FlagSet.Builder().build()))
+
+            val playbackSource = preloader.playbackDataSource.createDataSource() as CacheDataSource
+            val sources = playlist.map { requireNotNull(it.localConfiguration) }
+            val keys = sources.map { requireNotNull(it.customCacheKey) }
+            val cachedBytes = 1024 * 1024L
+            waitUntil { listOf(1, 4, 0).all { playbackSource.cache.isCached(keys[it], 0, cachedBytes) } }
+            assertEquals(listOf(cachedBytes, cachedBytes, 0L, 0L, cachedBytes), keys.map { key ->
+                playbackSource.cache.getCachedBytes(key, 0, cachedBytes + 512)
+            })
+
+            // Read the end of the cached prefix and the following uncached byte through the same
+            // DataSource that ExoPlayer uses. Its reported length must still be the full length.
+            try {
+                assertEquals(513L, playbackSource.open(DataSpec.Builder()
+                    .setUri(sources[4].uri).setKey(keys[4]).setPosition(cachedBytes - 1).build()))
+                val sample = ByteArray(1)
+                repeat(2) {
+                    assertEquals(1, playbackSource.read(sample, 0, 1))
+                    assertEquals(4.toByte(), sample.single())
+                }
+            } finally {
+                playbackSource.close()
+            }
+        } finally {
+            scope.cancel()
+            player.release()
+        }
     }
 }

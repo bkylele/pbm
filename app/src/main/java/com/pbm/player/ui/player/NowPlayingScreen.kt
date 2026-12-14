@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -70,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.playback.NoOpPlayerActions
@@ -79,6 +81,8 @@ import com.pbm.player.playback.QueueEntry
 import com.pbm.player.playback.RepeatMode
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.PreloadPlayerArtwork
+import com.pbm.player.ui.components.playerArtworkRequest
 import com.pbm.player.ui.components.rememberArtworkColor
 import com.pbm.player.ui.theme.PbmTheme
 import kotlin.math.abs
@@ -262,7 +266,9 @@ private fun NowPlayingArtwork(
     var dragDistance by remember { mutableFloatStateOf(0f) }
 
     var viewportWidth by remember { mutableIntStateOf(0) }
-    var coverWidth by remember { mutableIntStateOf(0) }
+    var coverSize by remember { mutableStateOf(IntSize.Zero) }
+    val coverWidth = coverSize.width
+    val context = LocalContext.current
     // At rest each neighboring cover's inner edge sits just outside the viewport.
     fun pageWidth(width: Float) = maxOf(width, (viewportWidth + width) / 2f, 1f)
     val flingVelocityPx = with(LocalDensity.current) { 800.dp.toPx() }
@@ -389,7 +395,7 @@ private fun NowPlayingArtwork(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(coverModifier.onSizeChanged { coverWidth = it.width }) {
+        Box(coverModifier.onSizeChanged { coverSize = it }) {
             // Offscreen neighbors load at the display size. A confirmed neighbor keeps its
             // composition and loaded image as it becomes current.
             val covers = buildMap {
@@ -400,13 +406,15 @@ private fun NowPlayingArtwork(
             }
             covers.forEach { (index, cover) ->
                 key(index, cover.entryId) {
+                    val request = remember(context, cover.artwork) {
+                        cover.artwork?.let { playerArtworkRequest(context, it).build() }
+                    }
                     Artwork(
-                        model = cover.artwork,
+                        model = request,
                         modifier = Modifier
                             .matchParentSize()
                             .graphicsLayer { translationX = (index - position) * pageWidth(size.width) }
                             .clip(RoundedCornerShape(16.dp)),
-                        crossfade = false,
                     )
                 }
             }
@@ -431,6 +439,9 @@ private fun NowPlayingArtwork(
             }
         }
     }
+
+    val composedArtwork = listOf(latest.current.artwork, latest.left?.artwork, latest.right?.artwork)
+    PreloadPlayerArtwork(state.upcomingArtwork.distinct().filterNot { it in composedArtwork }, coverSize)
 }
 
 private val BADGE_SIZE = 72.dp

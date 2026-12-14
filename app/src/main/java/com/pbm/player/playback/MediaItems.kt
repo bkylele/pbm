@@ -7,10 +7,14 @@ import com.pbm.player.data.Track
 import java.util.UUID
 
 /** Builds the Media3 item for a [Track]; the media id round-trips back as [PlayerUiState.currentTrackId]. */
-fun Track.toMediaItem(entryId: String? = null): MediaItem =
-    MediaItem.Builder()
+fun Track.toMediaItem(entryId: String? = null): MediaItem {
+    val playbackId = UUID.randomUUID().toString()
+    return MediaItem.Builder()
         .setMediaId(id)
         .setUri(uri)
+        // Keep cached bytes tied to this playlist occurrence, even if a later scan or restore
+        // selects a different version of the same file URI.
+        .setCustomCacheKey(playbackId.takeIf { uri.scheme == "content" || uri.scheme == "file" })
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
@@ -23,10 +27,11 @@ fun Track.toMediaItem(entryId: String? = null): MediaItem =
                 .setRecordingYear(year)
                 // Wins over the picture ExoPlayer extracts from the file: folder covers are intended.
                 .setArtworkUri(artworkUri)
-                .setExtras(extras(entryId))
+                .setExtras(extras(entryId, playbackId))
                 .build(),
         )
         .build()
+}
 
 /** A manual queue occurrence keeps its ID across edits, shuffle and service restarts. */
 internal val MediaItem.queueEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY)
@@ -35,12 +40,12 @@ internal val MediaItem.queueEntryId: String? get() = mediaMetadata.extras?.getSt
 internal fun MediaItem.occurrenceId(index: Int): String =
     queueEntryId ?: mediaMetadata.extras?.getString(EXTRA_CONTEXT_ENTRY) ?: "external:$index:$mediaId"
 
-private fun Track.extras(entryId: String?): Bundle {
+private fun Track.extras(entryId: String?, playbackId: String): Bundle {
     return Bundle().apply {
         if (entryId != null) {
             putString(EXTRA_QUEUE_ENTRY, entryId)
         } else {
-            putString(EXTRA_CONTEXT_ENTRY, "context:" + UUID.randomUUID())
+            putString(EXTRA_CONTEXT_ENTRY, "context:$playbackId")
         }
         if (path.isNotEmpty()) putString(EXTRA_PATH, path)
         if (dateAddedMs != 0L) putLong(EXTRA_DATE_ADDED_MS, dateAddedMs)

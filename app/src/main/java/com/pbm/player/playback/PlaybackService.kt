@@ -10,9 +10,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.pbm.player.MainActivity
+import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +63,9 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         queueStore = QueueStore(this)
+        val playbackCache = (application as PbmApplication).playbackCache
         val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(playbackCache.playbackDataSource))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -72,12 +76,14 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // Pause when headphones are unplugged.
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.preloadConfiguration = ExoPlayer.PreloadConfiguration(NEXT_AUDIO_PRELOAD_US)
         player.setShuffleOrder(CurrentFirstShuffleOrder())
         player.addListener(ShuffleFromCurrent(player))
         val manualQueue = ManualQueue(player)
         player.addListener(manualQueue)
         player.addListener(SkipFailedTracks(player))
         player.addListener(SaveQueue(player))
+        player.addListener(playbackCache.preloadUpcoming(scope))
 
         val openApp = PendingIntent.getActivity(
             this,
@@ -228,5 +234,6 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val POSITION_SAVE_INTERVAL_MS = 15_000L
+        const val NEXT_AUDIO_PRELOAD_US = 3_000_000L
     }
 }

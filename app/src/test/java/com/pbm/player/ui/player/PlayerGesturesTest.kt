@@ -30,11 +30,15 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
+import coil3.request.Options
 import com.pbm.player.data.ArtworkSource
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
+import com.pbm.player.ui.components.playerArtworkRequest
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
 import kotlin.math.abs
@@ -153,7 +157,7 @@ class PlayerGesturesTest {
 
     @Test
     fun adjacentCoversMoveBeforePlaybackConfirmsAndAcceptAnotherSwipeWhileSettling() {
-        val colors = intArrayOf(Color.RED, Color.GREEN, Color.BLUE)
+        val colors = intArrayOf(Color.RED, Color.GREEN, Color.BLUE, Color.MAGENTA)
         val queue = coverQueue(*colors)
         var index by mutableStateOf(0)
         var requestedIndex = 0
@@ -169,6 +173,7 @@ class PlayerGesturesTest {
                         currentEntryId = current.entryId,
                         currentArtwork = current.artwork,
                         next = queue.getOrNull(index + 1),
+                        upcomingArtwork = queue.drop(index + 1).take(3).mapNotNull { it.artwork },
                     ),
                     actions = changingActions,
                     onCollapse = {},
@@ -177,6 +182,18 @@ class PlayerGesturesTest {
         }
         fun coverColors() = coverRow().let { row -> colors.filterTo(mutableSetOf()) { it in row } }
         compose.waitUntil(5_000) { coverColors() == setOf(Color.RED) }
+
+        val context = RuntimeEnvironment.getApplication()
+        val loader = SingletonImageLoader.get(context)
+        val cache = checkNotNull(loader.memoryCache)
+        val expectedCoverKeys = queue.drop(1).map { entry ->
+            val model = checkNotNull(entry.artwork)
+            val options = Options(context)
+            val key = checkNotNull(loader.components.key(loader.components.map(model, options), options))
+            MemoryCache.Key(key, playerArtworkRequest(context, model).build().memoryCacheKeyExtras)
+        }
+        // All three upcoming covers are in the cache before playback has switched songs.
+        compose.waitUntil(5_000) { cache.keys.containsAll(expectedCoverKeys) }
 
         // Both covers are visible side by side before release, with the next already loaded.
         artwork.performTouchInput {

@@ -195,6 +195,7 @@ class PlayerViewModelTest {
         val expected = listOf(context[2], context[0], context[1], context[3])
         waitUntil { vm.state.value.upcomingContext == expected }
         assertEquals(manual, vm.state.value.queued)
+        assertEquals((manual + expected).take(3).mapNotNull { it.artwork }, vm.state.value.upcomingArtwork)
         assertEquals((manual + expected).map { it.entryId },
             servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).occurrenceId(it) })
         servicePlayer.shuffleModeEnabled = false

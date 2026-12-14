@@ -228,14 +228,15 @@ internal fun Timeline.playOrder(shuffled: Boolean): List<Int> = buildList(window
 }
 
 /** Future occurrences in playback order. Repeat-all wraps once and repeat-one keeps the queue editable. */
-internal fun Player.upcomingIndices(): List<Int> {
+internal fun Player.upcomingIndices(limit: Int = Int.MAX_VALUE): List<Int> {
     val timeline = currentTimeline
     var index = currentMediaItemIndex
     if (index !in 0 until timeline.windowCount) return emptyList()
     val repeat = if (repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+    val shuffle = shuffleModeEnabled
     return buildList {
-        for (step in 1 until timeline.windowCount) {
-            index = timeline.getNextWindowIndex(index, repeat, shuffleModeEnabled)
+        for (step in 1..minOf(limit, timeline.windowCount - 1)) {
+            index = timeline.getNextWindowIndex(index, repeat, shuffle)
             if (index == C.INDEX_UNSET) break
             add(index)
         }

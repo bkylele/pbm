@@ -221,13 +221,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val currentItem = player.currentMediaItem
         updateSkipDirection(player, newQueue)
         isPlaying.value = player.isPlaying
-        val (queued, upcomingContext) = if (updateQueue) upcoming(player) else _state.value.let { it.queued to it.upcomingContext }
+        val old = _state.value
+        val (queued, upcomingContext) = if (updateQueue) upcoming(player) else old.queued to old.upcomingContext
         _state.value = PlayerUiState(
             queued = queued,
             upcomingContext = upcomingContext,
+            upcomingArtwork = if (updateQueue) player.upcomingIndices(UPCOMING_PRELOAD_COUNT).mapNotNull {
+                artworkFor(player.getMediaItemAt(it))
+            } else old.upcomingArtwork,
             next = queueEntryAt(player, player.nextMediaItemIndex),
             previous = queueEntryAt(player, player.previousMediaItemIndex),
-            upcomingContextName = _state.value.upcomingContextName,
+            upcomingContextName = old.upcomingContextName,
             currentTrackId = currentItem?.mediaId,
             currentEntryId = currentItem?.occurrenceId(player.currentMediaItemIndex),
             title = metadata.title?.toString(),

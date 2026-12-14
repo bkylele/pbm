@@ -3,6 +3,7 @@ package com.pbm.player.ui.components
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.LruCache
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.decode.DataSource
@@ -18,7 +19,9 @@ import coil3.toCoilUri
 import com.pbm.player.data.ArtworkSource
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okio.Buffer
@@ -52,7 +55,8 @@ internal fun embeddedKey(source: ArtworkSource.Embedded): String = "embedded:" +
 class NoEmbeddedPictureException(uri: Uri) : Exception("No embedded picture in $uri")
 
 /**
- * Reads embedded pictures with bounded parallelism and remembers files that have none.
+ * Reads embedded pictures with bounded parallelism. Keep recent encoded pictures so a cover,
+ * thumbnail and tint can decode at different sizes without reopening the same file.
  *
  * Opening an audio file is slow on SAF storage, so a fast fling over thousands of rows must not
  * open them all at once: at most [maxConcurrent] reads run together, and a request that is
@@ -64,22 +68,33 @@ class EmbeddedPictures(
     maxConcurrent: Int = 4,
 ) {
     private val permits = Semaphore(maxConcurrent)
+    // Requests for the same URI share one extraction. Unrelated URIs can load in parallel.
+    private val readLocks = Array(16) { Mutex() }
+    private val recentPictures = object : LruCache<Uri, ByteArray>(8 * 1024 * 1024) {
+        override fun sizeOf(key: Uri, value: ByteArray) = value.size
+    }
 
     // Files without a picture, so scrolling back does not reopen them. Held in memory only; at
     // ~150 bytes per file even a 10,000 song library stays around a megabyte.
     private val withoutPicture: MutableSet<Uri> = ConcurrentHashMap.newKeySet()
 
     suspend fun load(uri: Uri): ByteArray {
-        if (uri in withoutPicture) throw NoEmbeddedPictureException(uri)
-        // withPermit releases the permit on completion and on cancellation alike.
-        val bytes = permits.withPermit {
-            withContext(Dispatchers.IO) { runCatching { read(uri) }.getOrNull() }
+        val readLock = readLocks[(uri.hashCode() and Int.MAX_VALUE) % readLocks.size]
+        return readLock.withLock {
+            recentPictures.get(uri)?.let { return@withLock it }
+            if (uri in withoutPicture) throw NoEmbeddedPictureException(uri)
+            permits.withPermit {
+                withContext(Dispatchers.IO) {
+                    val bytes = runCatching { read(uri) }.getOrNull()
+                    if (bytes == null || bytes.isEmpty()) {
+                        withoutPicture += uri
+                        throw NoEmbeddedPictureException(uri)
+                    }
+                    if (bytes.size <= recentPictures.maxSize()) recentPictures.put(uri, bytes)
+                    bytes
+                }
+            }
         }
-        if (bytes == null || bytes.isEmpty()) {
-            withoutPicture += uri
-            throw NoEmbeddedPictureException(uri)
-        }
-        return bytes
     }
 }
 

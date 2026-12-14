@@ -1,5 +1,6 @@
 package com.pbm.player.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,11 +31,7 @@ fun rememberArtworkColor(model: Any?): Color? {
             value = null
             return@produceState
         }
-        val request = ImageRequest.Builder(context)
-            .data(model)
-            .size(SAMPLE_SIZE)
-            .allowHardware(false) // pixels must be readable
-            .build()
+        val request = artworkColorRequest(context, model)
         val result = SingletonImageLoader.get(context).execute(request)
         value = (result as? SuccessResult)?.let { success ->
             withContext(Dispatchers.Default) { dominantColor(success.image.toBitmap()) }
@@ -42,6 +39,13 @@ fun rememberArtworkColor(model: Any?): Color? {
     }
     return color
 }
+
+internal fun artworkColorRequest(context: Context, model: Any): ImageRequest = ImageRequest.Builder(context)
+    .data(model)
+    .size(SAMPLE_SIZE)
+    .allowHardware(false)
+    .memoryCacheKeyExtra(ARTWORK_CACHE_VARIANT, "tint")
+    .build()
 
 /**
  * The color a person would call the picture's color: the average of its pixels, weighted toward

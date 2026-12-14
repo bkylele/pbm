@@ -8,21 +8,16 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 
 /**
  * Album art. Shows the picture for [model] once loaded, and a music-note placeholder while
  * loading, when loading fails and when [model] is null. [model] is an `ArtworkSource`, encoded
- * image bytes, an `android.net.Uri` of an image, or null. Size and shape come from [modifier]
- * (for example `Modifier.size(48.dp).clip(...)`). Set [crossfade] to false when sliding covers
- * so the image doesn't fade in as it moves.
+ * image bytes, an `android.net.Uri` of an image, a Coil image request, or null. Size and shape
+ * come from [modifier] (for example `Modifier.size(48.dp).clip(...)`).
  *
  * Loading goes through the app's Coil loader (see ArtworkLoader.kt): off the main thread, cached
  * in memory, decoded at the displayed size and cancelled when the row leaves the screen.
@@ -32,7 +27,6 @@ fun Artwork(
     model: Any?,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
-    crossfade: Boolean = true,
 ) {
     val background = modifier.background(MaterialTheme.colorScheme.surfaceVariant)
     if (model == null) {
@@ -40,17 +34,13 @@ fun Artwork(
         ArtworkPlaceholder(background, contentDescription)
         return
     }
-    val context = LocalContext.current
-    val imageModel = if (crossfade) model else remember(model) {
-        ImageRequest.Builder(context).data(model).crossfade(false).build()
-    }
     Box(background) {
         // The placeholder sits underneath instead of using AsyncImage's placeholder painters:
         // nothing is drawn over it until an image arrives, and it also covers loading errors.
         ArtworkPlaceholder(Modifier.matchParentSize(), contentDescription = null)
         // Plain AsyncImage rather than SubcomposeAsyncImage, which is slow in long lazy lists.
         AsyncImage(
-            model = imageModel,
+            model = model,
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize(),

@@ -1,9 +1,13 @@
 package com.pbm.player.ui.components
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
+import coil3.decode.DataSource
 import coil3.fetch.SourceFetchResult
+import coil3.request.ImageRequest
 import coil3.request.Options
+import coil3.request.SuccessResult
 import coil3.toCoilUri
 import com.pbm.player.data.ArtworkSource
 import kotlinx.coroutines.runBlocking
@@ -13,6 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -24,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -52,6 +58,31 @@ class ArtworkLoaderTest {
     fun filesWithAPictureYieldItsBytes() = runBlocking {
         val result = fetcher(withPicture).fetch() as SourceFetchResult
         assertArrayEquals(picture, result.source.source().readByteArray())
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aTintAndThumbnailKeepThePreloadedCoverInMemoryWithoutRereadingTheAudioFile() = runBlocking {
+        val image = Bitmap.createBitmap(192, 96, Bitmap.Config.ARGB_8888)
+        val encoded = ByteArrayOutputStream().apply { image.compress(Bitmap.CompressFormat.PNG, 100, this) }.toByteArray()
+        val loader = artworkImageLoader(context, EmbeddedPictures(read = { uri -> reads += uri; encoded }))
+        val source = ArtworkSource.Embedded(withPicture)
+        val cover = playerArtworkRequest(context, source).size(64).build()
+
+        try {
+            val preloaded = loader.execute(cover) as SuccessResult
+            val tint = loader.execute(artworkColorRequest(context, source)) as SuccessResult
+            val thumbnail = loader.execute(ImageRequest.Builder(context).data(source).size(32).build()) as SuccessResult
+            val displayed = loader.execute(cover) as SuccessResult
+
+            assertEquals(DataSource.MEMORY_CACHE, displayed.dataSource)
+            assertEquals(preloaded.memoryCacheKey, displayed.memoryCacheKey)
+            assertNotEquals(preloaded.memoryCacheKey, tint.memoryCacheKey)
+            assertNotEquals(preloaded.memoryCacheKey, thumbnail.memoryCacheKey)
+            assertEquals(listOf(withPicture), reads)
+        } finally {
+            loader.shutdown()
+        }
     }
 
     @Test

@@ -46,6 +46,8 @@ data class PlayerUiState(
     val previous: QueueEntry? = null,
     /** Name of the source whose remaining tracks follow manually queued songs. */
     val upcomingContextName: String? = null,
+    /** Artwork for the next distinct queue occurrences that a manual skip can reach. */
+    val upcomingArtwork: List<ArtworkSource> = emptyList(),
 ) {
     val hasTrack: Boolean get() = currentTrackId != null
     val hasPlayback: Boolean get() = hasTrack || queued.isNotEmpty() || upcomingContext.isNotEmpty()
