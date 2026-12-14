@@ -11,6 +11,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -44,7 +45,13 @@ internal class PlaybackPreloadCache(context: Context) {
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
     private val reader by lazy { cacheFactory().setCacheWriteDataSinkFactory(null) }
-    private val writer by lazy { cacheFactory() }
+    private val writer by lazy {
+        // Bound each cache reservation. The unbounded upstream request can report a file
+        // larger than the entire cache, even though we stop after reading its first MiB.
+        cacheFactory().setCacheWriteDataSinkFactory(
+            CacheDataSink.Factory().setCache(cache).setFragmentSize(2 * PREFIX_BYTES),
+        )
+    }
     // ExoPlayer opens sources on its loader threads, so cache initialization also stays off main.
     val playbackDataSource = DataSource.Factory { reader.createDataSource() }
 
@@ -79,6 +86,7 @@ internal class PlaybackPreloadCache(context: Context) {
     }
 
     private suspend fun warmPrefix(target: Target, buffer: ByteArray) {
+        currentCoroutineContext().ensureActive()
         val length = ContentMetadata.getContentLength(cache.getContentMetadata(target.key))
         val targetBytes = if (length >= 0L) minOf(length, PREFIX_BYTES) else PREFIX_BYTES
         if (targetBytes == 0L || cache.isCached(target.key, 0, targetBytes)) return
@@ -86,7 +94,11 @@ internal class PlaybackPreloadCache(context: Context) {
         try {
             // Open with the real file length so the cache can remember it for the extractor.
             // Closing after the prefix commits only the bytes we consumed.
-            source.open(DataSpec.Builder().setUri(target.uri).setKey(target.key).build())
+            source.open(DataSpec.Builder()
+                .setUri(target.uri)
+                .setKey(target.key)
+                .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
+                .build())
             var remaining = targetBytes.toInt()
             while (remaining > 0) {
                 currentCoroutineContext().ensureActive()

@@ -16,6 +16,7 @@ import androidx.media3.session.MediaSession
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
 import java.io.File
+import java.io.RandomAccessFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -163,9 +164,15 @@ class PlaybackServiceTest {
     @Test
     fun cachesThreeBoundedPrefixesInShuffledPlayOrder() {
         val preloader = (context as PbmApplication).playbackCache
+        val cachedBytes = 1024 * 1024L
+        val fileLength = 10 * cachedBytes
         val playlist = tracks.mapIndexed { index, track ->
             val file = File.createTempFile("track-$index", ".mp3", context.cacheDir)
-            file.writeBytes(ByteArray(1024 * 1024 + 512) { index.toByte() })
+            RandomAccessFile(file, "rw").use {
+                it.setLength(fileLength)
+                it.seek(cachedBytes - 1)
+                it.write(byteArrayOf(index.toByte(), index.toByte()))
+            }
             track.copy(uri = Uri.fromFile(file)).toMediaItem()
         }
         val player = ExoPlayer.Builder(context).build()
@@ -182,16 +189,15 @@ class PlaybackServiceTest {
             val playbackSource = preloader.playbackDataSource.createDataSource() as CacheDataSource
             val sources = playlist.map { requireNotNull(it.localConfiguration) }
             val keys = sources.map { requireNotNull(it.customCacheKey) }
-            val cachedBytes = 1024 * 1024L
             waitUntil { listOf(1, 4, 0).all { playbackSource.cache.isCached(keys[it], 0, cachedBytes) } }
             assertEquals(listOf(cachedBytes, cachedBytes, 0L, 0L, cachedBytes), keys.map { key ->
-                playbackSource.cache.getCachedBytes(key, 0, cachedBytes + 512)
+                playbackSource.cache.getCachedBytes(key, 0, fileLength)
             })
 
             // Read the end of the cached prefix and the following uncached byte through the same
             // DataSource that ExoPlayer uses. Its reported length must still be the full length.
             try {
-                assertEquals(513L, playbackSource.open(DataSpec.Builder()
+                assertEquals(fileLength - cachedBytes + 1, playbackSource.open(DataSpec.Builder()
                     .setUri(sources[4].uri).setKey(keys[4]).setPosition(cachedBytes - 1).build()))
                 val sample = ByteArray(1)
                 repeat(2) {
