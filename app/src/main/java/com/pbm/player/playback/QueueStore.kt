@@ -50,7 +50,7 @@ class QueueStore(context: Context) {
             entryIds.forEach { (index, id) -> entries.put(index.toString(), id) }
             json.put(KEY_ENTRIES, entries)
         }
-        file.writeJson(json)
+        synchronized(queueFileLock) { file.writeJson(json) }
     }
 
     /**
@@ -71,7 +71,7 @@ class QueueStore(context: Context) {
 
     /** The saved queue, or null if there is none or it is unreadable. Blocking: call off the main thread. */
     fun load(): SavedQueue? {
-        val json = file.readJson() ?: return null
+        val json = synchronized(queueFileLock) { file.readJson() } ?: return null
         if (json.optInt(KEY_VERSION) != VERSION) return null
         val tracks = try {
             json.getJSONArray(KEY_TRACKS).toTracks()
@@ -116,6 +116,8 @@ class QueueStore(context: Context) {
     }
 
     private companion object {
+        // AtomicFile recovery can discard an in-progress write if a second store reads it.
+        val queueFileLock = Any()
         const val FILE_NAME = "queue.json"
         const val PREFS_NAME = "playback"
         const val VERSION = 1

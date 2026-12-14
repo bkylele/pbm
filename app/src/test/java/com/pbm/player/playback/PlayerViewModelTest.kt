@@ -233,7 +233,8 @@ class PlayerViewModelTest {
 
         vm.dismissPlayback()
 
-        waitUntil { !vm.state.value.hasPlayback && store.load() == null }
+        waitUntil { !vm.state.value.hasPlayback }
+        waitUntil { store.load() == null }
         assertEquals(0, servicePlayer.mediaItemCount)
         assertFalse(servicePlayer.playWhenReady)
         assertNull(vm.state.value.upcomingContextName)
