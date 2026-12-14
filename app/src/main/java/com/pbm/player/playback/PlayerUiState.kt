@@ -37,6 +37,8 @@ data class PlayerUiState(
     /** Manually queued songs, followed in playback by the remaining album or library selection. */
     val queued: List<QueueEntry> = emptyList(),
     val upcomingContext: List<QueueEntry> = emptyList(),
+    /** The item the controller will skip to, before splitting the queue into sections. */
+    val next: QueueEntry? = null,
     /** The immediately previous item in the controller's playback order, when available. */
     val previous: QueueEntry? = null,
     /** Name of the source whose remaining tracks follow manually queued songs. */

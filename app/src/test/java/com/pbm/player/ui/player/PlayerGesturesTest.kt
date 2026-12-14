@@ -156,7 +156,7 @@ class PlayerGesturesTest {
                         currentTrackId = current.trackId,
                         currentEntryId = current.entryId,
                         currentArtwork = current.artwork,
-                        upcomingContext = queue.drop(index + 1),
+                        next = queue.getOrNull(index + 1),
                     ),
                     actions = changingActions,
                     onCollapse = {},

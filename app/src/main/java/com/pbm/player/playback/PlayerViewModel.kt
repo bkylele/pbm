@@ -217,7 +217,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         _state.value = PlayerUiState(
             queued = queued,
             upcomingContext = upcomingContext,
-            previous = previous(player),
+            next = queueEntryAt(player, player.nextMediaItemIndex),
+            previous = queueEntryAt(player, player.previousMediaItemIndex),
             upcomingContextName = _state.value.upcomingContextName,
             currentTrackId = currentItem?.mediaId,
             currentEntryId = currentItem?.occurrenceId(player.currentMediaItemIndex),
@@ -253,13 +254,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         return queued to context
     }
 
-    private fun previous(player: Player): QueueEntry? {
-        if (player.currentMediaItemIndex !in 0 until player.mediaItemCount) return null
-        val index = player.currentTimeline.getPreviousWindowIndex(
-            player.currentMediaItemIndex,
-            player.repeatMode,
-            player.shuffleModeEnabled,
-        )
+    private fun queueEntryAt(player: Player, index: Int): QueueEntry? {
         if (index !in 0 until player.mediaItemCount) return null
         val item = player.getMediaItemAt(index)
         return QueueEntry(item.occurrenceId(index), item.mediaId,

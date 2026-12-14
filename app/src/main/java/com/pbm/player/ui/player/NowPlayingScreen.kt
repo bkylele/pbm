@@ -219,6 +219,7 @@ private const val SKIP_CONFIRMATION_MS = 300L
 
 private data class Cover(val entryId: String?, val artwork: Any?)
 private data class CoverNeighbors(val left: Cover?, val current: Cover, val right: Cover?)
+private data class CoverSwipe(val step: Int, val direction: SkipDirection)
 
 private fun QueueEntry.toCover() = Cover(entryId, artwork)
 
@@ -241,7 +242,7 @@ private fun NowPlayingArtwork(
     val rightAction = gestures.artworkSwipeRight
     val none = PlayerGestureAction.None
     val current = Cover(state.currentEntryId ?: state.currentTrackId, state.currentArtwork ?: state.artworkUri)
-    val next = (state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull())?.toCover()
+    val next = state.next?.toCover()
     val previous = state.previous?.toCover()
     fun neighbor(action: PlayerGestureAction) = when (action) {
         PlayerGestureAction.Next -> next
@@ -256,14 +257,14 @@ private fun NowPlayingArtwork(
     var leaving by remember { mutableStateOf(emptyMap<Int, Cover>()) }
     var slideJob by remember { mutableStateOf<Job?>(null) }
     var confirmationJob by remember { mutableStateOf<Job?>(null) }
-    var pendingStep by remember { mutableIntStateOf(0) }
+    var pendingSwipe by remember { mutableStateOf<CoverSwipe?>(null) }
     var dragging by remember { mutableStateOf(false) }
     var dragDistance by remember { mutableFloatStateOf(0f) }
 
     var viewportWidth by remember { mutableIntStateOf(0) }
     var coverWidth by remember { mutableIntStateOf(0) }
     // At rest each neighboring cover's inner edge sits just outside the viewport.
-    val pageWidth = ((viewportWidth + coverWidth) / 2f).coerceAtLeast(1f)
+    fun pageWidth(width: Float) = maxOf(width, (viewportWidth + width) / 2f, 1f)
     val flingVelocityPx = with(LocalDensity.current) { 800.dp.toPx() }
     val artworkLabel = stringResource(R.string.player_artwork)
 
@@ -282,9 +283,9 @@ private fun NowPlayingArtwork(
         neighbors = latest
         if (current.entryId == old.entryId) return@LaunchedEffect
 
-        val step = pendingStep.takeIf { it != 0 }
+        val step = pendingSwipe?.takeIf { it.direction == state.skipDirection }?.step
             ?: if (state.skipDirection == SkipDirection.Forward) 1 else -1
-        pendingStep = 0
+        pendingSwipe = null
         confirmationJob?.cancel()
         if (old.entryId == null || current.entryId == null) {
             slideJob?.cancel()
@@ -313,7 +314,7 @@ private fun NowPlayingArtwork(
         dragDistance += delta
         val minimum = if (rightAction == none) page else page - 1
         val maximum = if (leftAction == none) page else page + 1
-        position = (position - delta / pageWidth).coerceIn(
+        position = (position - delta / pageWidth(coverWidth.toFloat())).coerceIn(
             minOf(position, minimum.toFloat()),
             maxOf(position, maximum.toFloat()),
         )
@@ -340,18 +341,21 @@ private fun NowPlayingArtwork(
                         abs(velocity) > flingVelocityPx
                     if (committed && action != none) {
                         if (action == PlayerGestureAction.Next || action == PlayerGestureAction.Previous) {
-                            pendingStep = if (swipedLeft) 1 else -1
+                            pendingSwipe = CoverSwipe(
+                                step = if (swipedLeft) 1 else -1,
+                                direction = if (action == PlayerGestureAction.Next) SkipDirection.Forward else SkipDirection.Backward,
+                            )
                             confirmationJob?.cancel()
                             confirmationJob = scope.launch {
                                 delay(SKIP_CONFIRMATION_MS)
-                                pendingStep = 0
+                                pendingSwipe = null
                                 // Previous can restart the same song. Next can hit the queue end.
                                 if (!dragging) settle()
                             }
                         }
                         onAction(action)
                     }
-                    if (pendingStep == 0) settle()
+                    if (pendingSwipe == null) settle()
                 },
             )
             .tapGestures(
@@ -386,7 +390,7 @@ private fun NowPlayingArtwork(
                         model = cover.artwork,
                         modifier = Modifier
                             .matchParentSize()
-                            .graphicsLayer { translationX = (index - position) * pageWidth }
+                            .graphicsLayer { translationX = (index - position) * pageWidth(size.width) }
                             .clip(RoundedCornerShape(16.dp)),
                         crossfade = false,
                     )
