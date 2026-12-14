@@ -1,5 +1,6 @@
 package com.pbm.player.playback
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -77,8 +78,12 @@ internal class PlaybackPreloadCache(context: Context) {
             override fun onEvents(player: Player, events: Player.Events) {
                 window.value = if (player.playbackState == Player.STATE_READY && !player.isLoading) {
                     player.upcomingIndices(UPCOMING_PRELOAD_COUNT).mapNotNull { index ->
-                        val source = player.getMediaItemAt(index).localConfiguration
-                        source?.customCacheKey?.let { Target(source.uri, it) }
+                        val source = player.getMediaItemAt(index).localConfiguration ?: return@mapNotNull null
+                        when (source.uri.scheme) {
+                            ContentResolver.SCHEME_CONTENT, ContentResolver.SCHEME_FILE ->
+                                source.customCacheKey?.let { Target(source.uri, it) }
+                            else -> null
+                        }
                     }
                 } else emptyList()
             }
@@ -89,16 +94,18 @@ internal class PlaybackPreloadCache(context: Context) {
         currentCoroutineContext().ensureActive()
         val length = ContentMetadata.getContentLength(cache.getContentMetadata(target.key))
         val targetBytes = if (length >= 0L) minOf(length, PREFIX_BYTES) else PREFIX_BYTES
-        if (targetBytes == 0L || cache.isCached(target.key, 0, targetBytes)) return
+        if (targetBytes == 0L || touchCachedPrefix(target.key, targetBytes)) return
         val source = writer.createDataSource()
         try {
             // Open with the real file length so the cache can remember it for the extractor.
             // Closing after the prefix commits only the bytes we consumed.
-            source.open(DataSpec.Builder()
+            val resolvedLength = source.open(DataSpec.Builder()
                 .setUri(target.uri)
                 .setKey(target.key)
                 .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
                 .build())
+            // Pipe-backed documents may have to replay the prefix on the next upstream open.
+            if (resolvedLength == C.LENGTH_UNSET.toLong()) return
             var remaining = targetBytes.toInt()
             while (remaining > 0) {
                 currentCoroutineContext().ensureActive()
@@ -109,6 +116,22 @@ internal class PlaybackPreloadCache(context: Context) {
         } finally {
             source.close()
         }
+    }
+
+    private fun touchCachedPrefix(key: String, length: Long): Boolean {
+        if (!cache.isCached(key, 0, length)) return false
+        // Refresh eviction order without rereading audio. A later target can then make space
+        // without evicting an earlier target we just found in the cache.
+        var position = 0L
+        while (position < length) {
+            val span = cache.startReadWriteNonBlocking(key, position, length - position) ?: return false
+            if (!span.isCached) {
+                cache.releaseHoleSpan(span)
+                return false
+            }
+            position = span.position + span.length
+        }
+        return true
     }
 
     private companion object {

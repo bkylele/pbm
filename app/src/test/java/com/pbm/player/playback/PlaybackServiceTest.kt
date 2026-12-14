@@ -171,7 +171,8 @@ class PlaybackServiceTest {
             RandomAccessFile(file, "rw").use {
                 it.setLength(fileLength)
                 it.seek(cachedBytes - 1)
-                it.write(byteArrayOf(index.toByte(), index.toByte()))
+                it.write(index)
+                it.write(index + 10)
             }
             track.copy(uri = Uri.fromFile(file)).toMediaItem()
         }
@@ -200,9 +201,9 @@ class PlaybackServiceTest {
                 assertEquals(fileLength - cachedBytes + 1, playbackSource.open(DataSpec.Builder()
                     .setUri(sources[4].uri).setKey(keys[4]).setPosition(cachedBytes - 1).build()))
                 val sample = ByteArray(1)
-                repeat(2) {
+                for (expected in listOf(4, 14)) {
                     assertEquals(1, playbackSource.read(sample, 0, 1))
-                    assertEquals(4.toByte(), sample.single())
+                    assertEquals(expected.toByte(), sample.single())
                 }
             } finally {
                 playbackSource.close()

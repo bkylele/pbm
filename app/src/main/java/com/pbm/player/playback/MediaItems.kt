@@ -1,12 +1,15 @@
 package com.pbm.player.playback
 
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import com.pbm.player.data.Track
 import java.util.UUID
 
 /** Builds the Media3 item for a [Track]; the media id round-trips back as [PlayerUiState.currentTrackId]. */
+@OptIn(UnstableApi::class)
 fun Track.toMediaItem(entryId: String? = null): MediaItem {
     val playbackId = UUID.randomUUID().toString()
     return MediaItem.Builder()
