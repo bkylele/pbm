@@ -65,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -240,6 +241,7 @@ private fun NowPlayingArtwork(
     val nextArtwork = (state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull())?.artwork
     val previousArtwork = state.previous?.artwork
     val flingVelocityPx = with(LocalDensity.current) { 800.dp.toPx() }
+    val artworkLabel = stringResource(R.string.player_artwork)
 
     PreloadArtwork(nextArtwork, widthPx)
     PreloadArtwork(previousArtwork, widthPx)
@@ -288,6 +290,7 @@ private fun NowPlayingArtwork(
     Box(
         modifier = modifier
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .semantics { contentDescription = artworkLabel }
             .draggable(
                 state = rememberDraggableState { delta ->
                     val interruptingSlide = slideInProgress
@@ -354,7 +357,7 @@ private fun NowPlayingArtwork(
         Artwork(
             model = displayedArtwork,
             modifier = Modifier.fillMaxSize().graphicsLayer { translationX = offset.value }.clip(RoundedCornerShape(16.dp)),
-            contentDescription = stringResource(R.string.player_artwork),
+            contentDescription = null,
             crossfade = false,
         )
         Box(
