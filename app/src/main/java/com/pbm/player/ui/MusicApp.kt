@@ -112,6 +112,7 @@ fun MusicApp(
     val queuedNextMessage = stringResource(R.string.queue_added_next)
     val queuedEndMessage = stringResource(R.string.queue_added_end)
     val songsContextName = stringResource(R.string.library_tab_songs)
+    val selectionContextName = stringResource(R.string.library_selection_context)
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by remember { mutableStateOf(false) }
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
@@ -235,7 +236,7 @@ fun MusicApp(
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
                     onPlaySelected = { tracks ->
-                        playerViewModel.setPlaybackContextName(context.getString(R.string.library_selection_context))
+                        playerViewModel.setPlaybackContextName(selectionContextName)
                         playerViewModel.playAll(tracks)
                     },
                     onQueueSelected = playerViewModel::enqueueAll,
