@@ -114,16 +114,13 @@ Requirements: JDK 17+ and the Android SDK with platform `android-37.2`
 `minSdk` 26 (Android 8.0), `targetSdk` 36, `compileSdk` 37.2 (required by the
 current AndroidX libraries).
 
-GitHub Actions (`.github/workflows/android.yml`) runs the tests, lint and the
-debug build on every push and pull request, and keeps the reports, screenshots
-and APK as artifacts.
-
-To get an optimized APK for your phone without publishing a release, open the
-**Actions** tab, pick **Build optimized APK**, click **Run workflow** (choose the
-branch) and, when the run finishes, download it from the run's **Artifacts**
-(`.github/workflows/build.yml`). With the release signing secrets below, every
-build installs over the previous one and keeps the app's data; without them it's
-signed with a throwaway key and needs the app uninstalled first.
+GitHub Actions (`.github/workflows/android.yml`) runs tests, lint, and both debug
+and optimized release builds on every push and pull request. Download the
+`app-debug` artifact for the debug APK or the `pbm-<date>-<commit>` artifact for
+the optimized APK from the run's **Artifacts**. You can also start the same
+workflow manually from the **Actions** tab. Builds from the default branch use
+the release signing key when configured; builds from pull requests and other
+branches use a temporary key and need the previous app uninstalled first.
 
 To publish a release, open the repository's **Actions** tab, pick **Release**,
 click **Run workflow** and enter a version such as `v0.2.0` (or push that tag).
