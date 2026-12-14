@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -229,6 +230,9 @@ private fun NowPlayingArtwork(
     var badgeShowsPlay by remember { mutableStateOf(false) }
     var badgeJob by remember { mutableStateOf<Job?>(null) }
     var widthPx by remember { mutableIntStateOf(1) }
+    var dragStartOffset by remember { mutableFloatStateOf(0f) }
+    var dragDirection by remember { mutableIntStateOf(0) }
+    var activeDrag by remember { mutableStateOf(false) }
     val none = PlayerGestureAction.None
     val isPlaying = state.isPlaying
     // Like Apple Music: the artwork settles back a little while paused and springs forward,
@@ -242,8 +246,10 @@ private fun NowPlayingArtwork(
     val leftAction by rememberUpdatedState(gestures.artworkSwipeLeft)
     val rightAction by rememberUpdatedState(gestures.artworkSwipeRight)
     var cardTransition by remember { mutableStateOf(false) }
+    var promotingPreview by remember { mutableStateOf(false) }
     var outgoingArtwork by remember { mutableStateOf<Any?>(null) }
     var pinnedPreview by remember { mutableStateOf<com.pbm.player.playback.QueueEntry?>(null) }
+    var transitionJob by remember { mutableStateOf<Job?>(null) }
     val isRepeatOne = state.repeatMode == RepeatMode.One
     val nextEntry = if (isRepeatOne) null else state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull()
     val previousEntry = if (isRepeatOne) null else state.previous
@@ -266,18 +272,42 @@ private fun NowPlayingArtwork(
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             .draggable(
                 state = rememberDraggableState { delta ->
+                    if (!activeDrag) {
+                        activeDrag = true
+                        dragStartOffset = offset.value
+                        dragDirection = 0
+                    }
+                    if (transitionJob?.isActive == true) {
+                        // A new gesture takes over the same card motion. Cancel the prior settle
+                        // before applying this finger's movement so successive skips don't race.
+                        transitionJob?.cancel()
+                        transitionJob = null
+                        cardTransition = false
+                        promotingPreview = false
+                        outgoingArtwork = null
+                        pinnedPreview = null
+                        offset.snapTo(0f)
+                        dragStartOffset = 0f
+                    }
                     offset.dragBy(
                         delta,
                         min = if (gestures.artworkSwipeLeft != none) -widthPx.toFloat() else 0f,
                         max = if (gestures.artworkSwipeRight != none) widthPx.toFloat() else 0f,
                     )
+                    dragDirection = when {
+                        offset.value < dragStartOffset -> -1
+                        offset.value > dragStartOffset -> 1
+                        else -> dragDirection
+                    }
                 },
                 orientation = Orientation.Horizontal,
                 onDragStopped = { velocity ->
+                    val gestureDistance = offset.value - dragStartOffset
+                    activeDrag = false
                     val fling = abs(velocity) > flingPx
-                    val towardLeft = if (fling) velocity < 0f else offset.value < 0f
+                    val towardLeft = if (fling) velocity < 0f else gestureDistance < 0f
                     val action = if (towardLeft) leftAction else rightAction
-                    val commits = action != none && (fling || abs(offset.value) > SWIPE_DRAG_FRACTION * widthPx)
+                    val commits = action != none && (fling || abs(gestureDistance) > SWIPE_DRAG_FRACTION * widthPx)
                     // Previous restarts the current track after three seconds; keep its art centered.
                     val restartsCurrent = action == PlayerGestureAction.Previous && state.positionMs > PREVIOUS_RESTART_THRESHOLD_MS
                     val targetEntry = when (action) {
@@ -287,22 +317,27 @@ private fun NowPlayingArtwork(
                     }
                     if (commits && !restartsCurrent && targetEntry != null && targetEntry.trackId != currentId) {
                         cardTransition = true
+                        promotingPreview = false
                         outgoingArtwork = state.currentArtwork ?: state.artworkUri
                         pinnedPreview = targetEntry
-                        scope.launch {
-                            offset.animateTo(if (towardLeft) -widthPx.toFloat() else widthPx.toFloat())
+                        transitionJob = scope.launch {
                             onAction(action)
+                            offset.animateTo(if (towardLeft) -widthPx.toFloat() else widthPx.toFloat())
                             withTimeoutOrNull(1_200) {
                                 while (latestCurrentId == currentId) delay(16)
                             }
-                            if (latestCurrentId == currentId) {
-                                offset.springBack()
-                            } else {
-                                offset.snapToAndWait(0f)
+                            if (latestCurrentId != currentId) {
+                                cardTransition = false
+                                promotingPreview = true
                             }
+                            // Settle the replacement card and its rotation together instead of
+                            // snapping the swipe offset after the media item changes.
+                            offset.animateTo(0f)
                             pinnedPreview = null
                             outgoingArtwork = null
                             cardTransition = false
+                            promotingPreview = false
+                            transitionJob = null
                         }
                     } else {
                         offset.springBack()
@@ -326,13 +361,20 @@ private fun NowPlayingArtwork(
                 },
             ),
     ) {
-        val preview = if (cardTransition) pinnedPreview else if (offset.value == 0f) {
+        val previewDirection = when {
+            activeDrag && dragDirection != 0 -> dragDirection
+            offset.value < 0f -> -1
+            offset.value > 0f -> 1
+            else -> 0
+        }
+        val preview = if (cardTransition || promotingPreview) pinnedPreview else if (previewDirection == 0) {
             nextEntry
-        } else if (offset.value < 0f) {
+        } else if (previewDirection < 0) {
             if (leftAction == PlayerGestureAction.Next) nextEntry else previousEntry
         } else {
             if (rightAction == PlayerGestureAction.Next) nextEntry else previousEntry
         }
+        val playScale = PAUSED_SCALE + (1f - PAUSED_SCALE) * playing.value
         if (preview?.artwork != null) {
             Box(
                 modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -341,7 +383,7 @@ private fun NowPlayingArtwork(
                     val dragProgress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
                     val enteringFrom = if (offset.value < 0f) -1f else 1f
                     translationX = enteringFrom * size.width * 0.035f * dragProgress
-                    scaleX = 1f - 0.06f * dragProgress
+                    scaleX = playScale * (1f - 0.06f * dragProgress)
                     scaleY = scaleX
                     rotationZ = enteringFrom * CARD_STACK_TILT * dragProgress
                 },
@@ -356,9 +398,8 @@ private fun NowPlayingArtwork(
         }
         Box(
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                // Follows the finger, shrinking and fading slightly; springs back after release.
+                // Follows the finger and shrinks slightly; springs back after release.
                 val progress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
-                val playScale = PAUSED_SCALE + (1f - PAUSED_SCALE) * playing.value
                 translationX = offset.value
                 scaleX = playScale * (1f - SWIPE_SHRINK * progress)
                 scaleY = scaleX

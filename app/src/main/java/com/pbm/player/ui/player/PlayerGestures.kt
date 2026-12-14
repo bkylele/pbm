@@ -180,10 +180,6 @@ internal class DragOffset(private val scope: CoroutineScope) {
         animatable.animateTo(value, tween(SKIP_ANIMATION_MS, easing = PlayerEasing))
     }
 
-    suspend fun snapToAndWait(value: Float) {
-        animatable.snapTo(value)
-    }
-
     /**
      * Carries on to [target] (e.g. off the screen) starting at the finger's [velocity], so letting
      * go of a fling doesn't pause before the content leaves.
