@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.basicMarquee
@@ -157,6 +158,7 @@ fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, modifier: Modifier = Mod
 fun PlayerControlsRow(
     state: PlayerUiState,
     actions: PlayerActions,
+    onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
     buttons: PlayerButtons = PlayerButtons.Default,
 ) {
