@@ -243,30 +243,27 @@ internal fun Modifier.horizontalSwipe(
 }
 
 /**
- * Vertical drag in one direction ([towardsEnd] = downwards) that moves [offset]. A drag past
- * [thresholdFraction] of the height, or a fling, calls [onSwipe]. The offset springs back unless
- * [exitOnSwipe]: when the swipe commits (e.g. it closes the screen), the content keeps moving
- * off the screen at the finger's speed instead of springing back; the screen's own exit
- * animation then runs on top of that motion, so there's no pause after letting go.
+ * Vertical drag that moves [offset] in the directions with callbacks. A drag past
+ * [thresholdFraction] of the height, or a fling, calls the matching callback. The offset springs
+ * back unless [exitOnSwipeDown] is enabled and a downward swipe commits.
  */
 @Composable
 internal fun Modifier.verticalSwipe(
     offset: DragOffset,
-    enabled: Boolean,
-    towardsEnd: Boolean,
     thresholdFraction: Float,
-    exitOnSwipe: Boolean,
-    onSwipe: () -> Unit,
+    onSwipeUp: (() -> Unit)? = null,
+    onSwipeDown: (() -> Unit)? = null,
+    exitOnSwipeDown: Boolean = false,
 ): Modifier {
-    if (!enabled) return this
+    if (onSwipeUp == null && onSwipeDown == null) return this
     var height by remember { mutableIntStateOf(0) }
     val flingPx = flingVelocityPx()
-    val swipe by rememberUpdatedState(onSwipe)
-    val sign = if (towardsEnd) 1f else -1f
     val state = rememberDraggableState { delta ->
-        // Only the swipe's own direction moves the content; the other way does nothing.
-        val limit = height.toFloat() * sign
-        offset.dragBy(delta, min = minOf(0f, limit), max = maxOf(0f, limit))
+        offset.dragBy(
+            delta,
+            min = if (onSwipeUp != null) -height.toFloat() else 0f,
+            max = if (onSwipeDown != null) height.toFloat() else 0f,
+        )
     }
     return this
         .onSizeChanged { height = it.height }
@@ -274,10 +271,16 @@ internal fun Modifier.verticalSwipe(
             state = state,
             orientation = Orientation.Vertical,
             onDragStopped = { velocity ->
-                val fling = velocity * sign > flingPx
-                val commit = fling || offset.value * sign > thresholdFraction * height
-                if (commit && exitOnSwipe) offset.flingTo(height * sign, velocity) else offset.springBack()
-                if (commit) swipe()
+                val fling = abs(velocity) > flingPx
+                val down = if (fling) velocity > 0f else offset.value > 0f
+                val swipe = if (down) onSwipeDown else onSwipeUp
+                val commit = swipe != null && (fling || abs(offset.value) > thresholdFraction * height)
+                if (commit && down && exitOnSwipeDown) {
+                    offset.flingTo(height.toFloat(), velocity)
+                } else {
+                    offset.springBack()
+                }
+                if (commit) swipe?.invoke()
             },
         )
 }

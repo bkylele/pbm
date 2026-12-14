@@ -9,22 +9,26 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import com.pbm.player.MainActivity
 import com.pbm.player.data.LibraryPreferences
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.testing.FakeDocuments
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -77,7 +81,7 @@ class AppFlowTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             // The saved folder is scanned on launch.
             compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("My Music").assertIsDisplayed()
+            compose.onNodeWithText("PBM").assertIsDisplayed()
             compose.onNodeWithText("Alpha").assertIsDisplayed()
 
             // Tapping a song brings up the mini player (the only place with an "Album artwork" image here).
@@ -99,9 +103,27 @@ class AppFlowTest {
     }
 
     @Test
+    fun swipingDownDismissesTheMiniPlayerUntilAnotherSongIsSelected() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            val miniPlayer = compose.onNodeWithTag(MINI_PLAYER_TAG)
+            miniPlayer.assertDoesNotExist()
+
+            compose.onNodeWithText("Alpha").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+            miniPlayer.performTouchInput { swipeDown() }
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isEmpty() }
+
+            compose.onNodeWithText("Beta").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    @Test
     fun openingSettingsHidesTheMiniPlayer() {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Choose folder").assertDoesNotExist()
             compose.onNodeWithText("Alpha").performClick()
             compose.waitUntil(TIMEOUT_MS) {
                 compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isNotEmpty()
@@ -112,6 +134,26 @@ class AppFlowTest {
 
             assertTrue(compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isEmpty())
             assertTrue(compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isEmpty())
+
+            compose.onNodeWithText("General").performClick()
+            waitForText("Choose folder")
+            compose.onNodeWithText("My Music").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Album artwork").assertDoesNotExist()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Settings").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun firstRunFolderSetupOpensGeneralSettings() {
+        LibraryPreferences(app).folderUri = null
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("Choose your music folder")
+            compose.onNodeWithText("Choose folder").performClick()
+            waitForText("No folder selected")
+            compose.onNodeWithText("General").assertIsDisplayed()
+            compose.onNodeWithText("Choose folder").assertIsDisplayed()
         }
     }
 
@@ -134,7 +176,7 @@ class AppFlowTest {
             compose.waitUntil(TIMEOUT_MS) { top("Gamma") < top("Alpha") }
 
             // Albums tab -> album: songs in track-number order, with the artist linked.
-            compose.onNodeWithText("Albums").performClick()
+            compose.onNodeWithContentDescription("Albums").performClick()
             waitForText("2 albums")
             compose.onNodeWithText("Gold/Silver 100%").performClick()
             waitForText("Beta")
@@ -156,7 +198,7 @@ class AppFlowTest {
             waitForText("Gold/Silver 100%")
             compose.onNodeWithContentDescription("Back").performClick()
             waitForText("2 albums")
-            compose.onNodeWithText("Artists").performClick()
+            compose.onNodeWithContentDescription("Artists").performClick()
             waitForText("2 artists")
             compose.onNodeWithText("Zed").performClick()
             waitForText("Gamma")
@@ -214,7 +256,7 @@ class AppFlowTest {
             }
 
             // An album page moves aside with the swipe too.
-            compose.onNodeWithText("Albums").performClick()
+            compose.onNodeWithContentDescription("Albums").performClick()
             waitForText("1 album")
             compose.onNodeWithText("Gold").performClick()
             waitForText("Beta")

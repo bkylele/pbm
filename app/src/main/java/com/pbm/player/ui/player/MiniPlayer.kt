@@ -49,8 +49,8 @@ private data class MiniFace(val id: String?, val model: Any?, val title: String?
  * Floating mini player card. Parent applies navigation-bar insets via [modifier].
  *
  * Gestures (see [PlayerGestures]): horizontal swipes skip (the content follows the finger a
- * little, then springs back) and a swipe up calls [onClick], like tapping the card. A new song
- * slides in from the side it was skipped towards, and the play/pause icon morphs.
+ * little, then springs back), a swipe up opens Now Playing, and a swipe down dismisses playback.
+ * A new song slides in from the side it was skipped towards, and the play/pause icon morphs.
  *
  * Extension point: extra buttons in the Row, [gestures] for a user setting.
  */
@@ -65,6 +65,7 @@ fun MiniPlayer(
 ) {
     val none = PlayerGestureAction.None
     val nextLabel = stringResource(R.string.player_next)
+    val dismissLabel = stringResource(R.string.player_dismiss)
     val onAction = remember(actions, onClick) {
         { action: PlayerGestureAction -> performPlayerGesture(action, actions, onOpenPlayer = onClick) }
     }
@@ -78,8 +79,11 @@ fun MiniPlayer(
             .testTag(MINI_PLAYER_TAG)
             .semantics {
                 // Without the skip button, screen readers still offer skipping as an action.
-                if (!buttons.miniPlayerSkipNext) {
-                    customActions = listOf(CustomAccessibilityAction(nextLabel) { actions.skipToNext(); true })
+                customActions = buildList {
+                    if (!buttons.miniPlayerSkipNext) {
+                        add(CustomAccessibilityAction(nextLabel) { actions.skipToNext(); true })
+                    }
+                    add(CustomAccessibilityAction(dismissLabel) { actions.dismissPlayback(); true })
                 }
             }
             .horizontalSwipe(
@@ -92,20 +96,22 @@ fun MiniPlayer(
             )
             .verticalSwipe(
                 offset = vertical,
-                enabled = gestures.miniPlayerSwipeUp != none,
-                towardsEnd = false,
-                thresholdFraction = SWIPE_UP_FRACTION,
-                exitOnSwipe = false,
-                onSwipe = { onAction(gestures.miniPlayerSwipeUp) },
-            ),
+                thresholdFraction = VERTICAL_SWIPE_FRACTION,
+                onSwipeUp = if (gestures.miniPlayerSwipeUp == none) null else {
+                    { onAction(gestures.miniPlayerSwipeUp) }
+                },
+                onSwipeDown = actions::dismissPlayback,
+                exitOnSwipeDown = true,
+            )
+            .graphicsLayer { translationY = vertical.value.coerceAtLeast(0f) },
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Box(
             Modifier.graphicsLayer {
-                // The content only follows the finger a little; the card itself stays put.
+                // Skip and open gestures move the content a little inside the card.
                 translationX = horizontal.value * FOLLOW
-                translationY = vertical.value * FOLLOW
+                translationY = vertical.value.coerceAtMost(0f) * FOLLOW
             },
         ) {
             Row(
@@ -176,8 +182,8 @@ private const val FOLLOW = 0.4f
 /** Fraction of the card's width a horizontal drag must pass to skip. */
 private const val SWIPE_DRAG_FRACTION = 0.25f
 
-/** Fraction of the card's height an upward drag must pass to open the player. */
-private const val SWIPE_UP_FRACTION = 0.4f
+/** Fraction of the card's height a vertical drag must pass to open or dismiss the player. */
+private const val VERTICAL_SWIPE_FRACTION = 0.4f
 
 private val sampleState = PlayerUiState(
     currentTrackId = "1",

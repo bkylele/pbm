@@ -161,6 +161,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         it.sendCustomCommand(QueueCommands.clear, Bundle.EMPTY)
     }
 
+    override fun dismissPlayback() {
+        _state.update { it.copy(upcomingContextName = null) }
+        withController {
+            it.pause()
+            it.clearMediaItems()
+        }
+    }
+
     override fun togglePlayPause() = withController { player ->
         if (player.playbackState == Player.STATE_ENDED) {
             // The queue finished: start it over from the top (like Spotify / YouTube Music)
@@ -230,6 +238,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             isPlaying = !Util.shouldShowPlayButton(player),
             positionMs = player.currentPosition,
             durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L,
+            maxSeekToPreviousPositionMs = player.maxSeekToPreviousPosition,
             shuffleEnabled = player.shuffleModeEnabled,
             repeatMode = when (player.repeatMode) {
                 Player.REPEAT_MODE_ALL -> RepeatMode.All

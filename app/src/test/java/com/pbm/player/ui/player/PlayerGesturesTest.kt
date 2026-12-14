@@ -135,19 +135,30 @@ class PlayerGesturesTest {
         assertEquals(listOf("next", "previous"), calls)
     }
 
-    @Test
-    fun adjacentCoversMoveTogetherAndAcceptAnotherSwipeWhileSettling() {
-        val colors = listOf(Color.RED, Color.GREEN, Color.BLUE)
-        val queue = colors.mapIndexed { index, color ->
+    private fun coverQueue(vararg colors: Int) =
+        colors.mapIndexed { index, color ->
             val image = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
             image.eraseColor(color)
             val file = File(RuntimeEnvironment.getApplication().cacheDir, "swipe-cover-$index.png")
             file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
             QueueEntry("$index", "$index", "Cover $index", null, ArtworkSource.ImageFile(Uri.fromFile(file)))
         }
+
+    private fun coverRow(): IntArray {
+        val bitmap = artwork.captureToImage().asAndroidBitmap()
+        val row = IntArray(bitmap.width)
+        bitmap.getPixels(row, 0, bitmap.width, 0, bitmap.height / 2, bitmap.width, 1)
+        return row
+    }
+
+    @Test
+    fun adjacentCoversMoveBeforePlaybackConfirmsAndAcceptAnotherSwipeWhileSettling() {
+        val colors = intArrayOf(Color.RED, Color.GREEN, Color.BLUE)
+        val queue = coverQueue(*colors)
         var index by mutableStateOf(0)
+        var requestedIndex = 0
         val changingActions = object : PlayerActions by NoOpPlayerActions {
-            override fun skipToNext() { index++ }
+            override fun skipToNext() { requestedIndex++ }
         }
         compose.setContent {
             val current = queue[index]
@@ -164,12 +175,6 @@ class PlayerGesturesTest {
                 )
             }
         }
-        fun coverRow(): IntArray {
-            val bitmap = artwork.captureToImage().asAndroidBitmap()
-            val row = IntArray(bitmap.width)
-            bitmap.getPixels(row, 0, bitmap.width, 0, bitmap.height / 2, bitmap.width, 1)
-            return row
-        }
         fun coverColors() = coverRow().let { row -> colors.filterTo(mutableSetOf()) { it in row } }
         compose.waitUntil(5_000) { coverColors() == setOf(Color.RED) }
 
@@ -185,18 +190,72 @@ class PlayerGesturesTest {
         compose.mainClock.autoAdvance = false
         artwork.performTouchInput { up() }
         compose.mainClock.advanceTimeBy(64)
-        assertEquals(1, index)
+        assertEquals(1, requestedIndex)
+        assertEquals(0, index)
         val settling = coverRow()
         assertTrue(Color.RED in settling && Color.GREEN in settling)
         val outgoingTravel = beforeRelease.lastIndexOf(Color.RED) - settling.lastIndexOf(Color.RED)
         val incomingTravel = beforeRelease.indexOf(Color.GREEN) - settling.indexOf(Color.GREEN)
         assertTrue("Both cover edges should move left together", outgoingTravel > 0 && abs(outgoingTravel - incomingTravel) <= 2)
 
+        index = requestedIndex
+        compose.mainClock.advanceTimeByFrame()
         artwork.performTouchInput { swipeLeft() }
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(2, requestedIndex)
+        index = requestedIndex
         compose.mainClock.advanceTimeBy(400)
-        assertEquals(2, index)
         compose.mainClock.autoAdvance = true
         compose.waitUntil(5_000) { coverColors() == setOf(Color.BLUE) }
+    }
+
+    @Test
+    fun unconfirmedSkipReturnsToThePlayingCover() {
+        val (current, next) = coverQueue(Color.RED, Color.GREEN)
+        val shown = state.copy(
+            currentTrackId = current.trackId, currentEntryId = current.entryId,
+            currentArtwork = current.artwork, next = next,
+        )
+        compose.setContent { PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}) } }
+        compose.waitUntil(5_000) { Color.RED in coverRow() }
+        artwork.performTouchInput {
+            down(center)
+            moveTo(center - Offset(width * 0.45f, 0f))
+        }
+        compose.waitUntil(5_000) { Color.GREEN in coverRow() }
+
+        compose.mainClock.autoAdvance = false
+        artwork.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(400)
+        val afterSlide = coverRow()
+        assertTrue(Color.GREEN in afterSlide && Color.RED !in afterSlide)
+        compose.mainClock.advanceTimeBy(2_000)
+        val afterRollback = coverRow()
+        assertTrue(Color.RED in afterRollback && Color.GREEN !in afterRollback)
+        assertEquals(listOf("next"), calls)
+    }
+
+    @Test
+    fun previousPastTheRestartThresholdSettlesImmediatelyOnTheCurrentTrack() {
+        val (previous, current) = coverQueue(Color.RED, Color.GREEN)
+        val shown = state.copy(
+            currentTrackId = current.trackId, currentEntryId = current.entryId,
+            currentArtwork = current.artwork, previous = previous,
+            positionMs = 1_000, maxSeekToPreviousPositionMs = 500,
+        )
+        compose.setContent { PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}) } }
+        compose.waitUntil(5_000) { Color.GREEN in coverRow() }
+        artwork.performTouchInput {
+            down(center)
+            moveTo(center + Offset(width * 0.45f, 0f))
+        }
+        compose.waitUntil(5_000) { Color.RED in coverRow() }
+        compose.mainClock.autoAdvance = false
+        artwork.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(400)
+        val afterRelease = coverRow()
+        assertTrue(Color.GREEN in afterRelease && Color.RED !in afterRelease)
+        assertEquals(listOf("previous"), calls)
     }
 
     @Test

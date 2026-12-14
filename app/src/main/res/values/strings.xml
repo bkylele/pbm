@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_title">Settings</string>
+    <string name="settings_general">General</string>
+    <string name="settings_music_folder">Music folder</string>
+    <string name="settings_no_music_folder">No folder selected</string>
+    <string name="alphabet_index">Alphabet index</string>
+    <string name="alphabet_index_jump">Jump to %1$s</string>
     <string name="app_name">PBM</string>
 </resources>

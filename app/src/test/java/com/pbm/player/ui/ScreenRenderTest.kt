@@ -18,7 +18,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
@@ -42,7 +42,7 @@ import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.RepeatMode
-import com.pbm.player.ui.components.FAST_SCROLL_STRIP_TAG
+import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.library.AlbumScreen
 import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
@@ -104,14 +104,14 @@ class ScreenRenderTest {
                 currentTrackId = state.tracks[1].id,
                 onChooseFolder = {},
                 onRescan = {},
-                onTrackClick = { clickedIndex = it },
+                onTrackClick = { _, index -> clickedIndex = index },
                 onShufflePlay = { shuffled = true },
                 onPlayAll = { playedAll = true },
             )
         }
         compose.onNodeWithText("${state.tracks.size} songs").assertIsDisplayed()
         compose.onNodeWithContentDescription("Shuffle").performClick()
-        compose.onNodeWithContentDescription("Play").performClick()
+        compose.onNodeWithText("Play").performClick()
         compose.onNodeWithText(state.tracks[0].title).performClick()
         assertEquals(true, shuffled)
         assertEquals(true, playedAll)
@@ -124,7 +124,7 @@ class ScreenRenderTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(libraryState(), null, {}, {}, {}, {}, {}, onSongSortChange = { order = it })
+                    LibraryScreen(libraryState(), null, {}, {}, { _, _ -> }, {}, {}, onSongSortChange = { order = it })
                 }
             }
         }
@@ -138,8 +138,7 @@ class ScreenRenderTest {
     }
 
     @Test
-    fun fastScrollingShowsTheLetter() {
-        // 26 letters x 10 songs, sorted by title: the middle of the list is around "M".
+    fun draggingTheAlphabetJumpsToTheExactSection() {
         val songs = ('A'..'Z').flatMap { letter ->
             (1..10).map { n -> Track("$letter$n", Uri.EMPTY, "$letter song $n", "Artist", "Album $letter", 180_000, path = "$letter/$n.mp3") }
         }
@@ -154,24 +153,21 @@ class ScreenRenderTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(state, null, {}, {}, {}, {}, {})
+                    LibraryScreen(state, null, {}, {}, { _, _ -> }, {}, {})
                 }
             }
         }
-        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
-            down(Offset(centerX, height * 0.1f))
-            moveTo(Offset(centerX, height * 0.3f))
-            moveTo(Offset(centerX, height * 0.5f))
+        val index = compose.onNodeWithTag(ALPHABET_INDEX_TAG)
+        index.assertIsDisplayed()
+        index.performTouchInput {
+            down(Offset(centerX, height * 1.5f / 27f))
+            moveTo(Offset(centerX, height * 5.5f / 27f))
         }
-        compose.waitForIdle()
-        val shown = listOf("L", "M", "N").filter { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(1, shown.size)
-        // The list really moved there: songs under that letter are on screen.
-        assertTrue(compose.onAllNodes(hasText("${shown.single()} song ", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("F song 1").assertIsDisplayed()
         snapshot("library_fast_scroll")
-        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput { up() }
-        compose.waitForIdle()
-        assertEquals(0, compose.onAllNodesWithText(shown.single()).fetchSemanticsNodes().size)
+        index.performTouchInput { up() }
+        compose.onNodeWithText("PBM").performClick()
+        compose.onNodeWithText("260 songs").assertIsDisplayed()
     }
 
     @Test
@@ -183,24 +179,68 @@ class ScreenRenderTest {
             PbmTheme(darkTheme = true, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     LibraryScreen(
-                        state, null, {}, {}, {}, {}, {},
+                        state, null, {}, {}, { _, _ -> }, {}, {},
                         onAlbumClick = { album = it },
                         onArtistClick = { artist = it },
                     )
                 }
             }
         }
-        compose.onNodeWithText("Albums").performClick()
+        compose.onNodeWithContentDescription("Albums").performClick()
         compose.onNodeWithText("${state.albums.size} albums").assertIsDisplayed()
         snapshot("library_albums", waitForImages = true)
         compose.onNodeWithText("Northern Lights").performClick()
         assertEquals("Northern Lights", album?.title)
 
-        compose.onNodeWithText("Artists").performClick()
+        compose.onNodeWithContentDescription("Artists").performClick()
         compose.onNodeWithText("${state.artists.size} artists").assertIsDisplayed()
         snapshot("library_artists", waitForImages = true)
         compose.onNodeWithText("The Coastlines").performClick()
         assertEquals("The Coastlines", artist?.name)
+    }
+
+    @Test
+    fun librarySearchSharesTheQueryAndPlaysTheMatchingSongs() {
+        val state = libraryState()
+        var played = emptyList<Track>()
+        var position = -1
+        compose.setContent {
+            PbmTheme(darkTheme = false, dynamicColor = false) {
+                LibraryScreen(state, null, {}, {}, { tracks, index ->
+                    played = tracks
+                    position = index
+                }, {}, {})
+            }
+        }
+        val search = compose.onNodeWithContentDescription("Search songs, albums, artists")
+        val album = state.albums.first { it.title == "Northern Lights" }
+        val track = album.tracks.first()
+        search.performTextReplacement("aurora fields")
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("6 songs").fetchSemanticsNodes().isNotEmpty()
+        }
+        search.performTextReplacement("northern lights")
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("${album.tracks.size} songs").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(track.title).performClick()
+        assertEquals(album.tracks.map { it.id }.toSet(), played.map { it.id }.toSet())
+        assertEquals(track.id, played[position].id)
+
+        compose.onNodeWithContentDescription("Albums").performClick()
+        compose.onNodeWithText("Northern Lights").assertIsDisplayed()
+        search.performTextReplacement(track.title)
+        compose.onNodeWithContentDescription("Artists").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Aurora Fields").fetchSemanticsNodes().isNotEmpty()
+        }
+        search.performTextReplacement("no matching track")
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("No matches").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        val count = "${state.artists.size} artists"
+        compose.onNodeWithText(count).assertIsDisplayed()
     }
 
     @Test
@@ -268,7 +308,7 @@ class ScreenRenderTest {
                 currentTrackId = null,
                 onChooseFolder = { choseFolder = true },
                 onRescan = {},
-                onTrackClick = {},
+                onTrackClick = { _, _ -> },
                 onShufflePlay = {},
                 onPlayAll = {},
             )
@@ -285,7 +325,7 @@ class ScreenRenderTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(state, null, {}, { retried = true }, {}, {}, {})
+                    LibraryScreen(state, null, {}, { retried = true }, { _, _ -> }, {}, {})
                 }
             }
         }

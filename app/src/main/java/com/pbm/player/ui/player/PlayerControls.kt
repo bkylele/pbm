@@ -189,7 +189,7 @@ fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, modifier: Modifier = Mod
 }
 
 /**
- * Shuffle, previous, play/pause, next, repeat; the middle three only when [buttons] shows them.
+ * Queue preview and toggles above the transport controls selected in [buttons].
  * Extension point: add/replace buttons here.
  */
 @Composable
@@ -206,8 +206,8 @@ fun PlayerControlsRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
             UpNextLabel(state, onOpenQueue, Modifier.weight(1f))
+            ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
             RepeatButton(state.repeatMode, actions::cycleRepeatMode)
         }
         Row(
@@ -249,6 +249,6 @@ private fun UpNextLabel(state: PlayerUiState, onOpenQueue: () -> Unit, modifier:
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Clip,
-        textAlign = TextAlign.Center,
+        textAlign = TextAlign.Start,
     )
 }

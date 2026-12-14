@@ -12,10 +12,7 @@ import com.pbm.player.data.Track
 
 /**
  * What the library screens render: the scan status plus the library's songs, albums and artists,
- * each already sorted the way the user chose.
- *
- * Extension point: filters would add fields here (for example a search query) and narrow
- * [tracks] / [albums] / [artists] in the view model; the screens keep rendering plain lists.
+ * each already sorted the way the user chose. The library screen filters these lists for search.
  */
 data class LibraryUiState(
     /** Display name of the chosen music folder; null until the user picks one. */

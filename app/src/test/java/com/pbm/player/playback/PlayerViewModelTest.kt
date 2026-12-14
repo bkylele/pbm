@@ -14,6 +14,8 @@ import com.pbm.player.testing.startBindablePlaybackService
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -214,6 +216,26 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.queued.isEmpty() }
         assertEquals(tracks.drop(1).map { it.id }, vm.state.value.upcomingContext.map { it.trackId })
         assertEquals(tracks[0].id, servicePlayer.currentMediaItem?.mediaId)
+    }
+
+    @Test
+    fun dismissalClearsTheCurrentSongRequestsAndSavedPlaybackContext() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        assertFalse(vm.state.value.hasPlayback)
+        vm.setPlaybackContextName("Album")
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.playWhenReady = true
+        vm.enqueue(tracks[2], atFront = true)
+        val store = QueueStore(app)
+        waitUntil { vm.state.value.queued.size == 1 && store.load()?.tracks?.size == 6 }
+
+        vm.dismissPlayback()
+
+        waitUntil { !vm.state.value.hasPlayback && store.load() == null }
+        assertEquals(0, servicePlayer.mediaItemCount)
+        assertFalse(servicePlayer.playWhenReady)
+        assertNull(vm.state.value.upcomingContextName)
     }
 
     @Test

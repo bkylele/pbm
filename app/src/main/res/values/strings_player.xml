@@ -4,6 +4,7 @@
     <string name="player_pause">Pause</string>
     <string name="player_previous">Previous track</string>
     <string name="player_next">Next track</string>
+    <string name="player_dismiss">Dismiss player</string>
     <string name="player_shuffle">Shuffle</string>
     <string name="player_shuffle_enabled">Shuffle on</string>
     <string name="player_shuffle_disabled">Shuffle off</string>

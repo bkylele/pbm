@@ -52,6 +52,7 @@ class PlaybackService : MediaSessionService() {
     private val queueFileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var saveTracksJob: Job? = null
     private var periodicSaveJob: Job? = null
+    private var playlistChanged = false
 
     private data class SavedQueueKey(val trackIds: List<String>, val entryIds: Map<Int, String>, val order: List<Int>)
     private var savedQueueKey: SavedQueueKey? = null
@@ -134,7 +135,10 @@ class PlaybackService : MediaSessionService() {
     /** Keeps [QueueStore] up to date: the track list when the queue changes, the position often. */
     private inner class SaveQueue(private val player: Player) : Player.Listener {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) saveTracks(player)
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                playlistChanged = true
+                saveTracks(player)
+            }
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
@@ -208,7 +212,7 @@ class PlaybackService : MediaSessionService() {
     private fun restoreQueue(player: ExoPlayer) {
         scope.launch {
             val saved = queueFileScope.async { queueStore.load() }.await() ?: return@launch
-            val untouched = player.mediaItemCount == 0 &&
+            val untouched = !playlistChanged && player.mediaItemCount == 0 &&
                 !player.shuffleModeEnabled &&
                 player.repeatMode == Player.REPEAT_MODE_OFF
             if (!untouched) return@launch

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -69,6 +70,7 @@ import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.performPlayerGesture
+import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.ui.settings.SettingsScreen
 import kotlinx.coroutines.delay
@@ -81,6 +83,7 @@ object Routes {
     const val ALBUM = "album/{$ARG_ID}"
     const val ARTIST = "artist/{$ARG_ID}"
     const val SETTINGS = "settings"
+    const val GENERAL_SETTINGS = "settings/general"
 
     /** Route of the album with [Album.id] [id]. Ids can hold any character, so they are encoded. */
     fun album(id: String) = "album/${Uri.encode(id)}"
@@ -128,11 +131,13 @@ fun MusicApp(
     // position is shown, and derive the rest, so the library doesn't recompose on every tick.
     val playerState = playerViewModel.state.collectAsStateWithLifecycle()
     val hasTrack by remember { derivedStateOf { playerState.value.hasTrack } }
+    val hasPlayback by remember { derivedStateOf { playerState.value.hasPlayback } }
     val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val showMiniPlayer = hasTrack && backStackEntry?.destination?.route !in setOf(Routes.NOW_PLAYING, Routes.SETTINGS)
+    val route = backStackEntry?.destination?.route
+    val showMiniPlayer = hasPlayback && route != Routes.NOW_PLAYING && route != Routes.SETTINGS && route != Routes.GENERAL_SETTINGS
     val libraryPagerState = rememberPagerState { LibraryTab.entries.size }
-    val showLibraryTabs = backStackEntry?.destination?.route == Routes.LIBRARY &&
+    val showLibraryTabs = route == Routes.LIBRARY &&
         library.folderName != null && !library.isLoading && library.errorMessage == null && library.tracks.isNotEmpty()
 
     // After Android recreates the app, the back stack can reopen on Now Playing before the saved
@@ -152,6 +157,7 @@ fun MusicApp(
     val openNowPlaying = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } }
     val openAlbum = { album: Album -> navController.navigate(Routes.album(album.id)) }
     val openArtist = { artist: Artist -> navController.navigate(Routes.artist(artist.id)) }
+    val openGeneralSettings: () -> Unit = { navController.navigate(Routes.GENERAL_SETTINGS) }
     val navigateUp: () -> Unit = { navController.popBackStack() }
     val trackSwipe: (com.pbm.player.data.Track, PlayerGestureAction) -> Unit = { track, action ->
         when (action) {
@@ -181,6 +187,7 @@ fun MusicApp(
     }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         // Screens handle their top insets; the shared bottom stack reserves the bottom and side insets.
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -221,11 +228,20 @@ fun MusicApp(
                 LibraryScreen(
                     state = library,
                     currentTrackId = currentTrackId,
-                    onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
+                    onChooseFolder = openGeneralSettings,
                     onRescan = libraryViewModel::rescan,
-                    onTrackClick = { index -> playerViewModel.setPlaybackContextName(songsContextName); playerViewModel.playTracks(library.tracks, index) },
-                    onShufflePlay = { playerViewModel.setPlaybackContextName(songsContextName); playerViewModel.shufflePlay(library.tracks) },
-                    onPlayAll = { playerViewModel.setPlaybackContextName(songsContextName); playerViewModel.playAll(library.tracks) },
+                    onTrackClick = { tracks, index ->
+                        playerViewModel.setPlaybackContextName(songsContextName)
+                        playerViewModel.playTracks(tracks, index)
+                    },
+                    onShufflePlay = { tracks ->
+                        playerViewModel.setPlaybackContextName(songsContextName)
+                        playerViewModel.shufflePlay(tracks)
+                    },
+                    onPlayAll = { tracks ->
+                        playerViewModel.setPlaybackContextName(songsContextName)
+                        playerViewModel.playAll(tracks)
+                    },
                     onAlbumClick = openAlbum,
                     onArtistClick = openArtist,
                     onSongSortChange = libraryViewModel::setSongSort,
@@ -309,7 +325,14 @@ fun MusicApp(
                 )
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen(settings, ::updateSettings, navigateUp)
+                SettingsScreen(settings, ::updateSettings, navigateUp, onGeneral = openGeneralSettings)
+            }
+            composable(Routes.GENERAL_SETTINGS) {
+                GeneralSettingsScreen(
+                    folderName = library.folderName,
+                    onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
+                    onBack = navigateUp,
+                )
             }
         }
         if (queueOpen) QueueSheet(playerState.value, playerViewModel) { queueOpen = false }

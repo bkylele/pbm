@@ -3,9 +3,14 @@ package com.pbm.player.ui.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -14,6 +19,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,37 +34,41 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.pbm.player.R
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.PlayerGestures
 
 private enum class SettingsPage { Main, Appearance, Gestures }
 
-/** Settings hub with focused Appearance and Gestures subpages. */
+/** Settings hub with General, Appearance and Gestures subpages. */
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 fun SettingsScreen(
     state: SettingsState,
     onStateChange: (SettingsState) -> Unit,
     onBack: () -> Unit,
+    onGeneral: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var page by remember { mutableStateOf(SettingsPage.Main) }
     Column(modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(when (page) {
-                SettingsPage.Main -> "Settings"
+        SettingsTopBar(
+            title = when (page) {
+                SettingsPage.Main -> stringResource(R.string.settings_title)
                 SettingsPage.Appearance -> "Appearance"
                 SettingsPage.Gestures -> "Gestures"
-            }) },
-            navigationIcon = {
-                IconButton(onClick = { if (page == SettingsPage.Main) onBack() else page = SettingsPage.Main }) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
             },
+            onBack = { if (page == SettingsPage.Main) onBack() else page = SettingsPage.Main },
         )
         when (page) {
             SettingsPage.Main -> Column {
+                SettingsLink(
+                    title = stringResource(R.string.settings_general),
+                    summary = stringResource(R.string.settings_music_folder),
+                    onClick = onGeneral,
+                )
+                HorizontalDivider()
                 SettingsLink("Appearance", "Show or hide player interface elements") { page = SettingsPage.Appearance }
                 HorizontalDivider()
                 SettingsLink("Gestures", "Choose what each player gesture does") { page = SettingsPage.Gestures }
@@ -67,6 +77,50 @@ fun SettingsScreen(
             SettingsPage.Gestures -> GesturesPage(state.gestures) { onStateChange(state.copy(gestures = it)) }
         }
     }
+}
+
+@Composable
+fun GeneralSettingsScreen(
+    folderName: String?,
+    onChooseFolder: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier.fillMaxSize().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+        ),
+    ) {
+        SettingsTopBar(stringResource(R.string.settings_general), onBack)
+        LazyColumn {
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(stringResource(R.string.settings_music_folder), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        folderName ?: stringResource(R.string.settings_no_music_folder),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FilledTonalButton(onClick = onChooseFolder, modifier = Modifier.padding(top = 8.dp)) {
+                        Text(stringResource(R.string.library_action_choose_folder))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun SettingsTopBar(title: String, onBack: () -> Unit) {
+    TopAppBar(
+        title = { Text(title) },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.library_navigate_back))
+            }
+        },
+    )
 }
 
 @Composable

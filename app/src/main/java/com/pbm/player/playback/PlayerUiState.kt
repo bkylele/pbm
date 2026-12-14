@@ -1,5 +1,6 @@
 package com.pbm.player.playback
 
+import androidx.media3.common.C
 import com.pbm.player.data.Track
 import com.pbm.player.data.ArtworkSource
 
@@ -27,6 +28,8 @@ data class PlayerUiState(
     val positionMs: Long = 0L,
     /** Duration of the current item in milliseconds, or 0 when unknown. */
     val durationMs: Long = 0L,
+    /** A previous command above this position restarts the current track. */
+    val maxSeekToPreviousPositionMs: Long = C.DEFAULT_MAX_SEEK_TO_PREVIOUS_POSITION_MS,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.Off,
     /**
@@ -45,6 +48,7 @@ data class PlayerUiState(
     val upcomingContextName: String? = null,
 ) {
     val hasTrack: Boolean get() = currentTrackId != null
+    val hasPlayback: Boolean get() = hasTrack || queued.isNotEmpty() || upcomingContext.isNotEmpty()
 }
 
 data class QueueEntry(
@@ -89,6 +93,8 @@ interface PlayerActions {
     fun moveContext(entryId: String, toEntryId: String) {}
     fun removeQueued(entryId: String) {}
     fun clearQueue() {}
+    /** Stops playback and clears the current song, its playback context, and all requests. */
+    fun dismissPlayback() {}
 
     fun togglePlayPause()
     fun skipToNext()

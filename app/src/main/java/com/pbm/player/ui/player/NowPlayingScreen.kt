@@ -138,11 +138,11 @@ fun NowPlayingScreen(
             // Before the layer: the drag must be measured in the screen's own, unmoved coordinates.
             .verticalSwipe(
                 offset = screenOffset,
-                enabled = gestures.nowPlayingSwipeDown != PlayerGestureAction.None,
-                towardsEnd = true,
                 thresholdFraction = CLOSE_DRAG_FRACTION,
-                exitOnSwipe = closes,
-                onSwipe = { onAction(gestures.nowPlayingSwipeDown) },
+                onSwipeDown = if (gestures.nowPlayingSwipeDown == PlayerGestureAction.None) null else {
+                    { onAction(gestures.nowPlayingSwipeDown) }
+                },
+                exitOnSwipeDown = closes,
             )
             .graphicsLayer { translationY = screenOffset.value }
             .fillMaxSize()
@@ -215,7 +215,7 @@ private const val CLOSE_DRAG_FRACTION = 0.25f
 
 private const val SWIPE_DRAG_FRACTION = 0.3f
 private const val ARTWORK_SLIDE_MS = 260
-private const val SKIP_CONFIRMATION_MS = 300L
+private const val SKIP_CONFIRMATION_MS = 1_500L
 
 private data class Cover(val entryId: String?, val artwork: Any?)
 private data class CoverNeighbors(val left: Cover?, val current: Cover, val right: Cover?)
@@ -268,10 +268,14 @@ private fun NowPlayingArtwork(
     val flingVelocityPx = with(LocalDensity.current) { 800.dp.toPx() }
     val artworkLabel = stringResource(R.string.player_artwork)
 
-    fun settle() {
+    fun settle(targetPage: Int = page) {
         slideJob?.cancel()
+        if (position == targetPage.toFloat()) {
+            leaving = emptyMap()
+            return
+        }
         slideJob = scope.launch {
-            animate(position, page.toFloat(), animationSpec = tween(ARTWORK_SLIDE_MS, easing = PlayerEasing)) { value, _ ->
+            animate(position, targetPage.toFloat(), animationSpec = tween(ARTWORK_SLIDE_MS, easing = PlayerEasing)) { value, _ ->
                 position = value
             }
             leaving = emptyMap()
@@ -283,10 +287,9 @@ private fun NowPlayingArtwork(
         neighbors = latest
         if (current.entryId == old.entryId) return@LaunchedEffect
 
-        val step = pendingSwipe?.takeIf {
+        val swipe = pendingSwipe?.takeIf {
             it.targetEntryId == current.entryId || it.direction == state.skipDirection
-        }?.step
-            ?: if (state.skipDirection == SkipDirection.Forward) 1 else -1
+        }
         pendingSwipe = null
         confirmationJob?.cancel()
         if (old.entryId == null || current.entryId == null) {
@@ -298,8 +301,10 @@ private fun NowPlayingArtwork(
 
         // Keep the old cover at its original position even if playback removes it from the queue.
         leaving = leaving + (page to old)
-        page += step
-        if (!dragging) settle()
+        page += swipe?.step ?: if (state.skipDirection == SkipDirection.Forward) 1 else -1
+        // Confirmation promotes the preloaded cover in place. The gesture already started its
+        // animation, so restarting the tween here would introduce a second acceleration.
+        if (!dragging && (swipe == null || slideJob?.isActive != true)) settle()
     }
 
     fun flashBadge() {
@@ -342,24 +347,29 @@ private fun NowPlayingArtwork(
                     val committed = abs(dragDistance) > SWIPE_DRAG_FRACTION * coverWidth ||
                         abs(velocity) > flingVelocityPx
                     if (committed && action != none) {
-                        val target = neighbor(action)
+                        confirmationJob?.cancel()
+                        pendingSwipe = null
+                        val restartsTrack = action == PlayerGestureAction.Previous &&
+                            state.positionMs > state.maxSeekToPreviousPositionMs
+                        val target = if (restartsTrack) null else neighbor(action)
                         if (target != null) {
                             pendingSwipe = CoverSwipe(
                                 step = if (swipedLeft) 1 else -1,
                                 targetEntryId = target.entryId,
                                 direction = if (action == PlayerGestureAction.Next) SkipDirection.Forward else SkipDirection.Backward,
                             )
-                            confirmationJob?.cancel()
                             confirmationJob = scope.launch {
                                 delay(SKIP_CONFIRMATION_MS)
                                 pendingSwipe = null
-                                // Previous can restart the same song. Next can hit the queue end.
+                                // A rejected command or a changed queue leaves the old item current.
                                 if (!dragging) settle()
                             }
                         }
+                        settle(page + (pendingSwipe?.step ?: 0))
                         onAction(action)
+                    } else {
+                        settle(page + (pendingSwipe?.step ?: 0))
                     }
-                    if (pendingSwipe == null) settle()
                 },
             )
             .tapGestures(
