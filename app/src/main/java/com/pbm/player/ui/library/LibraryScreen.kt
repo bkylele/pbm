@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -223,8 +222,11 @@ fun LibraryScreen(
                 LibraryBody.Tabs -> Column(fill) {
                     val pagerState = rememberPagerState { LibraryTab.entries.size }
                     val pagerScope = rememberCoroutineScope()
-                    val showAlbumsFromSeparator = remember(pagerState, pagerScope) {
-                        { pagerScope.launch { pagerState.animateScrollToPage(LibraryTab.Albums.ordinal) } }
+                    val showAlbumsFromSeparator: () -> Unit = remember(pagerState, pagerScope) {
+                        {
+                            pagerScope.launch { pagerState.animateScrollToPage(LibraryTab.Albums.ordinal) }
+                            Unit
+                        }
                     }
                     LaunchedEffect(pagerState.currentPage) {
                         if (selectionTab != null && LibraryTab.entries[pagerState.currentPage] != selectionTab) clearSelection()
