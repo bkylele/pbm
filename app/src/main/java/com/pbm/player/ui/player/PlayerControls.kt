@@ -22,11 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
@@ -205,20 +200,6 @@ private fun UpNextLabel(state: PlayerUiState, onOpenQueue: () -> Unit, modifier:
         modifier = modifier
             .widthIn(min = 140.dp)
             .clickable(onClick = onOpenQueue)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val fade = size.width * 0.07f
-                if (fade > 0f) drawRect(
-                    brush = Brush.horizontalGradient(
-                        0f to Color.Transparent,
-                        fade to Color.Black,
-                        size.width - fade to Color.Black,
-                        size.width to Color.Transparent,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
             .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, spacing = MarqueeSpacing(24.dp))
             .padding(horizontal = 4.dp, vertical = 10.dp),
         style = MaterialTheme.typography.labelMedium,
