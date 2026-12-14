@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.res.LocalResources
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -106,6 +107,7 @@ fun MusicApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val resources = LocalResources.current
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by remember { mutableStateOf(false) }
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
@@ -146,12 +148,12 @@ fun MusicApp(
             PlayerGestureAction.QueueBack -> {
                 playerViewModel.enqueue(track, atFront = false)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                snackbarScope.launch { snackbarHostState.showSnackbar(context.getString(R.string.queue_added_end, track.title)) }
+                snackbarScope.launch { snackbarHostState.showSnackbar(resources.getString(R.string.queue_added_end, track.title)) }
             }
             PlayerGestureAction.QueueFront -> {
                 playerViewModel.enqueue(track, atFront = true)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                snackbarScope.launch { snackbarHostState.showSnackbar(context.getString(R.string.queue_added_next, track.title)) }
+                snackbarScope.launch { snackbarHostState.showSnackbar(resources.getString(R.string.queue_added_next, track.title)) }
             }
             else -> performPlayerGesture(
                 action, playerViewModel,
