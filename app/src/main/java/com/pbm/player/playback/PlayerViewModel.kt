@@ -253,6 +253,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     private fun previous(player: Player): QueueEntry? {
+        if (player.currentMediaItemIndex !in 0 until player.mediaItemCount) return null
         val index = player.currentTimeline.getPreviousWindowIndex(
             player.currentMediaItemIndex,
             player.repeatMode,
