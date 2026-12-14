@@ -1,6 +1,7 @@
 package com.pbm.player.playback
 
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 
@@ -17,7 +18,7 @@ internal class QueueOrder(timeline: Timeline, shuffled: Boolean) {
         while (index != C.INDEX_UNSET) {
             val item = timeline.getWindow(index, window).mediaItem
             val isManual = item.queueEntryId != null
-            positions[index] = QueuePosition(manual.size, context.size, isManual)
+            positions[index] = QueuePosition(manual.size, context.size, isManual, item)
             val section = if (isManual) manual else context
             section.add(item.toQueueEntry(index))
             index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffled)
@@ -33,7 +34,30 @@ internal class QueueOrder(timeline: Timeline, shuffled: Boolean) {
         )
     }
 
-    private class QueuePosition(val manualBefore: Int, val contextBefore: Int, val isManual: Boolean)
+    /** Checks a source update without creating new queue rows. Call off the application looper. */
+    fun matches(timeline: Timeline, shuffled: Boolean): Boolean {
+        if (timeline.windowCount != size) return false
+        val window = Timeline.Window()
+        var index = timeline.getFirstWindowIndex(shuffled)
+        for (orderIndex in 0 until size) {
+            val position = positions.getOrNull(index) ?: return false
+            if (position.manualBefore + position.contextBefore != orderIndex) return false
+            val item = timeline.getWindow(index, window).mediaItem
+            val indexedItem = position.item
+            if (item !== indexedItem && (item != indexedItem || item.occurrenceId(index) != indexedItem.occurrenceId(index))) {
+                return false
+            }
+            index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, shuffled)
+        }
+        return index == C.INDEX_UNSET
+    }
+
+    private class QueuePosition(
+        val manualBefore: Int,
+        val contextBefore: Int,
+        val isManual: Boolean,
+        val item: MediaItem,
+    )
 }
 
 internal data class UpcomingQueue(

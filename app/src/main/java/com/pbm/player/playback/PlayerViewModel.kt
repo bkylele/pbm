@@ -19,6 +19,8 @@ import androidx.media3.session.SessionCommand
 import com.pbm.player.data.Track
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Bridge between the UI and [PlaybackService]: connects a Media3 [MediaController], mirrors the
@@ -50,6 +53,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     private var controller: MediaController? = null
     private var queueOrder: QueueOrder? = null
+    private var sourceOrderCheck: Job? = null
 
     // What the UI needs to animate a song change: the song and queue position it last saw.
     private var shownOccurrenceId: String? = null
@@ -74,10 +78,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         override fun onEvents(player: Player, events: Player.Events) {
             val changed = playlistChanged
             playlistChanged = false
+            val previousOrder = queueOrder
             refresh(
                 newQueue = changed,
                 reorderQueue = events.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED),
             )
+            if (previousOrder !== queueOrder) {
+                sourceOrderCheck?.cancel()
+            } else if (events.contains(Player.EVENT_TIMELINE_CHANGED) && previousOrder != null) {
+                checkSourceUpdate(player, previousOrder)
+            }
         }
     }
 
@@ -222,7 +232,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     /** Copies the controller's current state into [state]. */
-    private fun refresh(newQueue: Boolean = false, reorderQueue: Boolean = false) {
+    private fun refresh(
+        newQueue: Boolean = false,
+        reorderQueue: Boolean = false,
+        replacementOrder: QueueOrder? = null,
+    ) {
         val player = controller ?: return
         val metadata = player.mediaMetadata
         val currentItem = player.currentMediaItem
@@ -235,8 +249,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             else -> RepeatMode.Off
         }
         val timeline = player.currentTimeline
-        val rebuildQueue = newQueue || reorderQueue || queueOrder?.size != timeline.windowCount
-        if (rebuildQueue) queueOrder = QueueOrder(timeline, player.shuffleModeEnabled)
+        val rebuildQueue = newQueue || reorderQueue || replacementOrder != null || queueOrder?.size != timeline.windowCount
+        if (rebuildQueue) queueOrder = replacementOrder ?: QueueOrder(timeline, player.shuffleModeEnabled)
         updateSkipDirection(player, newQueue, index, entryId)
         isPlaying.value = player.isPlaying
         val old = _state.value
@@ -266,6 +280,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             repeatMode = repeatMode,
             skipDirection = skipDirection,
         )
+    }
+
+    /** MediaSession can merge a playlist edit and a duration update under a source-update reason. */
+    private fun checkSourceUpdate(player: Player, order: QueueOrder) {
+        val timeline = player.currentTimeline
+        val shuffled = player.shuffleModeEnabled
+        sourceOrderCheck?.cancel()
+        sourceOrderCheck = viewModelScope.launch {
+            // Duration updates can arrive in batches while skipping. Inspect only the settled
+            // immutable timeline, leaving both the controller and frame rendering on main.
+            delay(SOURCE_ORDER_CHECK_DELAY_MS)
+            val replacement = withContext(Dispatchers.Default) {
+                if (order.matches(timeline, shuffled)) null else QueueOrder(timeline, shuffled)
+            }
+            if (replacement != null && queueOrder === order && controller?.currentTimeline === timeline) {
+                refresh(replacementOrder = replacement)
+            }
+        }
     }
 
     private fun queueEntryAt(player: Player, index: Int): QueueEntry? {
@@ -332,6 +364,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
         private const val TAG = "PlayerViewModel"
         private const val PROGRESS_INTERVAL_MS = 500L
+        private const val SOURCE_ORDER_CHECK_DELAY_MS = 300L
     }
 }
 

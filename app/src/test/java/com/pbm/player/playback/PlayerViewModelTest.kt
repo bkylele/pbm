@@ -132,6 +132,7 @@ class PlayerViewModelTest {
         servicePlayer.setMediaItems(playlist.map { it.toMediaItem() }, 0, 0L)
         waitUntil { vm.state.value.upcomingContext.size == playlist.lastIndex }
         val initial = vm.state.value.upcomingContext
+        val originalOrder = QueueOrder(servicePlayer.currentTimeline, shuffled = false)
 
         for (index in 1..5) {
             vm.skipToNext()
@@ -153,6 +154,12 @@ class PlayerViewModelTest {
         assertEquals(playlist.first().id, wrapped.first().trackId)
         assertSame(initial.first(), wrapped[1])
         assertSame(initial[initial.lastIndex - 1], wrapped.last())
+        assertTrue(originalOrder.matches(servicePlayer.currentTimeline, shuffled = false))
+
+        servicePlayer.moveMediaItem(0, 2)
+        assertFalse(originalOrder.matches(servicePlayer.currentTimeline, shuffled = false))
+        waitUntil { vm.state.value.upcomingContext.firstOrNull()?.trackId == playlist[1].id }
+        assertEquals(playlist[0].id, vm.state.value.upcomingContext[2].trackId)
     }
 
     @Test
