@@ -71,6 +71,7 @@ interface PlayerActions {
     fun moveQueued(entryId: String, toEntryId: String) {}
     fun moveContext(entryId: String, toEntryId: String) {}
     fun removeQueued(entryId: String) {}
+    fun clearQueue() {}
 
     fun togglePlayPause()
     fun skipToNext()

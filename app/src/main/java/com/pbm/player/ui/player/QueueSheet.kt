@@ -1,55 +1,200 @@
 package com.pbm.player.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.animateItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class QueueGroup(val key: String) { Manual("manual"), Context("context") }
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Unit) {
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var draggingGroup by remember { mutableStateOf<QueueGroup?>(null) }
+    var pointerY by remember { mutableFloatStateOf(0f) }
+    var grabOffset by remember { mutableFloatStateOf(0f) }
+    var lastTarget by remember { mutableStateOf<String?>(null) }
+    var removingIds by remember { mutableStateOf(emptySet<String>()) }
+
+    val onDragStart: (QueueGroup, String, Float) -> Unit = { group, id, localY ->
+        val key = "${group.key}:$id"
+        val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+        if (row != null) {
+            draggingId = id
+            draggingGroup = group
+            pointerY = row.offset + localY
+            grabOffset = localY
+            lastTarget = null
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    val onDrag: (QueueGroup, String, Float) -> Unit = { group, id, delta ->
+        if (draggingId == id && draggingGroup == group) {
+            pointerY += delta
+            val items = listState.layoutInfo.visibleItemsInfo
+            val target = items.firstOrNull { item ->
+                item.key.toString().startsWith("${group.key}:") &&
+                    pointerY >= item.offset && pointerY < item.offset + item.size
+            }?.key?.toString()?.removePrefix("${group.key}:")
+            if (target == null || target == id) lastTarget = null
+            else if (target != lastTarget) {
+                lastTarget = target
+                when (group) {
+                    QueueGroup.Manual -> actions.moveQueued(id, target)
+                    QueueGroup.Context -> actions.moveContext(id, target)
+                }
+            }
+
+        }
+    }
+    val onDragEnd = {
+        draggingId = null
+        draggingGroup = null
+        lastTarget = null
+    }
+
+    LaunchedEffect(state.queued.map { it.entryId }) {
+        val present = state.queued.mapTo(mutableSetOf()) { it.entryId }
+        removingIds = removingIds intersect present
+    }
+    LaunchedEffect(draggingId) {
+        val edge = with(density) { 64.dp.toPx() }
+        while (draggingId != null) {
+            val info = listState.layoutInfo
+            val scroll = when {
+                pointerY < info.viewportStartOffset + edge -> -((info.viewportStartOffset + edge - pointerY) * 0.18f).coerceAtMost(18f)
+                pointerY > info.viewportEndOffset - edge -> ((pointerY - (info.viewportEndOffset - edge)) * 0.18f).coerceAtMost(18f)
+                else -> 0f
+            }
+            if (scroll != 0f) listState.scrollBy(scroll)
+            withFrameNanos { }
+        }
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            item { Text(stringResource(R.string.queue_title), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.headlineSmall) }
-            item { Text(stringResource(R.string.queue_up_next), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-            if (state.queued.isEmpty()) item { Text(stringResource(R.string.queue_empty), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            itemsIndexed(state.queued, key = { _, entry -> entry.entryId }) { index, entry ->
-                QueueRow(entry, canMoveUp = index > 0, canMoveDown = index < state.queued.lastIndex,
-                    onMoveUp = { actions.moveQueued(entry.entryId, state.queued[index - 1].entryId) },
-                    onMoveDown = { actions.moveQueued(entry.entryId, state.queued[index + 1].entryId) },
-                    onRemove = { actions.removeQueued(entry.entryId) })
+        LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            item(key = "title") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.queue_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    TextButton(
+                        onClick = {
+                            if (state.queued.isNotEmpty()) {
+                                removingIds = removingIds + state.queued.map { it.entryId }
+                                scope.launch {
+                                    delay(QUEUE_REMOVE_ANIMATION_MS)
+                                    actions.clearQueue()
+                                }
+                            }
+                        },
+                        enabled = state.queued.isNotEmpty() && removingIds.isEmpty(),
+                    ) { Text(stringResource(R.string.queue_clear)) }
+                }
+            }
+            item(key = "manual_header") {
+                Text(stringResource(R.string.queue_up_next), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            if (state.queued.isEmpty()) item(key = "empty") {
+                Text(stringResource(R.string.queue_empty), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            itemsIndexed(state.queued, key = { _, entry -> "manual:${entry.entryId}" }) { _, entry ->
+                val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "manual:${entry.entryId}" }
+                val isDragging = draggingId == entry.entryId && draggingGroup == QueueGroup.Manual
+                val offsetY = if (isDragging && itemInfo != null) pointerY - itemInfo.offset - grabOffset else 0f
+                QueueRow(
+                    entry = entry,
+                    group = QueueGroup.Manual,
+                    itemModifier = Modifier.animateItem(placementSpec = spring()),
+                    isDragging = isDragging,
+                    dragOffsetY = offsetY,
+                    isRemoving = entry.entryId in removingIds,
+                    onDragStart = onDragStart,
+                    onDrag = onDrag,
+                    onDragEnd = onDragEnd,
+                    onRemove = {
+                        if (entry.entryId !in removingIds) {
+                            removingIds = removingIds + entry.entryId
+                            scope.launch {
+                                delay(QUEUE_REMOVE_ANIMATION_MS)
+                                actions.removeQueued(entry.entryId)
+                            }
+                        }
+                    },
+                )
             }
             if (state.upcomingContext.isNotEmpty()) {
-                item { Text(stringResource(R.string.queue_from_context), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-                itemsIndexed(state.upcomingContext, key = { _, entry -> entry.entryId }) { index, entry ->
+                item(key = "context_header") {
+                    Text(stringResource(R.string.queue_from_context), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                itemsIndexed(state.upcomingContext, key = { _, entry -> "context:${entry.entryId}" }) { _, entry ->
+                    val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "context:${entry.entryId}" }
+                    val isDragging = draggingId == entry.entryId && draggingGroup == QueueGroup.Context
+                    val offsetY = if (isDragging && itemInfo != null) pointerY - itemInfo.offset - grabOffset else 0f
                     QueueRow(
-                        entry,
-                        canMoveUp = index > 0,
-                        canMoveDown = index < state.upcomingContext.lastIndex,
-                        onMoveUp = { actions.moveContext(entry.entryId, state.upcomingContext[index - 1].entryId) },
-                        onMoveDown = { actions.moveContext(entry.entryId, state.upcomingContext[index + 1].entryId) },
+                        entry = entry,
+                        group = QueueGroup.Context,
+                        itemModifier = Modifier.animateItem(placementSpec = spring()),
+                        isDragging = isDragging,
+                        dragOffsetY = offsetY,
+                        isRemoving = false,
+                        onDragStart = onDragStart,
+                        onDrag = onDrag,
+                        onDragEnd = onDragEnd,
                     )
                 }
             }
@@ -60,23 +205,65 @@ fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Un
 @Composable
 private fun QueueRow(
     entry: QueueEntry,
-    canMoveUp: Boolean = false,
-    canMoveDown: Boolean = false,
-    onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {},
+    group: QueueGroup,
+    itemModifier: Modifier,
+    isDragging: Boolean,
+    dragOffsetY: Float,
+    isRemoving: Boolean,
+    onDragStart: (QueueGroup, String, Float) -> Unit,
+    onDrag: (QueueGroup, String, Float) -> Unit,
+    onDragEnd: () -> Unit,
     onRemove: (() -> Unit)? = null,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-            Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            entry.artist?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        if (canMoveUp || canMoveDown) {
-            IconButton(onClick = onMoveUp, enabled = canMoveUp) { Icon(Icons.Rounded.KeyboardArrowUp, stringResource(R.string.queue_move_up)) }
-            IconButton(onClick = onMoveDown, enabled = canMoveDown) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.queue_move_down)) }
-        }
-        if (onRemove != null) {
-            IconButton(onClick = onRemove) { Icon(Icons.Rounded.Close, stringResource(R.string.queue_remove)) }
+    val latestOnDragStart by androidx.compose.runtime.rememberUpdatedState(onDragStart)
+    val latestOnDrag by androidx.compose.runtime.rememberUpdatedState(onDrag)
+    val latestOnDragEnd by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
+    AnimatedVisibility(
+        visible = !isRemoving,
+        modifier = itemModifier.fillMaxWidth(),
+        enter = fadeIn(tween(120)),
+        exit = slideOutHorizontally(tween(220)) { it } + shrinkVertically(tween(220)) + fadeOut(tween(160)),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationY = dragOffsetY
+                    scaleX = if (isDragging) 1.015f else 1f
+                    scaleY = scaleX
+                    shadowElevation = if (isDragging) 8.dp.toPx() else 0f
+                }
+                .zIndex(if (isDragging) 1f else 0f)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                entry.artist?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            IconButton(
+                onClick = {},
+                modifier = Modifier.pointerInput(entry.entryId, group) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { latestOnDragStart(group, entry.entryId, it.y) },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            latestOnDrag(group, entry.entryId, amount.y)
+                        },
+                        onDragEnd = { latestOnDragEnd() },
+                        onDragCancel = { latestOnDragEnd() },
+                    )
+                },
+            ) {
+                Icon(Icons.Rounded.DragHandle, contentDescription = stringResource(R.string.queue_reorder))
+            }
+            if (onRemove != null) {
+                IconButton(onClick = onRemove, enabled = !isRemoving) {
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.queue_remove))
+                }
+            }
         }
     }
 }
+
+private const val QUEUE_REMOVE_ANIMATION_MS = 230L

@@ -26,6 +26,7 @@ internal object QueueCommands {
     val move = SessionCommand("com.pbm.player.MOVE_QUEUED", Bundle.EMPTY)
     val moveContext = SessionCommand("com.pbm.player.MOVE_CONTEXT", Bundle.EMPTY)
     val remove = SessionCommand("com.pbm.player.REMOVE_QUEUED", Bundle.EMPTY)
+    val clear = SessionCommand("com.pbm.player.CLEAR_QUEUE", Bundle.EMPTY)
 
     const val TRACK = "track"
     const val FRONT = "front"
@@ -46,7 +47,8 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
         if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-            .add(QueueCommands.add).add(QueueCommands.move).add(QueueCommands.moveContext).add(QueueCommands.remove).build()
+            .add(QueueCommands.add).add(QueueCommands.move).add(QueueCommands.moveContext)
+            .add(QueueCommands.remove).add(QueueCommands.clear).build()
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
     }
 
@@ -71,6 +73,7 @@ internal class ManualQueue(private val player: ExoPlayer) : MediaSession.Callbac
                 if (from != null && to != null && from != to) player.moveMediaItem(from, to)
             }
             QueueCommands.remove.customAction -> pendingIndexOf(args.getString(QueueCommands.ENTRY))?.let(player::removeMediaItem)
+            QueueCommands.clear.customAction -> pendingIndices().asReversed().forEach(player::removeMediaItem)
             QueueCommands.moveContext.customAction -> moveContext(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
             else -> return super.onCustomCommand(session, controller, customCommand, args)
         }

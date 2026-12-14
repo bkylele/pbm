@@ -10,11 +10,23 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -27,6 +39,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,6 +48,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
@@ -145,15 +160,69 @@ fun PlayerControlsRow(
     modifier: Modifier = Modifier,
     buttons: PlayerButtons = PlayerButtons.Default,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
-        if (buttons.nowPlayingSkipPrevious) SkipPreviousButton(actions::skipToPrevious)
-        if (buttons.nowPlayingPlayPause) PlayPauseButton(state.isPlaying, actions::togglePlayPause)
-        if (buttons.nowPlayingSkipNext) SkipNextButton(actions::skipToNext)
-        RepeatButton(state.repeatMode, actions::cycleRepeatMode)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
+            UpNextLabel(state, onOpenQueue, Modifier.weight(1f))
+            RepeatButton(state.repeatMode, actions::cycleRepeatMode)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (buttons.nowPlayingSkipPrevious) SkipPreviousButton(actions::skipToPrevious)
+            if (buttons.nowPlayingPlayPause) PlayPauseButton(state.isPlaying, actions::togglePlayPause)
+            if (buttons.nowPlayingSkipNext) SkipNextButton(actions::skipToNext)
+        }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UpNextLabel(state: PlayerUiState, onOpenQueue: () -> Unit, modifier: Modifier = Modifier) {
+    val next = when {
+        state.repeatMode == RepeatMode.One -> state.title to state.artist
+        state.queued.isNotEmpty() -> state.queued.first().title to state.queued.first().artist
+        state.upcomingContext.isNotEmpty() -> state.upcomingContext.first().title to state.upcomingContext.first().artist
+        state.repeatMode == RepeatMode.All -> state.title to state.artist
+        else -> null
+    }
+    val unknownArtist = stringResource(R.string.player_unknown_artist)
+    val label = if (next == null) {
+        stringResource(R.string.player_up_next_empty)
+    } else {
+        stringResource(R.string.player_up_next_track, next.first ?: stringResource(R.string.player_unknown_title), next.second ?: unknownArtist)
+    }
+    Text(
+        text = label,
+        modifier = modifier
+            .widthIn(min = 140.dp)
+            .clickable(onClick = onOpenQueue)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val fade = size.width * 0.07f
+                if (fade > 0f) drawRect(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        fade to Color.Black,
+                        size.width - fade to Color.Black,
+                        size.width to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, spacing = MarqueeSpacing(24.dp))
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Clip,
+        textAlign = TextAlign.Center,
+    )
 }

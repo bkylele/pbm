@@ -20,15 +20,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -39,6 +44,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
+import com.pbm.player.R
 import com.pbm.player.playback.PlayerViewModel
 import com.pbm.player.ui.components.EmphasizedAccelerate
 import com.pbm.player.ui.components.EmphasizedDecelerate
@@ -61,6 +67,7 @@ import com.pbm.player.ui.player.performPlayerGesture
 import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.ui.settings.SettingsScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Navigation destinations. Extension point: new screens (settings, genres, ...) get a route here. */
 object Routes {
@@ -96,6 +103,9 @@ fun MusicApp(
 ) {
     val context = LocalContext.current
     val settingsPreferences = remember(context) { SettingsPreferences(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by remember { mutableStateOf(false) }
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
@@ -133,8 +143,16 @@ fun MusicApp(
     val navigateUp: () -> Unit = { navController.popBackStack() }
     val trackSwipe: (com.pbm.player.data.Track, PlayerGestureAction) -> Unit = { track, action ->
         when (action) {
-            PlayerGestureAction.QueueBack -> playerViewModel.enqueue(track, atFront = false)
-            PlayerGestureAction.QueueFront -> playerViewModel.enqueue(track, atFront = true)
+            PlayerGestureAction.QueueBack -> {
+                playerViewModel.enqueue(track, atFront = false)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                snackbarScope.launch { snackbarHostState.showSnackbar(context.getString(R.string.queue_added_end, track.title)) }
+            }
+            PlayerGestureAction.QueueFront -> {
+                playerViewModel.enqueue(track, atFront = true)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                snackbarScope.launch { snackbarHostState.showSnackbar(context.getString(R.string.queue_added_next, track.title)) }
+            }
             else -> performPlayerGesture(
                 action, playerViewModel,
                 onOpenPlayer = openNowPlaying,
@@ -153,6 +171,7 @@ fun MusicApp(
     Scaffold(
         // Each screen handles its own insets; the mini player pads for the navigation bar and cutouts.
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             AnimatedVisibility(
                 visible = showMiniPlayer,

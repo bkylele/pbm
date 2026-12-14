@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,7 +60,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -69,7 +67,6 @@ import com.pbm.player.R
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
-import com.pbm.player.playback.RepeatMode
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.rememberArtworkColor
@@ -168,11 +165,10 @@ fun NowPlayingScreen(
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             NowPlayingArtwork(state, gestures, onAction, Modifier.fillMaxHeight().aspectRatio(1f))
                         }
-                        UpNextLabel(state, onOpenQueue)
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
-                        NowPlayingDetails(state, actions, buttons, showTrackDetails, Modifier.verticalScroll(rememberScrollState()))
+                        NowPlayingDetails(state, actions, buttons, showTrackDetails, onOpenQueue, Modifier.verticalScroll(rememberScrollState()))
                     }
                 }
             } else {
@@ -187,9 +183,8 @@ fun NowPlayingScreen(
                     ) {
                         NowPlayingArtwork(state, gestures, onAction, Modifier.padding(horizontal = 8.dp).aspectRatio(1f))
                     }
-                    if (showArtwork) UpNextLabel(state, onOpenQueue)
                     if (showArtwork) Spacer(Modifier.size(32.dp))
-                    NowPlayingDetails(state, actions, buttons, showTrackDetails)
+                    NowPlayingDetails(state, actions, buttons, showTrackDetails, onOpenQueue)
                     Spacer(Modifier.size(48.dp))
                 }
             }
@@ -321,26 +316,6 @@ private fun NowPlayingArtwork(
     }
 }
 
-@Composable
-private fun UpNextLabel(state: PlayerUiState, onClick: () -> Unit) {
-    val next = when {
-        state.repeatMode == RepeatMode.One -> state.title
-        state.queued.isNotEmpty() -> state.queued.first().title
-        state.upcomingContext.isNotEmpty() -> state.upcomingContext.first().title
-        state.repeatMode == RepeatMode.All -> state.title
-        else -> null
-    } ?: return
-    Text(
-        text = stringResource(R.string.player_up_next_track, next),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-    )
-}
-
 private val BADGE_SIZE = 72.dp
 private const val BADGE_MIN_SCALE = 0.6f
 private const val BADGE_IN_MS = 180
@@ -356,6 +331,7 @@ private fun NowPlayingDetails(
     actions: PlayerActions,
     buttons: PlayerButtons,
     showTrackDetails: Boolean,
+    onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -365,7 +341,7 @@ private fun NowPlayingDetails(
         }
         SeekBar(state.positionMs, state.durationMs, actions::seekTo)
         Spacer(Modifier.size(8.dp))
-        PlayerControlsRow(state, actions, buttons = buttons)
+        PlayerControlsRow(state, actions, buttons = buttons, onOpenQueue = onOpenQueue)
     }
 }
 

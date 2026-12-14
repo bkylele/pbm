@@ -17,10 +17,13 @@
     <string name="queue_up_next">Up next</string>
     <string name="queue_from_context">Then from this album or list</string>
     <string name="queue_empty">No songs added to the queue</string>
-    <string name="queue_move_up">Move up</string>
-    <string name="queue_move_down">Move down</string>
+    <string name="queue_reorder">Reorder song</string>
     <string name="queue_remove">Remove from queue</string>
+    <string name="queue_clear">Clear</string>
+    <string name="queue_added_next">Playing next: %1$s</string>
+    <string name="queue_added_end">Added to queue: %1$s</string>
     <string name="queue_play_next">Play next</string>
     <string name="queue_add_end">Add to end of queue</string>
-    <string name="player_up_next_track">Up Next: %1$s</string>
+    <string name="player_up_next_track">Up Next: %1$s • %2$s</string>
+    <string name="player_up_next_empty">Up Next: Nothing queued</string>
 </resources>

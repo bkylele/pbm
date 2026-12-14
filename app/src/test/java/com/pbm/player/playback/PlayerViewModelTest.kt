@@ -176,4 +176,20 @@ class PlayerViewModelTest {
         waitUntil { !vm.state.value.shuffleEnabled }
         assertEquals(tracks.drop(1).map { it.id }, vm.state.value.upcomingContext.map { it.trackId })
     }
+
+    @Test
+    fun clearQueueRemovesManualRequestsAndKeepsPlaybackContext() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+        vm.enqueue(tracks[3], atFront = false)
+        vm.enqueue(tracks[2], atFront = true)
+        waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 3 }
+
+        vm.clearQueue()
+
+        waitUntil { vm.state.value.queued.isEmpty() }
+        assertEquals(tracks.drop(1).map { it.id }, vm.state.value.upcomingContext.map { it.trackId })
+        assertEquals(tracks[0].id, servicePlayer.currentMediaItem?.mediaId)
+    }
 }

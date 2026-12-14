@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
@@ -143,14 +144,14 @@ fun TrackRow(
         if (canSwipe) {
             val activated = abs(offsetX.value) > maxOf(swipeThreshold, widthPx * 0.28f)
             Row(
-                Modifier.fillMaxSize().background(
-                    if (activated) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                Modifier.matchParentSize().background(
+                    if (activated) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                 ).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (offsetX.value > 0) SwipeActionReveal(rightAction)
+                if (offsetX.value > 0) SwipeActionReveal(rightAction, activated)
                 Spacer(Modifier.weight(1f))
-                if (offsetX.value < 0) SwipeActionReveal(leftAction, alignEnd = true)
+                if (offsetX.value < 0) SwipeActionReveal(leftAction, activated, alignEnd = true)
             }
         }
         ListItem(
@@ -177,7 +178,8 @@ fun TrackRow(
 }
 
 @Composable
-private fun SwipeActionReveal(action: PlayerGestureAction, alignEnd: Boolean = false) {
+private fun SwipeActionReveal(action: PlayerGestureAction, activated: Boolean, alignEnd: Boolean = false) {
+    val contentColor = if (activated) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start,
@@ -190,8 +192,8 @@ private fun SwipeActionReveal(action: PlayerGestureAction, alignEnd: Boolean = f
             PlayerGestureAction.PlayPause -> Icons.Rounded.PlayArrow to stringResource(R.string.player_play)
             else -> Icons.Rounded.TouchApp to action.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
         }
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        Text(label, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
+        Icon(icon, contentDescription = null, tint = contentColor)
+        Text(label, Modifier.padding(horizontal = 8.dp), color = contentColor, maxLines = 1)
     }
 }
 

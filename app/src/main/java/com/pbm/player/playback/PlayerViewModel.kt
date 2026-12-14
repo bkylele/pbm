@@ -141,6 +141,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         it.sendCustomCommand(QueueCommands.remove, Bundle().apply { putString(QueueCommands.ENTRY, entryId) })
     }
 
+    override fun clearQueue() = withController {
+        it.sendCustomCommand(QueueCommands.clear, Bundle.EMPTY)
+    }
+
     override fun togglePlayPause() = withController { player ->
         if (player.playbackState == Player.STATE_ENDED) {
             // The queue finished: start it over from the top (like Spotify / YouTube Music)
