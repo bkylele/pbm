@@ -69,6 +69,7 @@ import com.pbm.player.R
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.playback.RepeatMode
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.rememberArtworkColor
@@ -235,6 +236,13 @@ private fun NowPlayingArtwork(
         label = "artworkPlaying",
     )
     val artworkShape = RoundedCornerShape(16.dp)
+    val peekEntry = if (state.repeatMode == RepeatMode.One) null
+    else state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull()
+    val peekDirection = when {
+        gestures.artworkSwipeLeft == PlayerGestureAction.Next -> -1
+        gestures.artworkSwipeRight == PlayerGestureAction.Next -> 1
+        else -> 0
+    }
 
     fun flashBadge() {
         badgeShowsPlay = !isPlaying // The icon of what the tap is about to do.
@@ -273,6 +281,26 @@ private fun NowPlayingArtwork(
                 },
             ),
     ) {
+        if (peekEntry?.artwork != null && peekDirection != 0) {
+            Box(
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val progress = (abs(offset.value) / widthPx).coerceIn(0f, 1f)
+                    val draggingNext = if (offset.value < 0f) peekDirection == -1 else peekDirection == 1
+                    val enteringFrom = -peekDirection
+                    translationX = if (draggingNext) enteringFrom * size.width * (1f - progress) else enteringFrom * size.width
+                    scaleX = 0.94f
+                    scaleY = scaleX
+                    rotationZ = enteringFrom * CARD_STACK_TILT
+                },
+            ) {
+                Artwork(
+                    model = peekEntry.artwork,
+                    modifier = Modifier.matchParentSize().clip(artworkShape),
+                    contentDescription = null,
+                    crossfade = false,
+                )
+            }
+        }
         Box(
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 // Follows the finger, shrinking and fading slightly; springs back after release.
@@ -287,7 +315,11 @@ private fun NowPlayingArtwork(
             },
         ) {
             ArtworkCardTransition(
-                face = ArtworkFace(state.currentTrackId, state.artworkData ?: state.artworkUri),
+                face = ArtworkFace(
+                    state.currentTrackId,
+                    peekEntry?.takeIf { it.trackId == state.currentTrackId }?.artwork
+                        ?: state.artworkData ?: state.artworkUri,
+                ),
                 direction = state.skipDirection,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -329,7 +361,7 @@ private fun ArtworkCardTransition(
 
     // Artwork data may resolve after the track changes. Update it without restarting the motion.
     SideEffect {
-        if (front.id == face.id && front.model != face.model) front = face
+        if (front.id == face.id && front.model == null && face.model != null) front = face
     }
 
     LaunchedEffect(face.id) {
@@ -360,6 +392,7 @@ private fun ArtworkCardTransition(
                 model = front.model,
                 modifier = Modifier.matchParentSize().clip(shape),
                 contentDescription = stringResource(R.string.player_artwork),
+                crossfade = false,
             )
         }
         leaving?.let { oldFace ->
@@ -379,6 +412,7 @@ private fun ArtworkCardTransition(
                     model = oldFace.model,
                     modifier = Modifier.matchParentSize().clip(shape),
                     contentDescription = null,
+                    crossfade = false,
                 )
             }
         }

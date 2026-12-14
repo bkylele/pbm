@@ -1,6 +1,7 @@
 package com.pbm.player.playback
 
 import com.pbm.player.data.Track
+import com.pbm.player.data.ArtworkSource
 
 /**
  * Snapshot of the player, rendered by every player-related UI component (mini player,
@@ -45,6 +46,8 @@ data class QueueEntry(
     val trackId: String,
     val title: String,
     val artist: String?,
+    /** Artwork source for the queue row and the next-track preview. */
+    val artwork: ArtworkSource? = null,
 )
 
 enum class RepeatMode { Off, All, One }

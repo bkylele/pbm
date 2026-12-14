@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -72,6 +75,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -94,6 +99,7 @@ import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /**
@@ -216,6 +222,10 @@ fun LibraryScreen(
                 LibraryBody.NoTracks -> NoTracksState(onChooseFolder, fill, contentPadding)
                 LibraryBody.Tabs -> Column(fill) {
                     val pagerState = rememberPagerState { LibraryTab.entries.size }
+                    val pagerScope = rememberCoroutineScope()
+                    val showAlbumsFromSeparator = remember(pagerState, pagerScope) {
+                        { pagerScope.launch { pagerState.animateScrollToPage(LibraryTab.Albums.ordinal) } }
+                    }
                     LaunchedEffect(pagerState.currentPage) {
                         if (selectionTab != null && LibraryTab.entries[pagerState.currentPage] != selectionTab) clearSelection()
                     }
@@ -239,6 +249,7 @@ fun LibraryScreen(
                                 onSortChange = onSongSortChange,
                                 contentPadding = contentPadding,
                                 topScrollRequest = topScrollRequest,
+                                onSeparatorSwipe = showAlbumsFromSeparator,
                                 selectionMode = selectionTab == LibraryTab.Songs,
                                 selectedIds = selectedIds,
                                 onToggleSelection = { toggleSelection(LibraryTab.Songs, it) },
@@ -394,7 +405,7 @@ private fun LibraryTabRow(pagerState: PagerState) {
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 private fun SongsTab(
     state: LibraryUiState,
     currentTrackId: String?,
@@ -408,6 +419,7 @@ private fun SongsTab(
     onSortChange: (SortOrder<SongSortKey>) -> Unit,
     contentPadding: PaddingValues,
     topScrollRequest: Int,
+    onSeparatorSwipe: () -> Unit,
     selectionMode: Boolean,
     selectedIds: Set<String>,
     onToggleSelection: (String) -> Unit,
@@ -424,15 +436,22 @@ private fun SongsTab(
             item(key = "header", contentType = "header") {
                 LibraryHeader(
                     trackCount = state.tracks.size,
-                    onShufflePlay = onShufflePlay,
-                    onPlay = onPlayAll,
                     sortButton = {
                         SortButton(state.songSort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
                     },
                 )
             }
+            stickyHeader(key = "play_buttons", contentType = "sticky_controls") {
+                PlayButtons(
+                    onShufflePlay = onShufflePlay,
+                    onPlay = onPlayAll,
+                    modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                )
+            }
             itemsIndexed(state.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-                Column {
+                Column(
+                    if (index < state.tracks.lastIndex) Modifier.separatorSwipe(onSeparatorSwipe) else Modifier,
+                ) {
                     TrackRow(
                         track = track,
                         isCurrent = track.id == currentTrackId,
@@ -447,17 +466,19 @@ private fun SongsTab(
                         // Re-sorting moves rows to their new places instead of redrawing the list.
                         modifier = Modifier.animateItem(),
                     )
-                    if (index < state.tracks.lastIndex) HorizontalDivider(Modifier.padding(start = 72.dp), thickness = 0.5.dp)
+                    if (index < state.tracks.lastIndex) {
+                        HorizontalDivider(Modifier.padding(start = 72.dp), thickness = 0.5.dp)
+                    }
                 }
             }
         }
-        // Item 0 is the header; the songs follow.
+        // The first song is item 2 after the count/sort header and sticky play controls.
         FastScrollbar(
             target = rememberFastScrollTarget(listState),
             modifier = Modifier.matchParentSize(),
             contentPadding = contentPadding,
             sectionLabel = { index ->
-                state.tracks.getOrNull(index - 1)?.let {
+                state.tracks.getOrNull(index - 2)?.let {
                     sectionLabel(it, state.songSort.key, state.library.artistNames, state.library.titleSortPrefixes)
                 }
             },
@@ -586,25 +607,56 @@ fun CountAndSortRow(
     }
 }
 
-/**
- * The Songs tab's header: song count, sort button, and Shuffle / Play buttons.
- * Extension point: filter chips go here.
- */
+/** The Songs tab's scrolling header: song count and sort button. */
 @Composable
 fun LibraryHeader(
     trackCount: Int,
-    onShufflePlay: () -> Unit,
-    onPlay: () -> Unit,
     modifier: Modifier = Modifier,
     sortButton: @Composable () -> Unit = {},
 ) {
-    Column(modifier = modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        CountAndSortRow(
-            count = pluralStringResource(R.plurals.library_song_count, trackCount, trackCount),
-            modifier = Modifier.padding(start = 16.dp),
-            sortButton = sortButton,
-        )
-        PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlay)
+    CountAndSortRow(
+        count = pluralStringResource(R.plurals.library_song_count, trackCount, trackCount),
+        modifier = modifier.padding(start = 16.dp),
+        sortButton = sortButton,
+    )
+}
+
+/** Lets a horizontal swipe beginning beside a divider change tabs without expanding every row. */
+private fun Modifier.separatorSwipe(onSwipe: () -> Unit): Modifier = pointerInput(onSwipe) {
+    val zone = 16.dp.toPx()
+    val dividerStart = 72.dp.toPx()
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val down = event.changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+            if (down.position.y < size.height - zone || down.position.x < dividerStart) continue
+
+            val pointerId = down.id
+            var previous = down.position
+            var distanceX = 0f
+            var distanceY = 0f
+            var horizontal = false
+            while (true) {
+                val next = awaitPointerEvent(PointerEventPass.Initial)
+                val change = next.changes.firstOrNull { it.id == pointerId } ?: break
+                if (!change.pressed) {
+                    if (horizontal) onSwipe()
+                    break
+                }
+                val delta = change.position - previous
+                previous = change.position
+                distanceX += delta.x
+                distanceY += delta.y
+                if (!horizontal) {
+                    if (abs(distanceX) > viewConfiguration.touchSlop && abs(distanceX) > abs(distanceY)) {
+                        horizontal = true
+                    } else if (abs(distanceY) > viewConfiguration.touchSlop) {
+                        break // Leave vertical movement to the song list.
+                    }
+                }
+                if (horizontal) change.consume()
+            }
+        }
     }
 }
 

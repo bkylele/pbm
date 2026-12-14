@@ -5,7 +5,11 @@
     <string name="player_previous">Previous track</string>
     <string name="player_next">Next track</string>
     <string name="player_shuffle">Shuffle</string>
+    <string name="player_shuffle_enabled">Shuffle on</string>
+    <string name="player_shuffle_disabled">Shuffle off</string>
     <string name="player_repeat">Repeat</string>
+    <string name="player_repeat_off">Repeat off</string>
+    <string name="player_repeat_all">Repeat all</string>
     <string name="player_repeat_one">Repeat one</string>
     <string name="player_seek_bar">Seek bar</string>
     <string name="player_artwork">Album artwork</string>

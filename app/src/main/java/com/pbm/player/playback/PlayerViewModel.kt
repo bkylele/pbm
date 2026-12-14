@@ -16,6 +16,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.session.SessionCommand
 import com.pbm.player.data.Track
+import com.pbm.player.data.ArtworkSource
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -250,7 +251,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         for (index in player.upcomingIndices()) {
             val item = player.getMediaItemAt(index)
             val entry = QueueEntry(item.occurrenceId(index), item.mediaId,
-                item.mediaMetadata.title?.toString().orEmpty(), item.mediaMetadata.artist?.toString())
+                item.mediaMetadata.title?.toString().orEmpty(),
+                item.mediaMetadata.artist?.toString(),
+                artwork = item.mediaMetadata.artworkUri?.let(ArtworkSource::ImageFile)
+                    ?: item.localConfiguration?.uri?.let(ArtworkSource::Embedded))
             if (item.queueEntryId == null) context += entry else queued += entry
         }
         return queued to context

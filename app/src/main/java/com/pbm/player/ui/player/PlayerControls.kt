@@ -22,8 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -43,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
@@ -106,10 +110,17 @@ fun SkipNextButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** On/off color of a toggle button, faded rather than switched. */
+/** Selected toggles use a filled circle so their state is clear at a glance. */
+@Composable
+private fun toggleBackground(on: Boolean) = animateColorAsState(
+    targetValue = if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+    animationSpec = tween(MOTION_MEDIUM),
+    label = "toggleBackground",
+).value
+
 @Composable
 private fun toggleTint(on: Boolean) = animateColorAsState(
-    targetValue = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+    targetValue = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
     animationSpec = tween(MOTION_MEDIUM),
     label = "toggleTint",
 ).value
@@ -125,10 +136,19 @@ private fun toggleEmphasis(on: Boolean) = animateFloatAsState(
 fun ShuffleButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val emphasis = toggleEmphasis(enabled)
-    IconButton(onClick = onClick, modifier = modifier.pressScale(interaction), interactionSource = interaction) {
+    val description = stringResource(R.string.player_shuffle)
+    val stateText = stringResource(if (enabled) R.string.player_shuffle_enabled else R.string.player_shuffle_disabled)
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .background(toggleBackground(enabled), CircleShape)
+            .pressScale(interaction)
+            .semantics { contentDescription = description; stateDescription = stateText },
+        interactionSource = interaction,
+    ) {
         Icon(
             Icons.Rounded.Shuffle,
-            contentDescription = stringResource(R.string.player_shuffle),
+            contentDescription = null,
             modifier = Modifier.graphicsLayer { scaleX = emphasis; scaleY = emphasis },
             tint = toggleTint(enabled),
         )
@@ -138,12 +158,23 @@ fun ShuffleButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Mo
 @Composable
 fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val description = stringResource(if (mode == RepeatMode.One) R.string.player_repeat_one else R.string.player_repeat)
-    val tint = toggleTint(mode != RepeatMode.Off)
-    val emphasis = toggleEmphasis(mode != RepeatMode.Off)
+    val enabled = mode != RepeatMode.Off
+    val description = stringResource(R.string.player_repeat)
+    val stateText = stringResource(
+        when (mode) {
+            RepeatMode.Off -> R.string.player_repeat_off
+            RepeatMode.All -> R.string.player_repeat_all
+            RepeatMode.One -> R.string.player_repeat_one
+        },
+    )
+    val tint = toggleTint(enabled)
+    val emphasis = toggleEmphasis(enabled)
     IconButton(
         onClick = onClick,
-        modifier = modifier.pressScale(interaction).semantics { contentDescription = description },
+        modifier = modifier
+            .background(toggleBackground(enabled), CircleShape)
+            .pressScale(interaction)
+            .semantics { contentDescription = description; stateDescription = stateText },
         interactionSource = interaction,
     ) {
         Crossfade(targetState = mode == RepeatMode.One, label = "repeatIcon") { one ->

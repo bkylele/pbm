@@ -2,6 +2,8 @@ package com.pbm.player.ui.library
 
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,6 +96,7 @@ private sealed interface AlbumRow {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun AlbumContent(
     album: Album,
     currentTrackId: String?,
@@ -112,9 +116,15 @@ private fun AlbumContent(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
             item(key = "header", contentType = "header") { AlbumHeader(album, onArtistClick) }
-            item(key = "buttons", contentType = "buttons") {
-                PlayButtons(onShufflePlay = onShufflePlay, onPlay = onPlayAll, modifier = Modifier.padding(bottom = 8.dp))
-                if (onQueueAlbum != null) {
+            stickyHeader(key = "buttons", contentType = "buttons") {
+                PlayButtons(
+                    onShufflePlay = onShufflePlay,
+                    onPlay = onPlayAll,
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
+                )
+            }
+            if (onQueueAlbum != null) {
+                item(key = "queue_album", contentType = "queue_album") {
                     Button(onClick = onQueueAlbum, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         Icon(Icons.Rounded.QueueMusic, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
