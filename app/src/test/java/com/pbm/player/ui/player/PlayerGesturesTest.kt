@@ -1,14 +1,19 @@
 package com.pbm.player.ui.player
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -25,16 +30,20 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import com.pbm.player.data.ArtworkSource
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.playback.QueueEntry
 import com.pbm.player.ui.theme.PbmTheme
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -123,6 +132,62 @@ class PlayerGesturesTest {
         artwork.gesture { swipeLeft() }
         artwork.gesture { swipeRight() }
         assertEquals(listOf("next", "previous"), calls)
+    }
+
+    @Test
+    fun adjacentCoversMoveTogetherAndAcceptAnotherSwipeWhileSettling() {
+        val colors = listOf(Color.RED, Color.GREEN, Color.BLUE)
+        val queue = colors.mapIndexed { index, color ->
+            val image = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+            image.eraseColor(color)
+            val file = File(RuntimeEnvironment.getApplication().cacheDir, "swipe-cover-$index.png")
+            file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            QueueEntry("$index", "$index", "Cover $index", null, ArtworkSource.ImageFile(Uri.fromFile(file)))
+        }
+        var index by mutableStateOf(0)
+        val changingActions = object : PlayerActions by NoOpPlayerActions {
+            override fun skipToNext() { index++ }
+        }
+        compose.setContent {
+            val current = queue[index]
+            PbmTheme {
+                NowPlayingScreen(
+                    state = state.copy(
+                        currentTrackId = current.trackId,
+                        currentEntryId = current.entryId,
+                        currentArtwork = current.artwork,
+                        upcomingContext = queue.drop(index + 1),
+                    ),
+                    actions = changingActions,
+                    onCollapse = {},
+                )
+            }
+        }
+        fun coverColors(): Set<Int> {
+            val bitmap = artwork.captureToImage().asAndroidBitmap()
+            val row = IntArray(bitmap.width)
+            bitmap.getPixels(row, 0, bitmap.width, 0, bitmap.height / 2, bitmap.width, 1)
+            return colors.filterTo(mutableSetOf()) { it in row }
+        }
+        compose.waitUntil(5_000) { coverColors() == setOf(Color.RED) }
+
+        // Both covers are visible side by side before release, with the next already loaded.
+        artwork.performTouchInput {
+            down(center)
+            moveTo(center - Offset(width * 0.45f, 0f))
+        }
+        compose.waitUntil(5_000) { coverColors() == setOf(Color.RED, Color.GREEN) }
+        assertEquals(0, index)
+
+        compose.mainClock.autoAdvance = false
+        artwork.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(64)
+        assertEquals(1, index)
+        artwork.performTouchInput { swipeLeft() }
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals(2, index)
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(5_000) { coverColors() == setOf(Color.BLUE) }
     }
 
     @Test

@@ -8,15 +8,12 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
-import coil3.size.Scale
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
@@ -24,8 +21,8 @@ import coil3.request.crossfade
  * Album art. Shows the picture for [model] once loaded, and a music-note placeholder while
  * loading, when loading fails and when [model] is null. [model] is an `ArtworkSource`, encoded
  * image bytes, an `android.net.Uri` of an image, or null. Size and shape come from [modifier]
- * (for example `Modifier.size(48.dp).clip(...)`). Set [crossfade] to false during card-style
- * transitions so a retained image doesn't flash through a second crossfade when its layer moves.
+ * (for example `Modifier.size(48.dp).clip(...)`). Set [crossfade] to false when sliding covers
+ * so the image doesn't fade in as it moves.
  *
  * Loading goes through the app's Coil loader (see ArtworkLoader.kt): off the main thread, cached
  * in memory, decoded at the displayed size and cancelled when the row leaves the screen.
@@ -57,23 +54,6 @@ fun Artwork(
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize(),
-        )
-    }
-}
-
-/** Starts a cacheable image request without adding another visible artwork layer. */
-@Composable
-fun PreloadArtwork(model: Any?, sizePx: Int) {
-    if (model == null || sizePx <= 1) return
-    val context = LocalContext.current
-    val imageLoader = SingletonImageLoader.get(context)
-    LaunchedEffect(model, sizePx, imageLoader) {
-        imageLoader.enqueue(
-            ImageRequest.Builder(context)
-                .data(model)
-                .size(sizePx, sizePx)
-                .scale(Scale.FILL)
-                .build(),
         )
     }
 }

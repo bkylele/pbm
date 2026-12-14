@@ -4,8 +4,7 @@ import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.Orientation
@@ -43,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -63,9 +64,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -74,14 +75,13 @@ import com.pbm.player.R
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.playback.QueueEntry
 import com.pbm.player.playback.RepeatMode
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
-import com.pbm.player.ui.components.PreloadArtwork
 import com.pbm.player.ui.components.rememberArtworkColor
 import com.pbm.player.ui.theme.PbmTheme
 import kotlin.math.abs
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -167,14 +167,12 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (showArtwork) Column(
-                        Modifier.weight(1f).fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            NowPlayingArtwork(state, gestures, onAction, Modifier.fillMaxHeight().aspectRatio(1f))
-                        }
+                    if (showArtwork) {
+                        NowPlayingArtwork(
+                            state, gestures, onAction,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            coverModifier = Modifier.fillMaxHeight().aspectRatio(1f),
+                        )
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
@@ -185,16 +183,23 @@ fun NowPlayingScreen(
                 // Artwork just below the top bar and the details just below the artwork; the
                 // height left over goes under the controls, keeping them clear of the bottom
                 // edge. On short screens the artwork shrinks so the controls still fit.
-                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     Spacer(Modifier.size(16.dp))
                     if (showArtwork) Box(
                         modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        NowPlayingArtwork(state, gestures, onAction, Modifier.padding(horizontal = 8.dp).aspectRatio(1f))
+                        NowPlayingArtwork(
+                            state, gestures, onAction,
+                            modifier = Modifier.fillMaxWidth(),
+                            coverModifier = Modifier.padding(horizontal = 32.dp).aspectRatio(1f),
+                        )
                     }
                     if (showArtwork) Spacer(Modifier.size(32.dp))
-                    NowPlayingDetails(state, actions, buttons, showTrackDetails, onOpenQueue)
+                    NowPlayingDetails(
+                        state, actions, buttons, showTrackDetails, onOpenQueue,
+                        Modifier.padding(horizontal = 24.dp),
+                    )
                     Spacer(Modifier.size(48.dp))
                 }
             }
@@ -209,72 +214,89 @@ private const val WIDE_LAYOUT_RATIO = 1.2f
 private const val CLOSE_DRAG_FRACTION = 0.25f
 
 private const val SWIPE_DRAG_FRACTION = 0.3f
-private const val ARTWORK_SLIDE_MS = 220
+private const val ARTWORK_SLIDE_MS = 260
+private const val SKIP_CONFIRMATION_MS = 300L
 
-private data class PendingArtworkSlide(val sourceEntryId: String?, val direction: Int)
+private data class Cover(val entryId: String?, val artwork: Any?)
+private data class CoverNeighbors(val left: Cover?, val current: Cover, val right: Cover?)
 
-/** The cover moves on a single horizontal line; the next image is loaded without being drawn. */
+private fun QueueEntry.toCover() = Cover(entryId, artwork)
+
+/** Keeps the covers at fixed page positions with one shared scroll offset. */
 @Composable
 private fun NowPlayingArtwork(
     state: PlayerUiState,
     gestures: PlayerGestures,
     onAction: (PlayerGestureAction) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
+    coverModifier: Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val offset = remember { Animatable(0f) }
     val badge = remember { Animatable(0f) }
     var badgeShowsPlay by remember { mutableStateOf(false) }
     var badgeJob by remember { mutableStateOf<Job?>(null) }
-    var widthPx by remember { mutableIntStateOf(1) }
-    var dragStartOffset by remember { mutableFloatStateOf(0f) }
-    var dragActive by remember { mutableStateOf(false) }
-    var displayedEntryId by remember { mutableStateOf(state.currentEntryId ?: state.currentTrackId) }
-    var displayedArtwork by remember { mutableStateOf(state.currentArtwork ?: state.artworkUri) }
-    var pendingSlide by remember { mutableStateOf<PendingArtworkSlide?>(null) }
-    var slideInProgress by remember { mutableStateOf(false) }
+
+    val leftAction = gestures.artworkSwipeLeft
+    val rightAction = gestures.artworkSwipeRight
     val none = PlayerGestureAction.None
-    val leftAction by rememberUpdatedState(gestures.artworkSwipeLeft)
-    val rightAction by rememberUpdatedState(gestures.artworkSwipeRight)
-    val currentEntryId = state.currentEntryId ?: state.currentTrackId
-    val nextArtwork = (state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull())?.artwork
-    val previousArtwork = state.previous?.artwork
+    val current = Cover(state.currentEntryId ?: state.currentTrackId, state.currentArtwork ?: state.artworkUri)
+    val next = (state.queued.firstOrNull() ?: state.upcomingContext.firstOrNull())?.toCover()
+    val previous = state.previous?.toCover()
+    fun neighbor(action: PlayerGestureAction) = when (action) {
+        PlayerGestureAction.Next -> next
+        PlayerGestureAction.Previous -> previous
+        else -> null
+    }?.takeUnless { it.entryId == current.entryId }
+    val latest = CoverNeighbors(neighbor(rightAction), current, neighbor(leftAction))
+
+    var neighbors by remember { mutableStateOf(latest) }
+    var page by remember { mutableIntStateOf(0) }
+    var position by remember { mutableFloatStateOf(0f) }
+    var leaving by remember { mutableStateOf(emptyMap<Int, Cover>()) }
+    var slideJob by remember { mutableStateOf<Job?>(null) }
+    var confirmationJob by remember { mutableStateOf<Job?>(null) }
+    var pendingStep by remember { mutableIntStateOf(0) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragDistance by remember { mutableFloatStateOf(0f) }
+
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    var coverWidth by remember { mutableIntStateOf(0) }
+    // At rest each neighboring cover's inner edge sits just outside the viewport.
+    val pageWidth = ((viewportWidth + coverWidth) / 2f).coerceAtLeast(1f)
     val flingVelocityPx = with(LocalDensity.current) { 800.dp.toPx() }
     val artworkLabel = stringResource(R.string.player_artwork)
 
-    PreloadArtwork(nextArtwork, widthPx)
-    PreloadArtwork(previousArtwork, widthPx)
+    fun settle() {
+        slideJob?.cancel()
+        slideJob = scope.launch {
+            animate(position, page.toFloat(), animationSpec = tween(ARTWORK_SLIDE_MS, easing = PlayerEasing)) { value, _ ->
+                position = value
+            }
+            leaving = emptyMap()
+        }
+    }
 
-    LaunchedEffect(currentEntryId, state.currentArtwork, state.artworkUri) {
-        if (currentEntryId == displayedEntryId) {
-            displayedArtwork = state.currentArtwork ?: state.artworkUri
+    LaunchedEffect(latest) {
+        val old = neighbors.current
+        neighbors = latest
+        if (current.entryId == old.entryId) return@LaunchedEffect
+
+        val step = pendingStep.takeIf { it != 0 }
+            ?: if (state.skipDirection == SkipDirection.Forward) 1 else -1
+        pendingStep = 0
+        confirmationJob?.cancel()
+        if (old.entryId == null || current.entryId == null) {
+            slideJob?.cancel()
+            position = page.toFloat()
+            leaving = emptyMap()
             return@LaunchedEffect
         }
-        if (currentEntryId == null) {
-            displayedEntryId = null
-            displayedArtwork = null
-            offset.snapTo(0f)
-            return@LaunchedEffect
-        }
 
-        val request = pendingSlide?.takeIf { it.sourceEntryId == displayedEntryId }
-        val direction = request?.direction ?: when (state.skipDirection) {
-            SkipDirection.Forward -> -1
-            SkipDirection.Backward -> 1
-        }
-        pendingSlide = null
-        slideInProgress = true
-        try {
-            // One image leaves completely before the single visible image changes.
-            offset.animateTo(direction * widthPx.toFloat(), tween(ARTWORK_SLIDE_MS, easing = PlayerEasing))
-            displayedArtwork = state.currentArtwork ?: state.artworkUri
-            displayedEntryId = currentEntryId
-            offset.snapTo(-direction * widthPx.toFloat())
-            offset.animateTo(0f, tween(ARTWORK_SLIDE_MS, easing = PlayerEasing))
-        } finally {
-            slideInProgress = false
-        }
+        // Keep the old cover at its original position even if playback removes it from the queue.
+        leaving = leaving + (page to old)
+        page += step
+        if (!dragging) settle()
     }
 
     fun flashBadge() {
@@ -287,97 +309,108 @@ private fun NowPlayingArtwork(
         }
     }
 
+    val dragState = rememberDraggableState { delta ->
+        dragDistance += delta
+        val minimum = if (rightAction == none) page else page - 1
+        val maximum = if (leftAction == none) page else page + 1
+        position = (position - delta / pageWidth).coerceIn(
+            minOf(position, minimum.toFloat()),
+            maxOf(position, maximum.toFloat()),
+        )
+    }
     Box(
         modifier = modifier
-            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .onSizeChanged { viewportWidth = it.width }
+            .clipToBounds()
             .semantics { contentDescription = artworkLabel }
             .draggable(
-                state = rememberDraggableState { delta ->
-                    val interruptingSlide = slideInProgress
-                    if (!dragActive) {
-                        dragActive = true
-                        dragStartOffset = offset.value
-                    }
-                    if (slideInProgress) {
-                        // A fresh gesture takes over a settling cover at the current track.
-                        displayedEntryId = currentEntryId
-                        displayedArtwork = state.currentArtwork ?: state.artworkUri
-                        pendingSlide = null
-                        slideInProgress = false
-                        dragStartOffset = 0f
-                    }
-                    val minimum = if (leftAction == none) 0f else -widthPx.toFloat()
-                    val maximum = if (rightAction == none) 0f else widthPx.toFloat()
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        if (interruptingSlide) offset.snapTo(0f)
-                        offset.snapTo((offset.value + delta).coerceIn(minimum, maximum))
-                    }
-                },
+                state = dragState,
                 orientation = Orientation.Horizontal,
+                enabled = leftAction != none || rightAction != none,
+                onDragStarted = {
+                    slideJob?.cancel()
+                    dragging = true
+                    dragDistance = 0f
+                },
                 onDragStopped = { velocity ->
-                    val distance = offset.value - dragStartOffset
-                    dragStartOffset = 0f
-                    dragActive = false
-                    val fling = abs(velocity) > flingVelocityPx
-                    val swipeLeft = when {
-                        distance < 0f -> true
-                        distance > 0f -> false
-                        else -> velocity < 0f
-                    }
-                    val action = if (swipeLeft) leftAction else rightAction
-                    val commits = action != none && (fling || abs(distance) > SWIPE_DRAG_FRACTION * widthPx)
-                    if (commits) {
-                        val request = PendingArtworkSlide(displayedEntryId, if (swipeLeft) -1 else 1)
-                        pendingSlide = request
-                        onAction(action)
-                        scope.launch {
-                            delay(700)
-                            if (pendingSlide == request) {
-                                pendingSlide = null
-                                offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
+                    dragging = false
+                    val swipedLeft = if (dragDistance == 0f) velocity < 0f else dragDistance < 0f
+                    val action = if (swipedLeft) leftAction else rightAction
+                    val committed = abs(dragDistance) > SWIPE_DRAG_FRACTION * coverWidth ||
+                        abs(velocity) > flingVelocityPx
+                    if (committed && action != none) {
+                        if (action == PlayerGestureAction.Next || action == PlayerGestureAction.Previous) {
+                            pendingStep = if (swipedLeft) 1 else -1
+                            confirmationJob?.cancel()
+                            confirmationJob = scope.launch {
+                                delay(SKIP_CONFIRMATION_MS)
+                                pendingStep = 0
+                                // Previous can restart the same song. Next can hit the queue end.
+                                if (!dragging) settle()
                             }
                         }
-                    } else {
-                        scope.launch {
-                            offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow))
-                        }
+                        onAction(action)
                     }
+                    if (pendingStep == 0) settle()
                 },
             )
             .tapGestures(
                 onTap = gestures.artworkTap.takeIf { it != none }?.let { action ->
-                    { if (action == PlayerGestureAction.PlayPause) flashBadge(); onAction(action) }
+                    {
+                        if (action == PlayerGestureAction.PlayPause) flashBadge()
+                        onAction(action)
+                    }
                 },
                 onDoubleTap = gestures.artworkDoubleTap.takeIf { it != none }?.let { action -> { onAction(action) } },
                 onLongPress = gestures.artworkLongPress.takeIf { it != none }?.let { action ->
-                    { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onAction(action) }
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onAction(action)
+                    }
                 },
             ),
+        contentAlignment = Alignment.Center,
     ) {
-        Artwork(
-            model = displayedArtwork,
-            modifier = Modifier.fillMaxSize().graphicsLayer { translationX = offset.value }.clip(RoundedCornerShape(16.dp)),
-            contentDescription = null,
-            crossfade = false,
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(BADGE_SIZE)
-                .graphicsLayer {
-                    alpha = badge.value
-                    scaleX = BADGE_MIN_SCALE + (1f - BADGE_MIN_SCALE) * badge.value
-                    scaleY = scaleX
+        Box(coverModifier.onSizeChanged { coverWidth = it.width }) {
+            // Offscreen neighbors load at the display size. A confirmed neighbor keeps its
+            // composition and loaded image as it becomes current.
+            val covers = buildMap {
+                neighbors.left?.let { put(page - 1, it) }
+                neighbors.right?.let { put(page + 1, it) }
+                putAll(leaving)
+                put(page, neighbors.current)
+            }
+            covers.forEach { (index, cover) ->
+                key(index, cover.entryId) {
+                    Artwork(
+                        model = cover.artwork,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer { translationX = (index - position) * pageWidth }
+                            .clip(RoundedCornerShape(16.dp)),
+                        crossfade = false,
+                    )
                 }
-                .background(Color.Black.copy(alpha = 0.55f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (badgeShowsPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(BADGE_SIZE / 2),
-            )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(BADGE_SIZE)
+                    .graphicsLayer {
+                        alpha = badge.value
+                        scaleX = BADGE_MIN_SCALE + (1f - BADGE_MIN_SCALE) * badge.value
+                        scaleY = scaleX
+                    }
+                    .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (badgeShowsPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(BADGE_SIZE / 2),
+                )
+            }
         }
     }
 }
