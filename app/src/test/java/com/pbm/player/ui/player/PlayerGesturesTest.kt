@@ -37,6 +37,7 @@ import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -163,12 +164,13 @@ class PlayerGesturesTest {
                 )
             }
         }
-        fun coverColors(): Set<Int> {
+        fun coverRow(): IntArray {
             val bitmap = artwork.captureToImage().asAndroidBitmap()
             val row = IntArray(bitmap.width)
             bitmap.getPixels(row, 0, bitmap.width, 0, bitmap.height / 2, bitmap.width, 1)
-            return colors.filterTo(mutableSetOf()) { it in row }
+            return row
         }
+        fun coverColors() = coverRow().let { row -> colors.filterTo(mutableSetOf()) { it in row } }
         compose.waitUntil(5_000) { coverColors() == setOf(Color.RED) }
 
         // Both covers are visible side by side before release, with the next already loaded.
@@ -177,12 +179,19 @@ class PlayerGesturesTest {
             moveTo(center - Offset(width * 0.45f, 0f))
         }
         compose.waitUntil(5_000) { coverColors() == setOf(Color.RED, Color.GREEN) }
+        val beforeRelease = coverRow()
         assertEquals(0, index)
 
         compose.mainClock.autoAdvance = false
         artwork.performTouchInput { up() }
         compose.mainClock.advanceTimeBy(64)
         assertEquals(1, index)
+        val settling = coverRow()
+        assertTrue(Color.RED in settling && Color.GREEN in settling)
+        val outgoingTravel = beforeRelease.lastIndexOf(Color.RED) - settling.lastIndexOf(Color.RED)
+        val incomingTravel = beforeRelease.indexOf(Color.GREEN) - settling.indexOf(Color.GREEN)
+        assertTrue("Both cover edges should move left together", outgoingTravel > 0 && abs(outgoingTravel - incomingTravel) <= 2)
+
         artwork.performTouchInput { swipeLeft() }
         compose.mainClock.advanceTimeBy(400)
         assertEquals(2, index)

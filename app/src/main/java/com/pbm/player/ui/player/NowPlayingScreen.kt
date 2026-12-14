@@ -219,7 +219,7 @@ private const val SKIP_CONFIRMATION_MS = 300L
 
 private data class Cover(val entryId: String?, val artwork: Any?)
 private data class CoverNeighbors(val left: Cover?, val current: Cover, val right: Cover?)
-private data class CoverSwipe(val step: Int, val direction: SkipDirection)
+private data class CoverSwipe(val step: Int, val targetEntryId: String?, val direction: SkipDirection)
 
 private fun QueueEntry.toCover() = Cover(entryId, artwork)
 
@@ -283,7 +283,9 @@ private fun NowPlayingArtwork(
         neighbors = latest
         if (current.entryId == old.entryId) return@LaunchedEffect
 
-        val step = pendingSwipe?.takeIf { it.direction == state.skipDirection }?.step
+        val step = pendingSwipe?.takeIf {
+            it.targetEntryId == current.entryId || it.direction == state.skipDirection
+        }?.step
             ?: if (state.skipDirection == SkipDirection.Forward) 1 else -1
         pendingSwipe = null
         confirmationJob?.cancel()
@@ -340,9 +342,11 @@ private fun NowPlayingArtwork(
                     val committed = abs(dragDistance) > SWIPE_DRAG_FRACTION * coverWidth ||
                         abs(velocity) > flingVelocityPx
                     if (committed && action != none) {
-                        if (action == PlayerGestureAction.Next || action == PlayerGestureAction.Previous) {
+                        val target = neighbor(action)
+                        if (target != null) {
                             pendingSwipe = CoverSwipe(
                                 step = if (swipedLeft) 1 else -1,
+                                targetEntryId = target.entryId,
                                 direction = if (action == PlayerGestureAction.Next) SkipDirection.Forward else SkipDirection.Backward,
                             )
                             confirmationJob?.cancel()
