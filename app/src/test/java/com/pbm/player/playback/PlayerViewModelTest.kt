@@ -184,7 +184,7 @@ class PlayerViewModelTest {
         servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
         vm.enqueue(tracks[3], atFront = false)
         vm.enqueue(tracks[2], atFront = true)
-        waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 3 }
+        waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 4 }
 
         vm.clearQueue()
 

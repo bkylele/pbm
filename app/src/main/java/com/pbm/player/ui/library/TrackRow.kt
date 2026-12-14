@@ -23,7 +23,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -185,7 +185,7 @@ private fun SwipeActionReveal(action: PlayerGestureAction, activated: Boolean, a
     ) {
         val (icon, label) = when (action) {
             PlayerGestureAction.QueueFront -> Icons.Rounded.PlayArrow to stringResource(R.string.queue_play_next)
-            PlayerGestureAction.QueueBack -> Icons.Rounded.PlaylistAdd to stringResource(R.string.queue_add_end)
+            PlayerGestureAction.QueueBack -> Icons.AutoMirrored.Rounded.PlaylistAdd to stringResource(R.string.queue_add_end)
             PlayerGestureAction.Next -> Icons.Rounded.PlayArrow to stringResource(R.string.player_next)
             PlayerGestureAction.Previous -> Icons.Rounded.PlayArrow to stringResource(R.string.player_previous)
             PlayerGestureAction.PlayPause -> Icons.Rounded.PlayArrow to stringResource(R.string.player_play)
