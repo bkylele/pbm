@@ -221,7 +221,7 @@ fun MusicApp(
             predictivePopEnterTransition = Transitions.predictivePopEnter,
             predictivePopExitTransition = Transitions.predictivePopExit,
         ) {
-            composable(Routes.LIBRARY) {
+            page(Routes.LIBRARY) {
                 LibraryScreen(
                     state = library,
                     currentTrackId = currentTrackId,
@@ -256,7 +256,7 @@ fun MusicApp(
                 )
                 CrashReportDialog(crashReportsViewModel)
             }
-            composable(Routes.ALBUM) { entry ->
+            page(Routes.ALBUM) { entry ->
                 val album = entry.arguments?.getString(ARG_ID)?.let(library.library::album)
                 val albumContextName = album?.let { albumTitle(it) }
                 val artist = album?.takeUnless { it.hasVariousArtists }?.let { library.library.artistNamed(it.artist) }
@@ -280,7 +280,7 @@ fun MusicApp(
                     contentPadding = listPadding,
                 )
             }
-            composable(Routes.ARTIST) { entry ->
+            page(Routes.ARTIST) { entry ->
                 val artist = entry.arguments?.getString(ARG_ID)?.let(library.library::artist)
                 val artistContextName = artist?.let { artistName(it) }
                 val tracks = artist?.tracks.orEmpty()
@@ -324,7 +324,7 @@ fun MusicApp(
                     },
                 )
             }
-            composable(Routes.SETTINGS) {
+            page(Routes.SETTINGS) {
                 SettingsScreen(
                     onBack = navigateUp,
                     onGeneral = openGeneralSettings,
@@ -333,20 +333,20 @@ fun MusicApp(
                     onGestures = { navController.navigate(Routes.GESTURE_SETTINGS) },
                 )
             }
-            composable(Routes.GENERAL_SETTINGS) {
+            page(Routes.GENERAL_SETTINGS) {
                 GeneralSettingsScreen(
                     folderName = library.folderName,
                     onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
                     onBack = navigateUp,
                 )
             }
-            composable(Routes.PLAYBACK_SETTINGS) {
+            page(Routes.PLAYBACK_SETTINGS) {
                 PlaybackSettingsScreen(settings, ::updateSettings, navigateUp)
             }
-            composable(Routes.APPEARANCE_SETTINGS) {
+            page(Routes.APPEARANCE_SETTINGS) {
                 AppearanceSettingsScreen(settings.appearance, { updateSettings(settings.copy(appearance = it)) }, navigateUp)
             }
-            composable(Routes.GESTURE_SETTINGS) {
+            page(Routes.GESTURE_SETTINGS) {
                 GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, navigateUp)
             }
         }

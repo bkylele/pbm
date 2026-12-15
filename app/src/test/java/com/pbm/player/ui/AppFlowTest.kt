@@ -43,8 +43,10 @@ import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import java.io.File
+import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -217,6 +219,54 @@ class AppFlowTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun settingsBackEasesIntoAReveal() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Settings").performClick()
+            val hubTitle = compose.onNodeWithText("Settings")
+            val hubLeft = hubTitle.fetchSemanticsNode().positionInRoot.x
+            val dividerY = compose.onNodeWithText("General").fetchSemanticsNode().boundsInRoot.bottom.toInt() + 1
+            val root = compose.onRoot()
+            val hub = root.captureToImage().asAndroidBitmap()
+            compose.onNodeWithText("Playback").performClick()
+            compose.onNodeWithText("Relative seeking").assertIsDisplayed()
+            val back = compose.onNodeWithContentDescription("Back")
+            val submenuLeft = back.fetchSemanticsNode().positionInRoot.x
+            val submenu = root.captureToImage().asAndroidBitmap()
+            val screenWidth = submenu.width.toFloat()
+
+            compose.mainClock.autoAdvance = false
+            try {
+                back.performClick()
+                compose.mainClock.advanceTimeBy(80)
+                val outgoingDelta = compose.onAllNodes(hasContentDescription("Back")).fetchSemanticsNodes()
+                    .maxOf { it.positionInRoot.x } - submenuLeft
+                val incomingDelta = hubTitle.fetchSemanticsNode().positionInRoot.x - hubLeft
+                assertTrue("Submenu moved $outgoingDelta px early in a $screenWidth px slide", outgoingDelta in 1f..screenWidth / 3)
+                assertTrue("Settings hub moved $incomingDelta px", incomingDelta in -screenWidth / 5..-1f)
+
+                // Both pages cover this column. The hub's divider cannot show through the submenu.
+                val frame = root.captureToImage().asAndroidBitmap()
+                val overlapX = frame.width * 3 / 4
+                val foreground = submenu.getPixel(overlapX - outgoingDelta.roundToInt(), dividerY)
+                val divider = hub.getPixel(overlapX - incomingDelta.roundToInt(), dividerY)
+                assertNotEquals("Sample must distinguish the divider from the submenu", divider, foreground)
+                assertEquals("The submenu covers the divider", foreground, frame.getPixel(overlapX, dividerY))
+
+                val screenshotDir = File("build/screenshots").apply { mkdirs() }
+                File(screenshotDir, "settings_back_reveal.png").outputStream().use {
+                    check(frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            compose.onNodeWithText("Relative seeking").assertDoesNotExist()
+            hubTitle.assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun playbackTogglesStartWithDefaultsAndSurviveActivityRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitForText("2 songs")
@@ -371,7 +421,7 @@ class AppFlowTest {
                 compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isEmpty()
             }
 
-            // The two full-width pages slide beside each other during an edge swipe.
+            // The current page tracks the left-edge swipe, revealing the slower page behind it.
             compose.onNodeWithContentDescription("Albums").performClick()
             waitForText("1 album")
             val libraryTitle = compose.onNodeWithText("PBM")
@@ -383,19 +433,30 @@ class AppFlowTest {
             val outgoingDelta = leftOfDescription("Back") - restingLeft
             val incomingDelta = libraryTitle.fetchSemanticsNode().positionInRoot.x - libraryTitleLeft
             val screenWidth = compose.onRoot().fetchSemanticsNode().size.width.toFloat()
-            assertTrue(outgoingDelta > screenWidth / 3)
-            assertEquals(screenWidth, outgoingDelta - incomingDelta, 2f)
+            assertEquals(screenWidth / 2, outgoingDelta, 2f)
+            assertEquals(-screenWidth / 10, incomingDelta, 2f)
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             waitForText("1 album")
+
+            compose.onNodeWithText("Gold").performClick()
+            waitForText("Beta")
+            scenario.backGesture(progress = 0.5f, edge = BackEventCompat.EDGE_RIGHT)
+            assertEquals(-screenWidth / 2, leftOfDescription("Back") - restingLeft, 2f)
+            assertEquals(screenWidth / 10, libraryTitle.fetchSemanticsNode().positionInRoot.x - libraryTitleLeft, 2f)
+            scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+            compose.onNodeWithText("PBM").assertDoesNotExist()
+            assertEquals(restingLeft, leftOfDescription("Back"), 2f)
         }
     }
 
-    /** Starts a system back swipe from the left edge and holds it at [progress] (predictive back). */
-    private fun ActivityScenario<MainActivity>.backGesture(progress: Float) {
+    /** Starts a predictive back swipe from [edge] and holds it at [progress]. */
+    private fun ActivityScenario<MainActivity>.backGesture(progress: Float, edge: Int = BackEventCompat.EDGE_LEFT) {
         onActivity {
             val dispatcher = it.onBackPressedDispatcher
-            dispatcher.dispatchOnBackStarted(BackEventCompat(10f, 800f, 0f, BackEventCompat.EDGE_LEFT))
-            dispatcher.dispatchOnBackProgressed(BackEventCompat(200f, 800f, progress, BackEventCompat.EDGE_LEFT))
+            val origin = if (edge == BackEventCompat.EDGE_LEFT) 10f else it.resources.displayMetrics.widthPixels - 10f
+            val travel = if (edge == BackEventCompat.EDGE_LEFT) 190f else -190f
+            dispatcher.dispatchOnBackStarted(BackEventCompat(origin, 800f, 0f, edge))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(origin + travel, 800f, progress, edge))
         }
         compose.waitForIdle()
     }

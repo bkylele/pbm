@@ -31,7 +31,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 - **Search** by song, album or artist in any library tab. The query follows you
   between tabs. Tapping a song or using Shuffle starts playback from the song results.
 - **Fast scrolling** in the library. For text sorts, tap or drag the alphabet to
-  jump to a letter. When sorted by date added, year, or artist counts, drag the
+  jump to a letter. Reverse sort reads Z to A, with `#` at the bottom. When
+  sorted by date added, year, or artist counts, drag the
   scrollbar to preview the date, year, or count. Album and artist detail pages
   also have a proportional scrollbar.
 - **A clean player**: Now Playing shows only shuffle and repeat (no close arrow,
@@ -42,8 +43,10 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   press and hold to open the artist, swipe left/right for the next/previous
   song; swipe Now Playing down to close it; on the mini player, swipe up to open
   the player, left/right to skip, or down to dismiss it and clear playback.
+  The list is visible behind the floating card as it moves.
 - **Motion**: Now Playing slides up and back down. When going back from a detail
-  or settings page, the pages slide side by side. The artwork (and
+  or settings page, the current page eases away as the previous page moves gently
+  into place behind it. The artwork (and
   title) slides left or right with the skip; the background takes on the
   artwork's color and fades between songs (like Spotify / YouTube Music); the
   artwork shrinks slightly when paused and grows smoothly on resume; lists glide when re-sorted;
@@ -86,8 +89,8 @@ scan use the file's modification date.
 
 ## Screenshots
 
-Rendered by `ScreenRenderTest` with made-up songs and generated covers
-(placeholder artwork where a song has none):
+Rendered by the Robolectric screen and flow tests with made-up songs and
+generated covers (placeholder artwork where a song has none).
 
 | Songs | Albums (dark) | Artists (dark) |
 |---|---|---|
@@ -100,6 +103,10 @@ Rendered by `ScreenRenderTest` with made-up songs and generated covers
 | Alphabet scrolling | Date scrolling | No folder yet |
 |---|---|---|
 | <img src="docs/screenshots/library_fast_scroll.png" width="240"> | <img src="docs/screenshots/library_date_fast_scroll.png" width="240"> | <img src="docs/screenshots/library_empty.png" width="240"> |
+
+| Reverse alphabet | Mini player during a drag | Settings during Back |
+|---|---|---|
+| <img src="docs/screenshots/library_reverse_alphabet.png" width="240"> | <img src="docs/screenshots/mini_player_drag.png" width="240"> | <img src="docs/screenshots/settings_back_reveal.png" width="240"> |
 
 | Now playing (dark) | Now playing paused (dark) | Playback settings |
 |---|---|---|
@@ -252,7 +259,8 @@ background thread, and only again when the songs or a sort order change.
 - `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
   swipes left to the tabs, the letter bubble, grids.
 - `LibraryFastScrollTest`: scrub the date-added sort across 3,200 songs, preview
-  the album grid's release years with missing tags, and preview artist song counts.
+  the album grid's release years with missing tags, preview artist song counts,
+  and reverse the alphabet index and touch targets on all three tabs.
 - `CrashLogTest`, `CrashReportsUiTest`: reports for crashes and Android's
   freeze (ANR) records, keeping the newest, the share dialog and menu.
 - `ArtworkLoaderTest`: embedded pictures are read with limited parallelism,
@@ -281,7 +289,8 @@ background thread, and only again when the songs or a sort order change.
   tapping a song shows the mini player, which opens Now Playing and collapses
   back; reversing the sort; Albums tab -> album -> its artist -> back -> Artists tab;
   double-tap / long-press on the player's artwork open the album / artist;
-  back gestures and submenu navigation, mini-player dismissal, and playback settings.
+  back gestures and submenu reveal, library visibility during a held mini-player
+  drag, mini-player dismissal, and playback settings.
 - `ScreenRenderTest`: renders every screen (tabs, sort menu, fast scrolling,
   album, artist, mini player, now playing) with Robolectric, checks the controls
   are wired, and writes screenshots to `app/build/screenshots/` so UI changes can
@@ -313,13 +322,14 @@ Reported on a phone with a 2000+ song library.
   Today playback continues in the background (Media3's default; it can be
   stopped from the notification). Start here: `PlaybackService` (override
   `onTaskRemoved` to stop instead).
-- [x] **Dismiss the mini player without keeping its space, and finish back
-  transitions with a full slide.** System Back from a settings submenu returns
-  to the settings hub.
+- [x] **Reveal the list behind the mini player during a drag, and ease the
+  current page away on Back.** System Back from a settings submenu returns to
+  the settings hub.
 - [x] **Playback options and feedback.** Shuffle play can reset the queue, cover
   art animates on pause and resume, and the seek bar has an optional relative mode.
 - [x] **Show the active sort in the fast scroller.** Date, year, and count sorts
-  use a proportional thumb and matching preview.
+  use a proportional thumb and matching preview. The alphabet changes direction
+  with the text sort.
 
 ### Library
 
@@ -438,7 +448,8 @@ Reported on a phone with a 2000+ song library.
 13. Change the sort order and reverse it on each tab; close and reopen the app:
     the orders are kept.
 14. Drag to a letter on the right of Songs, Albums or Artists. The list jumps
-    to that letter. Switch to Date added, Year, or an artist count sort and
+    to that letter. Reverse the sort and check that the rail runs from Z to A
+    with `#` last. Switch to Date added, Year, or an artist count sort and
     drag the thumb in both directions. The preview follows the sorted entries.
     Search for a song, album or artist and switch tabs to check that each tab
     shows results for the same query.
@@ -453,14 +464,18 @@ Reported on a phone with a 2000+ song library.
     left/right (next/previous, the art slides with the finger); swipe the screen
     down to close it: a quick flick keeps its speed and leaves without pausing.
     The back gesture (swipe from the screen's edge) slides Now Playing down with
-    the finger, and moves album/artist pages side by side. Let go to finish or
+    the finger, and reveals the previous page when leaving an album or artist.
+    Let go to finish or
     reverse the gesture to cancel. Skip tracks while paused and check that both
     covers stay the same size.
 17. Swipe up on the mini player to open the player. Swipe left or right to skip.
-    Swipe down to dismiss the mini player and clear playback. The space above
-    the tabs opens immediately.
+    Drag it partway down and hold. The rows behind the card are visible. Release
+    to return the card to its resting position, then swipe farther down to
+    dismiss the player and clear playback.
 18. Open a submenu in Settings. Use system Back to return to Settings and
-    again to return to the library. The mini player stays hidden in Settings.
+    again to return to the library. Try the toolbar arrow and both system swipe
+    edges. The current page slides away and the page behind it settles into place.
+    The mini player stays hidden in Settings.
 19. With a large library (thousands of songs) playing from the Songs list, swipe
     the Now Playing artwork forward repeatedly through songs not played yet:
     the slide stays smooth when you let go. The notification and lock screen
