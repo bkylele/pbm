@@ -217,7 +217,7 @@ class AppFlowTest {
     }
 
     @Test
-    fun settledSettingsBackUsesDefaultPageMotion() {
+    fun settledSettingsBackRewindsTheOpeningSlide() {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForText("2 songs")
             compose.onNodeWithContentDescription("Settings").performClick()
@@ -231,11 +231,15 @@ class AppFlowTest {
             compose.mainClock.autoAdvance = false
             try {
                 compose.onNodeWithContentDescription("Back").performClick()
-                compose.mainClock.advanceTimeBy(80)
+                // Both slides have finished at the end of opening, so they start Back in place.
+                compose.mainClock.advanceTimeBy(48)
+                assertEquals(submenuLeft, submenu.fetchSemanticsNode().positionInRoot.x, 0.5f)
+                assertEquals(hubLeft - screenWidth / 5, hubTitle.fetchSemanticsNode().positionInRoot.x, 1f)
+                compose.mainClock.advanceTimeBy(176)
                 val outgoingDelta = submenu.fetchSemanticsNode().positionInRoot.x - submenuLeft
                 val incomingDelta = hubTitle.fetchSemanticsNode().positionInRoot.x - hubLeft
-                assertTrue("Submenu moved $outgoingDelta px", outgoingDelta in -screenWidth / 5..-1f)
-                assertTrue("Settings hub moved $incomingDelta px", incomingDelta in 1f..screenWidth / 5)
+                assertTrue("Submenu moved $outgoingDelta px", outgoingDelta in 1f..screenWidth / 5)
+                assertTrue("Settings hub moved $incomingDelta px", incomingDelta in -screenWidth / 5..-1f)
             } finally {
                 compose.mainClock.autoAdvance = true
             }
@@ -410,7 +414,7 @@ class AppFlowTest {
     }
 
     @Test
-    fun theBackGestureSlidesThePlayerDownAndUsesDefaultMotionForPages() {
+    fun theBackGestureSlidesThePlayerDownAndRewindsMenuPages() {
         FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
         FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")
         tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
@@ -431,23 +435,24 @@ class AppFlowTest {
                 compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isEmpty()
             }
 
-            // Menu pages contract toward the center as the previous page comes into view.
+            // Either edge scrubs the same rewind, so the album moves back toward its opening position.
             compose.onNodeWithContentDescription("Albums").performClick()
             waitForText("1 album")
             compose.onNodeWithText("Gold").performClick()
             waitForText("Beta")
             val back = compose.onNodeWithContentDescription("Back")
             val restingBounds = back.fetchSemanticsNode().boundsInRoot
-            scenario.backGesture(progress = 0.5f)
+            val screenWidth = compose.onRoot().fetchSemanticsNode().size.width.toFloat()
+            scenario.backGesture(progress = 0.75f)
             val leftSwipeBounds = back.fetchSemanticsNode().boundsInRoot
-            assertTrue(leftSwipeBounds.width < restingBounds.width)
-            assertTrue(leftSwipeBounds.left > restingBounds.left)
+            assertEquals(restingBounds.width, leftSwipeBounds.width, 0.5f)
+            assertTrue(leftSwipeBounds.left - restingBounds.left in 1f..screenWidth / 5)
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             waitForText("1 album")
 
             compose.onNodeWithText("Gold").performClick()
             waitForText("Beta")
-            scenario.backGesture(progress = 0.5f, edge = BackEventCompat.EDGE_RIGHT)
+            scenario.backGesture(progress = 0.75f, edge = BackEventCompat.EDGE_RIGHT)
             assertEquals(leftSwipeBounds, back.fetchSemanticsNode().boundsInRoot)
             scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
             compose.onNodeWithText("PBM").assertDoesNotExist()
