@@ -4,13 +4,22 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,6 +41,8 @@ import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,7 +58,49 @@ class LibraryFastScrollTest {
     val compose = createComposeRule()
 
     @Test
-    @OptIn(ExperimentalTestApi::class)
+    fun reversingTextSortUpdatesAlphabetRailInEveryTab() {
+        val tracks = listOf("Aster", "Mango", "Zebra", "400").flatMap { prefix ->
+            List(800) { index ->
+                val name = "$prefix ${index.toString().padStart(3, '0')}"
+                Track(id = name, uri = Uri.EMPTY, title = "$name Song", album = "$name Album", artist = "$name Artist")
+            }
+        }
+        showLibrary(tracks)
+
+        // The pager may keep a sliver of the neighboring tab at the edge of the viewport.
+        val inCurrentTab = SemanticsMatcher("Fully visible horizontally") {
+            it.boundsInRoot.width > 0 && it.boundsInRoot.width == it.size.width.toFloat()
+        }
+        for ((tab, sortKey, suffix) in listOf(
+            Triple("Songs", "Title", "Song"),
+            Triple("Albums", "Name", "Album"),
+            Triple("Artists", "Name", "Artist"),
+        )) {
+            compose.onNodeWithContentDescription(tab).performClick()
+            val index = compose.onAllNodesWithTag(ALPHABET_INDEX_TAG).filterToOne(inCurrentTab)
+            val ascending = index.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            assertEquals(listOf("Jump to A", "Jump to M", "Jump to Z", "Jump to #"), ascending.map { it.label })
+
+            compose.onNodeWithContentDescription("Sort by $sortKey, ascending").performClick()
+            compose.onNodeWithText("Reverse order").performClick()
+
+            val descending = index.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            assertEquals(listOf("Jump to Z", "Jump to M", "Jump to A", "Jump to #"), descending.map { it.label })
+            if (tab == "Songs") snapshot("library_reverse_alphabet")
+
+            // A is one slot above the catch-all when the letters are reversed.
+            index.performTouchInput { down(Offset(centerX, height * 25.5f / 27)) }
+            compose.onAllNodesWithText("Aster 799 $suffix").filterToOne(inCurrentTab).assertIsDisplayed()
+            index.performTouchInput { moveTo(Offset(centerX, height * 0.5f / 27)) }
+            compose.onAllNodesWithText("Zebra 799 $suffix").filterToOne(inCurrentTab).assertIsDisplayed()
+            index.performTouchInput { up() }
+
+            compose.runOnIdle { assertTrue(descending.last().action()) }
+            compose.onAllNodesWithText("400 799 $suffix").filterToOne(inCurrentTab).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun songsSortedByDateAddedScrubInDateOrderAcrossLargeLibrary() {
         val tracks = List(3_200) { index ->
             val older = index < 1_600
@@ -65,10 +118,7 @@ class LibraryFastScrollTest {
 
         startScrub(0.25f)
         compose.onNodeWithText("Sep 20, 2025").assertIsDisplayed()
-        val screenshotDir = File("build/screenshots").apply { mkdirs() }
-        File(screenshotDir, "library_date_fast_scroll.png").outputStream().use {
-            check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
-        }
+        snapshot("library_date_fast_scroll")
 
         continueScrub(0.75f)
         compose.onNodeWithText("Sep 20, 2024").assertIsDisplayed()
@@ -128,23 +178,33 @@ class LibraryFastScrollTest {
         artistSort: SortOrder<ArtistSortKey> = SortOrder(ArtistSortKey.Name),
     ) {
         val library = MusicLibrary(tracks)
-        val state = LibraryUiState(
-            folderName = "Music",
-            library = library,
-            tracks = sortSongs(tracks, songSort, library.artistNames, library.titleSortPrefixes),
-            albums = sortAlbums(library.albums, albumSort, library.artistNames, library.titleSortPrefixes),
-            artists = sortArtists(library.artists, artistSort, library.artistNames),
-            songSort = songSort,
-            albumSort = albumSort,
-            artistSort = artistSort,
-        )
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
+                var songOrder by remember { mutableStateOf(songSort) }
+                var albumOrder by remember { mutableStateOf(albumSort) }
+                var artistOrder by remember { mutableStateOf(artistSort) }
+                val state = LibraryUiState(
+                    folderName = "Music",
+                    library = library,
+                    tracks = remember(songOrder) {
+                        sortSongs(tracks, songOrder, library.artistNames, library.titleSortPrefixes)
+                    },
+                    albums = remember(albumOrder) {
+                        sortAlbums(library.albums, albumOrder, library.artistNames, library.titleSortPrefixes)
+                    },
+                    artists = remember(artistOrder) { sortArtists(library.artists, artistOrder, library.artistNames) },
+                    songSort = songOrder,
+                    albumSort = albumOrder,
+                    artistSort = artistOrder,
+                )
                 val pagerState = rememberPagerState { LibraryTab.entries.size }
                 Column {
                     LibraryScreen(
                         state, null, {}, {}, { _, _ -> }, {},
                         modifier = Modifier.weight(1f),
+                        onSongSortChange = { songOrder = it },
+                        onAlbumSortChange = { albumOrder = it },
+                        onArtistSortChange = { artistOrder = it },
                         pagerState = pagerState,
                         tabsAtBottom = true,
                     )
@@ -169,6 +229,14 @@ class LibraryFastScrollTest {
     }
 
     private fun finishScrub() = strip().performTouchInput { up() }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun snapshot(name: String) {
+        val screenshotDir = File("build/screenshots").apply { mkdirs() }
+        File(screenshotDir, "$name.png").outputStream().use {
+            check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
 
     private fun date(year: Int): Long = LocalDate.of(year, 9, 20)
         .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()

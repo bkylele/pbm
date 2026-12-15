@@ -38,7 +38,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 
 const val ALPHABET_INDEX_TAG = "AlphabetIndex"
 
-private val alphabet = ('A'..'Z').map(Char::toString) + "#"
+private val letters = ('A'..'Z').map(Char::toString)
+private val ascendingAlphabet = letters + "#"
+// The catch-all includes missing metadata, which the library sorts last in both directions.
+private val descendingAlphabet = letters.asReversed() + "#"
 
 /** Uses the available height for equally spaced letters and jumps to the mapped lazy item. */
 @Composable
@@ -46,14 +49,16 @@ fun AlphabetIndex(
     sections: Map<String, Int>,
     onJump: suspend (Int) -> Unit,
     modifier: Modifier = Modifier,
+    reversed: Boolean = false,
 ) {
+    val alphabet = if (reversed) descendingAlphabet else ascendingAlphabet
     val jumps = remember(sections) { Channel<Int>(Channel.CONFLATED) }
     val latestJump by rememberUpdatedState(onJump)
     LaunchedEffect(jumps) {
         jumps.receiveAsFlow().collectLatest { latestJump(it) }
     }
 
-    var selected by remember(sections) { mutableStateOf<String?>(null) }
+    var selected by remember(sections, alphabet) { mutableStateOf<String?>(null) }
     val haptics = LocalHapticFeedback.current
     val description = stringResource(R.string.alphabet_index)
     fun jumpTo(letter: String): Boolean = sections[letter]?.let { jumps.trySend(it).isSuccess } == true
@@ -74,7 +79,7 @@ fun AlphabetIndex(
                 customActions = actions
                 selected?.let { stateDescription = it }
             }
-            .pointerInput(sections, haptics) {
+            .pointerInput(sections, alphabet, haptics) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     if (size.height <= 0 || down.position.x !in 0f..size.width.toFloat()) return@awaitEachGesture

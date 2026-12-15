@@ -91,6 +91,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.pbm.player.R
@@ -480,9 +481,11 @@ private fun SongsTab(
         entries = tracks,
         preview = scrollPreview(sortKey),
         alphabetLabel = { sectionLabel(it, sortKey, names, prefixes) },
+        reverseAlphabet = state.songSort.reversed,
         onJump = { listState.scrollToItem(it) },
         target = rememberFastScrollTarget(listState),
         scrollbarPadding = listPadding,
+        alphabetBottomPadding = contentPadding.calculateBottomPadding(),
     ) {
         PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRescan, modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listPadding) {
@@ -543,6 +546,7 @@ private fun AlbumsTab(
         entries = albums,
         preview = scrollPreview(sortKey),
         alphabetLabel = { sectionLabel(it, sortKey, names, prefixes) },
+        reverseAlphabet = state.albumSort.reversed,
         onJump = { gridState.scrollToItem(it) },
         target = rememberFastScrollTarget(gridState),
         scrollbarPadding = PaddingValues(bottom = bottomPadding),
@@ -598,6 +602,7 @@ private fun ArtistsTab(
         entries = artists,
         preview = scrollPreview(sortKey),
         alphabetLabel = { sectionLabel(it, sortKey, names) },
+        reverseAlphabet = state.artistSort.reversed,
         onJump = { listState.scrollToItem(it) },
         target = rememberFastScrollTarget(listState),
         scrollbarPadding = contentPadding,
@@ -637,9 +642,11 @@ private fun <T> IndexedLibraryTab(
     entries: List<T>,
     preview: ((T) -> String)?,
     alphabetLabel: (T) -> String?,
+    reverseAlphabet: Boolean,
     onJump: suspend (Int) -> Unit,
     target: FastScrollTarget,
     scrollbarPadding: PaddingValues,
+    alphabetBottomPadding: Dp = scrollbarPadding.calculateBottomPadding(),
     content: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxSize()) {
@@ -656,7 +663,12 @@ private fun <T> IndexedLibraryTab(
             }
             if (preview == null) {
                 val sections = remember(entries, alphabetLabel) { alphabetSections(entries, alphabetLabel) }
-                AlphabetIndex(sections, onJump, Modifier.fillMaxHeight())
+                AlphabetIndex(
+                    sections,
+                    onJump,
+                    Modifier.fillMaxHeight().padding(bottom = alphabetBottomPadding),
+                    reversed = reverseAlphabet,
+                )
             }
         }
         if (preview != null && entries.isNotEmpty()) {
