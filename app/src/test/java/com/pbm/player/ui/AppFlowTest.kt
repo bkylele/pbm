@@ -6,12 +6,19 @@ import android.media.MediaMetadataRetriever
 import android.os.Looper
 import android.provider.DocumentsContract
 import androidx.activity.BackEventCompat
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -24,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
@@ -32,6 +40,7 @@ import com.pbm.player.data.LibraryPreferences
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.testing.FakeDocuments
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import java.io.File
 import org.junit.After
@@ -46,6 +55,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowMediaMetadataRetriever
 import org.robolectric.shadows.util.DataSource
 
@@ -138,6 +148,47 @@ class AppFlowTest {
 
             compose.onNodeWithText("Beta").performClick()
             compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun draggingTheMiniPlayerRevealsTheSongsBehindIt() {
+        val songs = List(30) { "Song ${(it + 1).toString().padStart(2, '0')}.mp3" to "audio/mpeg" }
+        FakeDocuments.dir("music", "My Music", *songs.toTypedArray())
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("30 songs")
+            val inMiniPlayer = hasTestTag(MINI_PLAYER_TAG) or hasAnyAncestor(hasTestTag(MINI_PLAYER_TAG))
+            val songRows = compose.onAllNodes(hasText("Song ", substring = true) and !inMiniPlayer)
+            fun bottomOfSongs() = songRows.fetchSemanticsNodes().maxOf { it.boundsInRoot.bottom }
+            val originalListBottom = bottomOfSongs()
+
+            compose.onNodeWithText("Song 01").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+            val miniPlayer = compose.onNodeWithTag(MINI_PLAYER_TAG)
+            fun cardTop() = miniPlayer.fetchSemanticsNode().boundsInRoot.top
+            val restingCardTop = cardTop()
+            val alphabetBottom = compose.onNodeWithTag(ALPHABET_INDEX_TAG).fetchSemanticsNode().boundsInRoot.bottom
+            assertTrue(alphabetBottom <= restingCardTop)
+            miniPlayer.performTouchInput {
+                down(center)
+                moveBy(Offset(0f, height * 0.5f), delayMillis = 200)
+            }
+
+            assertTrue(cardTop() > restingCardTop)
+            assertEquals(originalListBottom, bottomOfSongs(), 1f)
+            val screenshotDir = File("build/screenshots").apply { mkdirs() }
+            File(screenshotDir, "mini_player_drag.png").outputStream().use {
+                check(compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+
+            miniPlayer.performTouchInput { cancel() }
+            assertEquals(restingCardTop, cardTop(), 1f)
+
+            val verticalList = hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+            compose.onNode(verticalList).performScrollToIndex(songs.size)
+            val lastSong = compose.onNode(hasText("Song 30") and !inMiniPlayer).fetchSemanticsNode()
+            assertTrue(lastSong.boundsInRoot.bottom < cardTop())
         }
     }
 

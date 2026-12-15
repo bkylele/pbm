@@ -8,8 +8,8 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +63,7 @@ import com.pbm.player.ui.library.LibraryTabRow
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.library.albumTitle
 import com.pbm.player.ui.library.artistName
+import com.pbm.player.ui.player.MINI_PLAYER_HEIGHT
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestures
@@ -102,7 +104,7 @@ private const val ARG_ID = "id"
 
 /**
  * Root of the UI: wires view models to the stateless screens, hosts navigation and shows the
- * mini player above every screen except Now Playing.
+ * mini player above the library and its detail pages.
  */
 @Composable
 fun MusicApp(
@@ -146,6 +148,8 @@ fun MusicApp(
     val libraryPagerState = rememberPagerState { LibraryTab.entries.size }
     val showLibraryTabs = route == Routes.LIBRARY &&
         library.folderName != null && !library.isLoading && library.errorMessage == null && library.tracks.isNotEmpty()
+    val miniPlayerClearance = if (showMiniPlayer) MINI_PLAYER_HEIGHT + MiniPlayerSpacing else 0.dp
+    val listPadding = PaddingValues(bottom = miniPlayerClearance)
 
     // After Android recreates the app, the back stack can reopen on Now Playing before the saved
     // queue is back, or with none at all: return to the library if no song shows up soon.
@@ -195,30 +199,13 @@ fun MusicApp(
 
     Scaffold(
         modifier = Modifier.imePadding(),
-        // Screens handle their top insets; the shared bottom stack reserves the bottom and side insets.
-        contentWindowInsets = WindowInsets(0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        // When there are no tabs, keep the floating mini player above the system navigation area.
+        contentWindowInsets = if (showMiniPlayer) WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) else WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = miniPlayerClearance)) },
         bottomBar = {
-            if (showMiniPlayer || showLibraryTabs) {
-                Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
-                    if (showMiniPlayer) {
-                        // Release the bar's space with playback so an empty slot cannot cover the library.
-                        val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
-                        AnimatedVisibility(
-                            visibleState = visibility,
-                            enter = slideInVertically(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate)) { it } + fadeIn(),
-                        ) {
-                            MiniPlayer(
-                                state = playerState.value,
-                                actions = playerViewModel,
-                                onClick = openNowPlaying,
-                                gestures = activeGestures,
-                                buttons = activeButtons,
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            )
-                        }
-                    }
-                    if (showLibraryTabs) LibraryTabRow(libraryPagerState)
+            if (showLibraryTabs) {
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+                    LibraryTabRow(libraryPagerState)
                 }
             }
         },
@@ -253,7 +240,7 @@ fun MusicApp(
                     onSongSortChange = libraryViewModel::setSongSort,
                     onAlbumSortChange = libraryViewModel::setAlbumSort,
                     onArtistSortChange = libraryViewModel::setArtistSort,
-                    contentPadding = PaddingValues(),
+                    contentPadding = listPadding,
                     pagerState = libraryPagerState,
                     tabsAtBottom = true,
                     topBarActions = { CrashReportsMenu(crashReportsViewModel) },
@@ -290,7 +277,7 @@ fun MusicApp(
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
                     onQueueAlbum = { playerViewModel.enqueueAll(tracks) },
-                    contentPadding = PaddingValues(),
+                    contentPadding = listPadding,
                 )
             }
             composable(Routes.ARTIST) { entry ->
@@ -312,7 +299,7 @@ fun MusicApp(
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
-                    contentPadding = PaddingValues(),
+                    contentPadding = listPadding,
                 )
             }
             composable(Routes.NOW_PLAYING) {
@@ -363,8 +350,33 @@ fun MusicApp(
                 GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, navigateUp)
             }
         }
+        if (showMiniPlayer) {
+            // The card sits over the viewport. Only the scrollable content gets bottom clearance.
+            Box(
+                Modifier.fillMaxSize()
+                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
+                AnimatedVisibility(
+                    visibleState = visibility,
+                    enter = slideInVertically(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate)) { it } + fadeIn(),
+                ) {
+                    MiniPlayer(
+                        state = playerState.value,
+                        actions = playerViewModel,
+                        onClick = openNowPlaying,
+                        gestures = activeGestures,
+                        buttons = activeButtons,
+                        modifier = Modifier.padding(bottom = MiniPlayerSpacing),
+                    )
+                }
+            }
+        }
         if (queueOpen) QueueSheet(playerState.value, playerViewModel) { queueOpen = false }
     }
 }
 
 private const val EMPTY_NOW_PLAYING_GRACE_MS = 1_500L
+private val MiniPlayerSpacing = 8.dp

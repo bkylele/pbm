@@ -41,12 +41,13 @@ import com.pbm.player.ui.theme.PbmTheme
 
 /** Test tag of the mini player card. */
 internal const val MINI_PLAYER_TAG = "miniPlayer"
+internal val MINI_PLAYER_HEIGHT = 64.dp
 
 /** What the mini player shows for a song; [id] decides when it counts as a different song. */
 private data class MiniFace(val id: String?, val model: Any?, val title: String?, val artist: String?)
 
 /**
- * Floating mini player card. Parent applies navigation-bar insets via [modifier].
+ * Floating mini player card. Its parent positions it above the navigation-bar insets.
  *
  * Gestures (see [PlayerGestures]): horizontal swipes skip (the content follows the finger a
  * little, then springs back), a swipe up opens Now Playing, and a swipe down dismisses playback.
@@ -115,7 +116,7 @@ fun MiniPlayer(
             },
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(64.dp).padding(start = 8.dp, end = 4.dp),
+                modifier = Modifier.fillMaxWidth().height(MINI_PLAYER_HEIGHT).padding(start = 8.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
