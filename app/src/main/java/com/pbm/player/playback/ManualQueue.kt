@@ -58,13 +58,16 @@ internal class ManualQueue(
     private var lastItem = player.currentMediaItem
     private var lastIndex = player.currentMediaItemIndex
     private var rewinding = false
+    private var historyResetEntryId: String? = null
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val previous = lastItem
         val previousIndex = lastIndex
         lastItem = mediaItem
         lastIndex = player.currentMediaItemIndex
-        if (mediaItem == null) {
+        val resetsHistory = historyResetEntryId?.let { it == mediaItem?.contextEntryId } == true
+        if (mediaItem == null || resetsHistory) {
+            historyResetEntryId = null
             history.clear()
         } else if (!rewinding && previous != null &&
             previous.occurrenceId(previousIndex) != mediaItem.occurrenceId(lastIndex)
@@ -263,8 +266,6 @@ internal class ManualQueue(
         }
     }
 
-    // Selecting a different album replaces the context. Keep any unplayed manual requests after
-    // the newly selected song. The current request, if any, has already started playing.
     override fun onSetMediaItems(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
@@ -275,6 +276,16 @@ internal class ManualQueue(
         if (startIndex !in mediaItems.indices || mediaItems.any { it.localConfiguration == null }) {
             return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
         }
+        val selected = mediaItems[startIndex]
+        if (controller.uid == Process.myUid() && selected.requestsQueueClear && selected.contextEntryId != null) {
+            // Clear history when this occurrence becomes current, omitting the outgoing song.
+            historyResetEntryId = selected.contextEntryId
+            val items = mediaItems.toMutableList()
+            items[startIndex] = selected.buildUpon().setRequestMetadata(MediaItem.RequestMetadata.EMPTY).build()
+            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, startIndex, startPositionMs))
+        }
+        // The current request, if any, has already started playing. Carry the unplayed requests
+        // over to the new context, immediately after the selected song.
         val pending = pendingIndices().map(player::getMediaItemAt)
         val items = if (pending.isEmpty()) mediaItems else mediaItems.toMutableList().apply { addAll(startIndex + 1, pending) }
         return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, startIndex, startPositionMs))

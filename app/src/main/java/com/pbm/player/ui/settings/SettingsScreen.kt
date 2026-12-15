@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -35,46 +38,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.PlayerGestures
 
-private enum class SettingsPage { Main, Appearance, Gestures }
-
-/** Settings hub with General, Appearance and Gestures subpages. */
+/** Links from the settings hub to each settings destination. */
 @Composable
 fun SettingsScreen(
-    state: SettingsState,
-    onStateChange: (SettingsState) -> Unit,
     onBack: () -> Unit,
     onGeneral: () -> Unit,
+    onPlayback: () -> Unit,
+    onAppearance: () -> Unit,
+    onGestures: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var page by remember { mutableStateOf(SettingsPage.Main) }
-    Column(modifier.fillMaxSize()) {
-        SettingsTopBar(
-            title = when (page) {
-                SettingsPage.Main -> stringResource(R.string.settings_title)
-                SettingsPage.Appearance -> "Appearance"
-                SettingsPage.Gestures -> "Gestures"
-            },
-            onBack = { if (page == SettingsPage.Main) onBack() else page = SettingsPage.Main },
-        )
-        when (page) {
-            SettingsPage.Main -> Column {
-                SettingsLink(
-                    title = stringResource(R.string.settings_general),
-                    summary = stringResource(R.string.settings_music_folder),
-                    onClick = onGeneral,
-                )
-                HorizontalDivider()
-                SettingsLink("Appearance", "Show or hide player interface elements") { page = SettingsPage.Appearance }
-                HorizontalDivider()
-                SettingsLink("Gestures", "Choose what each player gesture does") { page = SettingsPage.Gestures }
-            }
-            SettingsPage.Appearance -> AppearancePage(state.appearance) { onStateChange(state.copy(appearance = it)) }
-            SettingsPage.Gestures -> GesturesPage(state.gestures) { onStateChange(state.copy(gestures = it)) }
+    SettingsPage(stringResource(R.string.settings_title), onBack, modifier) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            SettingsLink(
+                title = stringResource(R.string.settings_general),
+                summary = stringResource(R.string.settings_music_folder),
+                onClick = onGeneral,
+            )
+            HorizontalDivider()
+            SettingsLink(stringResource(R.string.settings_playback), stringResource(R.string.settings_playback_summary), onPlayback)
+            HorizontalDivider()
+            SettingsLink(stringResource(R.string.settings_appearance), stringResource(R.string.settings_appearance_summary), onAppearance)
+            HorizontalDivider()
+            SettingsLink(stringResource(R.string.settings_gestures), stringResource(R.string.settings_gestures_summary), onGestures)
         }
     }
 }
@@ -86,12 +78,7 @@ fun GeneralSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier.fillMaxSize().windowInsetsPadding(
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-        ),
-    ) {
-        SettingsTopBar(stringResource(R.string.settings_general), onBack)
+    SettingsPage(stringResource(R.string.settings_general), onBack, modifier) {
         LazyColumn {
             item {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
@@ -107,6 +94,52 @@ fun GeneralSettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun PlaybackSettingsScreen(state: SettingsState, onChange: (SettingsState) -> Unit, onBack: () -> Unit) {
+    SettingsPage(stringResource(R.string.settings_playback), onBack) {
+        LazyColumn {
+            item {
+                ToggleRow(
+                    title = stringResource(R.string.settings_queue_on_shuffle_play),
+                    summary = stringResource(R.string.settings_queue_on_shuffle_play_summary),
+                    checked = state.clearQueueOnShufflePlay,
+                    onCheckedChange = { onChange(state.copy(clearQueueOnShufflePlay = it)) },
+                )
+            }
+            item {
+                ToggleRow(
+                    title = stringResource(R.string.settings_relative_seeking),
+                    summary = stringResource(R.string.settings_relative_seeking_summary),
+                    checked = state.relativeSeeking,
+                    onCheckedChange = { onChange(state.copy(relativeSeeking = it)) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AppearanceSettingsScreen(value: AppearanceSettings, onChange: (AppearanceSettings) -> Unit, onBack: () -> Unit) {
+    SettingsPage(stringResource(R.string.settings_appearance), onBack) { AppearancePage(value, onChange) }
+}
+
+@Composable
+fun GestureSettingsScreen(value: PlayerGestures, onChange: (PlayerGestures) -> Unit, onBack: () -> Unit) {
+    SettingsPage(stringResource(R.string.settings_gestures), onBack) { GesturesPage(value, onChange) }
+}
+
+@Composable
+private fun SettingsPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(
+        modifier.fillMaxSize().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+        ),
+    ) {
+        SettingsTopBar(title, onBack)
+        content()
     }
 }
 
@@ -208,18 +241,18 @@ private fun PlayerGestureAction.label(): String = when (this) {
     PlayerGestureAction.ClosePlayer -> "Close Now Playing"
     PlayerGestureAction.QueueBack -> "Add to end of queue"
     PlayerGestureAction.QueueFront -> "Play next"
-    else -> name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
 }
 
 @Composable
 private fun ToggleRow(title: String, summary: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }.padding(horizontal = 20.dp, vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
+        .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

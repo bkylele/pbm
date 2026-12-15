@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.Orientation
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -114,6 +116,7 @@ fun NowPlayingScreen(
     showArtwork: Boolean = true,
     showTrackDetails: Boolean = true,
     onOpenQueue: () -> Unit = {},
+    relativeSeeking: Boolean = false,
 ) {
     val surface = MaterialTheme.colorScheme.surface
     val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
@@ -180,7 +183,10 @@ fun NowPlayingScreen(
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
-                        NowPlayingDetails(state, actions, buttons, showTrackDetails, onOpenQueue, Modifier.verticalScroll(rememberScrollState()))
+                        NowPlayingDetails(
+                            state, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking,
+                            Modifier.verticalScroll(rememberScrollState()),
+                        )
                     }
                 }
             } else {
@@ -201,7 +207,7 @@ fun NowPlayingScreen(
                     }
                     if (showArtwork) Spacer(Modifier.size(32.dp))
                     NowPlayingDetails(
-                        state, actions, buttons, showTrackDetails, onOpenQueue,
+                        state, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking,
                         Modifier.padding(horizontal = 24.dp),
                     )
                     Spacer(Modifier.size(48.dp))
@@ -219,7 +225,10 @@ private const val CLOSE_DRAG_FRACTION = 0.25f
 
 private const val SWIPE_DRAG_FRACTION = 0.3f
 private const val ARTWORK_SLIDE_MS = 260
+private const val ARTWORK_PLAY_PAUSE_MS = 260
+private const val PAUSED_ARTWORK_SCALE = 0.94f
 private const val SKIP_CONFIRMATION_MS = 1_500L
+internal const val NOW_PLAYING_COVER_TAG = "nowPlayingCover"
 
 private data class Cover(val entryId: String?, val artwork: Any?)
 private data class CoverNeighbors(val left: Cover?, val current: Cover, val right: Cover?)
@@ -239,6 +248,12 @@ private fun NowPlayingArtwork(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val badge = remember { Animatable(0f) }
+    // All artwork pages share one scale so a swipe keeps the same size when the queue advances.
+    val artworkScale by animateFloatAsState(
+        targetValue = if (state.isPlaying || !state.hasTrack) 1f else PAUSED_ARTWORK_SCALE,
+        animationSpec = tween(ARTWORK_PLAY_PAUSE_MS, easing = PlayerEasing),
+        label = "artworkPlayPauseScale",
+    )
     var badgeShowsPlay by remember { mutableStateOf(false) }
     var badgeJob by remember { mutableStateOf<Job?>(null) }
 
@@ -413,7 +428,12 @@ private fun NowPlayingArtwork(
                         model = request,
                         modifier = Modifier
                             .matchParentSize()
-                            .graphicsLayer { translationX = (index - position) * pageWidth(size.width) }
+                            .graphicsLayer {
+                                translationX = (index - position) * pageWidth(size.width)
+                                scaleX = artworkScale
+                                scaleY = artworkScale
+                            }
+                            .then(if (index == page) Modifier.testTag(NOW_PLAYING_COVER_TAG) else Modifier)
                             .clip(RoundedCornerShape(16.dp)),
                     )
                 }
@@ -458,6 +478,7 @@ private fun NowPlayingDetails(
     buttons: PlayerButtons,
     showTrackDetails: Boolean,
     onOpenQueue: () -> Unit,
+    relativeSeeking: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -465,7 +486,9 @@ private fun NowPlayingDetails(
             TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
             Spacer(Modifier.size(16.dp))
         }
-        SeekBar(state.positionMs, state.durationMs, actions::seekTo)
+        key(state.currentEntryId ?: state.currentTrackId) {
+            SeekBar(state.positionMs, state.durationMs, actions::seekTo, relativeSeeking = relativeSeeking)
+        }
         Spacer(Modifier.size(8.dp))
         PlayerControlsRow(state, actions, buttons = buttons, onOpenQueue = onOpenQueue)
     }

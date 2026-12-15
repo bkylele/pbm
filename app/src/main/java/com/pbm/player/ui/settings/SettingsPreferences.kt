@@ -33,6 +33,8 @@ class SettingsPreferences(context: Context) {
             showArtwork = prefs.getBoolean("show_artwork", true),
             showTrackDetails = prefs.getBoolean("show_track_details", true),
         ),
+        clearQueueOnShufflePlay = prefs.getBoolean("clear_queue_on_shuffle_play", true),
+        relativeSeeking = prefs.getBoolean("relative_seeking", false),
     )
 
     fun write(state: SettingsState) {
@@ -57,6 +59,8 @@ class SettingsPreferences(context: Context) {
             putBoolean("button_next", a.nowPlayingSkipNext)
             putBoolean("show_artwork", a.showArtwork)
             putBoolean("show_track_details", a.showTrackDetails)
+            putBoolean("clear_queue_on_shuffle_play", state.clearQueueOnShufflePlay)
+            putBoolean("relative_seeking", state.relativeSeeking)
         }
     }
 
@@ -67,6 +71,8 @@ class SettingsPreferences(context: Context) {
 data class SettingsState(
     val gestures: PlayerGestures = PlayerGestures.Default,
     val appearance: AppearanceSettings = AppearanceSettings(),
+    val clearQueueOnShufflePlay: Boolean = true,
+    val relativeSeeking: Boolean = false,
 )
 
 data class AppearanceSettings(

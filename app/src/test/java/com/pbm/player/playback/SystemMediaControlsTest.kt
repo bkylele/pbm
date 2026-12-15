@@ -11,9 +11,9 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import com.google.common.util.concurrent.ListenableFuture
 import com.pbm.player.data.Track
+import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
 import java.io.File
-import java.io.RandomAccessFile
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -99,19 +99,6 @@ class SystemMediaControlsTest {
         notificationController = future
         waitUntil { future.isDone }
         return future.get()
-    }
-
-    /** Four seconds of 8 kHz silence: longer than the player's preload target, like a real song. */
-    private fun silentSong(file: File): File {
-        val samples = 8_000 * 4
-        RandomAccessFile(file, "rw").use { out ->
-            fun int32(v: Int) = out.write(byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte()))
-            fun int16(v: Int) = out.write(byteArrayOf(v.toByte(), (v shr 8).toByte()))
-            out.writeBytes("RIFF"); int32(36 + samples); out.writeBytes("WAVE")
-            out.writeBytes("fmt "); int32(16); int16(1); int16(1); int32(8_000); int32(8_000); int16(1); int16(8)
-            out.writeBytes("data"); int32(samples); out.write(ByteArray(samples) { 0x80.toByte() })
-        }
-        return file
     }
 
     private fun songs(count: Int): List<Track> {

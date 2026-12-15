@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.media3.common.Player
 import com.pbm.player.data.Track
 import com.pbm.player.data.ArtworkSource
+import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
 import java.io.File
 import org.junit.After
@@ -180,6 +181,58 @@ class PlayerViewModelTest {
         waitUntil { service.get().sessions.isNotEmpty() && servicePlayer.mediaItemCount == tracks.size }
         assertTrue(servicePlayer.shuffleModeEnabled)
         waitUntil { vm.state.value.shuffleEnabled }
+    }
+
+    @Test
+    fun shufflePlayClearsPendingRequestsAndHistoryByDefault() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        val library = List(3_001) { index ->
+            val uri = Uri.parse("content://test/shuffle-library/$index")
+            Track(uri.toString(), uri, "Song $index")
+        }
+        servicePlayer.setMediaItems(library.map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.seekTo(1, 0L)
+        vm.enqueue(tracks[3], atFront = false)
+        val store = QueueStore(app)
+        waitUntil {
+            vm.state.value.currentTrackId == library[1].id &&
+                vm.state.value.queued.singleOrNull()?.trackId == tracks[3].id &&
+                store.loadHistory().map { it.track.id } == listOf(library[0].id)
+        }
+
+        vm.shufflePlay(listOf(tracks[4]))
+
+        waitUntil { servicePlayer.getMediaItemAt(0).mediaId == tracks[4].id && vm.state.value.shuffleEnabled }
+        assertEquals(emptyList<QueueEntry>(), vm.state.value.playbackHistory)
+        assertEquals(emptyList<QueueEntry>(), vm.state.value.queued)
+        assertEquals(1, servicePlayer.mediaItemCount)
+        assertEquals(tracks[4].id, servicePlayer.currentMediaItem?.mediaId)
+        waitUntil { store.load()?.tracks == listOf(tracks[4]) && store.loadHistory().isEmpty() }
+    }
+
+    @Test
+    fun shufflePlayKeepsPendingRequestsAndHistoryWhenClearingIsDisabled() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.take(2).map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.seekTo(1, 0L)
+        vm.enqueueAll(listOf(tracks[3], tracks[2]))
+        waitUntil { vm.state.value.queued.size == 2 && vm.state.value.playbackHistory.size == 1 }
+        val requests = vm.state.value.queued
+        val file = silentSong(File(app.cacheDir, "shuffle-play.wav"))
+        val selected = tracks[4].copy(uri = Uri.fromFile(file))
+
+        vm.shufflePlay(listOf(selected), clearQueue = false)
+
+        waitUntil {
+            vm.state.value.currentTrackId == selected.id && vm.state.value.shuffleEnabled &&
+                vm.state.value.playbackHistory.size == 2
+        }
+        assertEquals(tracks.take(2).map { it.id }, vm.state.value.playbackHistory.map { it.trackId })
+        assertEquals(requests, vm.state.value.queued)
+        assertEquals(requests.map { it.entryId },
+            servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).queueEntryId })
     }
 
     @Test

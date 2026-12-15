@@ -84,8 +84,8 @@ interface PlayerActions {
     /** Selects [tracks] as the playback context and starts playing at [startIndex]. */
     fun playTracks(tracks: List<Track>, startIndex: Int)
 
-    /** Selects [tracks] as the playback context, enables shuffle and starts playing a random track. */
-    fun shufflePlay(tracks: List<Track>)
+    /** Starts [tracks] in shuffle, discarding pending requests and history when [clearQueue] is true. */
+    fun shufflePlay(tracks: List<Track>, clearQueue: Boolean = true)
 
     /** Selects [tracks] as the playback context, turns shuffle off and plays them in order. */
     fun playAll(tracks: List<Track>)
@@ -118,7 +118,7 @@ interface PlayerActions {
 /** Does nothing. For previews and tests. */
 object NoOpPlayerActions : PlayerActions {
     override fun playTracks(tracks: List<Track>, startIndex: Int) = Unit
-    override fun shufflePlay(tracks: List<Track>) = Unit
+    override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean) = Unit
     override fun playAll(tracks: List<Track>) = Unit
     override fun togglePlayPause() = Unit
     override fun skipToNext() = Unit

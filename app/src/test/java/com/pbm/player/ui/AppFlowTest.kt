@@ -8,6 +8,8 @@ import android.provider.DocumentsContract
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -67,7 +69,7 @@ class AppFlowTest {
     @Before
     fun setUp() {
         listOf("library_cache.json", "queue.json").forEach { File(app.filesDir, it).delete() }
-        listOf("library", "playback").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+        listOf("library", "playback", "settings").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
         FakeDocuments.reset()
         FakeDocuments.dir("music", "My Music", "Alpha.mp3" to "audio/mpeg", "Beta.flac" to "audio/flac", "notes.txt" to "text/plain")
         FakeDocuments.install()
@@ -136,6 +138,49 @@ class AppFlowTest {
 
             compose.onNodeWithText("Beta").performClick()
             compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    @Test
+    fun systemBackFromSettingsSubmenusReturnsToTheSettingsHub() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Settings").performClick()
+
+            val pages = mapOf(
+                "General" to "Choose folder",
+                "Playback" to "Relative seeking",
+                "Appearance" to "Show the large cover",
+                "Gestures" to "Artwork · tap",
+            )
+            for ((page, content) in pages) {
+                compose.onNodeWithText(page).performClick()
+                compose.onNodeWithText(content).assertIsDisplayed()
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                compose.onNodeWithText("Settings").assertIsDisplayed()
+            }
+
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("PBM").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun playbackTogglesStartWithDefaultsAndSurviveActivityRecreation() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("Playback").performClick()
+            val clearQueue = compose.onNodeWithText("Clear queue on shuffle play")
+            val relativeSeek = compose.onNodeWithText("Relative seeking")
+            clearQueue.assertIsOn().performClick().assertIsOff()
+            relativeSeek.assertIsOff().performClick().assertIsOn()
+
+            scenario.recreate()
+            clearQueue.assertIsOff()
+            relativeSeek.assertIsOn()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.onNodeWithText("Settings").assertIsDisplayed()
         }
     }
 

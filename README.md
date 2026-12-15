@@ -30,9 +30,10 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   quote ("The Wall" under W, "...Baby One More Time" under B, `"Heroes"` under H).
 - **Search** by song, album or artist in any library tab. The query follows you
   between tabs. Tapping a song or using Shuffle starts playback from the song results.
-- **Fast scrolling** in the library. Tap or drag on the alphabet at the right of any library
-  tab to jump to a letter. Album and artist detail pages have a proportional
-  scrollbar for jumping within the page.
+- **Fast scrolling** in the library. For text sorts, tap or drag the alphabet to
+  jump to a letter. When sorted by date added, year, or artist counts, drag the
+  scrollbar to preview the date, year, or count. Album and artist detail pages
+  also have a proportional scrollbar.
 - **A clean player**: Now Playing shows only shuffle and repeat (no close arrow,
   play/pause or skip buttons) and the mini player no skip button; the gestures
   below do their jobs, and screen readers still get them as actions. Each button
@@ -41,11 +42,11 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   press and hold to open the artist, swipe left/right for the next/previous
   song; swipe Now Playing down to close it; on the mini player, swipe up to open
   the player, left/right to skip, or down to dismiss it and clear playback.
-- **Motion everywhere**: nothing pops in or out. Now Playing slides up and back
-  down; other screens slide along a shared horizontal axis; the artwork (and
+- **Motion**: Now Playing slides up and back down. When going back from a detail
+  or settings page, the pages slide side by side. The artwork (and
   title) slides left or right with the skip; the background takes on the
   artwork's color and fades between songs (like Spotify / YouTube Music); the
-  artwork settles back when paused (like Apple Music); lists glide when re-sorted;
+  artwork shrinks slightly when paused and grows smoothly on resume; lists glide when re-sorted;
   buttons give under the finger; the seek bar glides; the fast-scroll bubble grows
   out of the edge and follows the finger.
 - **Crash reports**: if the app crashes or freezes, the next launch offers to
@@ -61,6 +62,10 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   so an unchanged library is checked in seconds rather than re-read.
 - Play/pause, next, previous (restarts the song if more than a few seconds in),
   seek bar, shuffle play, shuffle toggle, repeat (off / all / one).
+- **Settings → Playback** has two switches. **Clear queue on shuffle play** is
+  on by default and forgets played songs and pending requests when starting a
+  shuffled list. **Relative seeking** lets you drag from anywhere on the seek
+  bar to move relative to the current playback position. It is off by default.
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaSessionService`).
 - Tap an upcoming or previously played song in the queue to jump to it. The
@@ -92,9 +97,13 @@ Rendered by `ScreenRenderTest` with made-up songs and generated covers
 |---|---|---|
 | <img src="docs/screenshots/album.png" width="240"> | <img src="docs/screenshots/artist.png" width="240"> | <img src="docs/screenshots/library_sort_menu.png" width="240"> |
 
-| Fast scrolling | No folder yet | Now playing (dark) |
+| Alphabet scrolling | Date scrolling | No folder yet |
 |---|---|---|
-| <img src="docs/screenshots/library_fast_scroll.png" width="240"> | <img src="docs/screenshots/library_empty.png" width="240"> | <img src="docs/screenshots/now_playing.png" width="240"> |
+| <img src="docs/screenshots/library_fast_scroll.png" width="240"> | <img src="docs/screenshots/library_date_fast_scroll.png" width="240"> | <img src="docs/screenshots/library_empty.png" width="240"> |
+
+| Now playing (dark) | Now playing paused (dark) | Playback settings |
+|---|---|---|
+| <img src="docs/screenshots/now_playing.png" width="240"> | <img src="docs/screenshots/now_playing_paused.png" width="240"> | <img src="docs/screenshots/settings_playback.png" width="240"> |
 
 <img src="docs/screenshots/now_playing_landscape.png" width="520">
 
@@ -191,7 +200,7 @@ playback/    the player
 
 ui/
   MusicApp               root: navigation (library, album/{id}, artist/{id},
-                         now_playing), mini player, folder picker wiring,
+                         now_playing, settings subpages), mini player, folder picker wiring,
                          what player gestures open
   Transitions            how screens move between each other
   library/               LibraryViewModel, LibraryUiState, LibraryScreen (tabs),
@@ -199,6 +208,7 @@ ui/
                          ArtistRow, SortButton, LibraryLabels
   player/                MiniPlayer, NowPlayingScreen, PlayerControls, SeekBar,
                          PlayerGestures (which gesture does what, swipe helpers)
+  settings/              settings screens and persisted player preferences
   components/            Artwork (any image model -> picture or placeholder),
                          ArtworkLoader (Coil setup for ArtworkSource),
                          FastScrollbar (for any LazyColumn / LazyVerticalGrid),
@@ -236,8 +246,13 @@ background thread, and only again when the songs or a sort order change.
   skipped when sorting, index letters.
 - `PlayerGesturesTest`: every player gesture and its configuration (including
   turning one off); `ArtworkColorTest`: a cover's main color.
+- `NowPlayingArtworkTest`: the cover animates on pause and resume and keeps
+  its paused size across track changes. `SeekBarGestureTest` exercises both
+  seek modes and checks relative dragging against playback in the real service.
 - `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
   swipes left to the tabs, the letter bubble, grids.
+- `LibraryFastScrollTest`: scrub the date-added sort across 3,200 songs, preview
+  the album grid's release years with missing tags, and preview artist song counts.
 - `CrashLogTest`, `CrashReportsUiTest`: reports for crashes and Android's
   freeze (ANR) records, keeping the newest, the share dialog and menu.
 - `ArtworkLoaderTest`: embedded pictures are read with limited parallelism,
@@ -250,8 +265,8 @@ background thread, and only again when the songs or a sort order change.
   media session, while the notification controller keeps play/pause, skip,
   seek, metadata and stop (but not the timeline).
 - `PlayerViewModelTest`: the view model driving the real service through a real
-  `MediaController` (commands queued before connecting, Play vs. Shuffle, state
-  mirrored back to the UI).
+  `MediaController` (commands queued before connecting, Play vs. Shuffle, both
+  shuffle queue behaviors with up to 3,001 songs, state mirrored back to the UI).
 - `FolderTrackSourceTest`: the real folder scan against an in-memory document
   provider (subfolders, hidden files, playlists, tags and fallbacks, unreadable
   folders, progress, cover images and disc folders, rescans that skip unchanged
@@ -265,7 +280,8 @@ background thread, and only again when the songs or a sort order change.
   with a folder served by an in-memory document provider: the folder is scanned,
   tapping a song shows the mini player, which opens Now Playing and collapses
   back; reversing the sort; Albums tab -> album -> its artist -> back -> Artists tab;
-  double-tap / long-press on the player's artwork open the album / artist.
+  double-tap / long-press on the player's artwork open the album / artist;
+  back gestures and submenu navigation, mini-player dismissal, and playback settings.
 - `ScreenRenderTest`: renders every screen (tabs, sort menu, fast scrolling,
   album, artist, mini player, now playing) with Robolectric, checks the controls
   are wired, and writes screenshots to `app/build/screenshots/` so UI changes can
@@ -278,7 +294,7 @@ code to change.
 
 ### From device testing (v0.1.0)
 
-Reported on a phone with a 2000+ song library; not started yet.
+Reported on a phone with a 2000+ song library.
 
 - [ ] **Scrolling the song list lags badly with 2000+ songs.**
   Measure on a release (minified) build first: debug builds of Compose apps
@@ -297,6 +313,13 @@ Reported on a phone with a 2000+ song library; not started yet.
   Today playback continues in the background (Media3's default; it can be
   stopped from the notification). Start here: `PlaybackService` (override
   `onTaskRemoved` to stop instead).
+- [x] **Dismiss the mini player without keeping its space, and finish back
+  transitions with a full slide.** System Back from a settings submenu returns
+  to the settings hub.
+- [x] **Playback options and feedback.** Shuffle play can reset the queue, cover
+  art animates on pause and resume, and the seek bar has an optional relative mode.
+- [x] **Show the active sort in the fast scroller.** Date, year, and count sorts
+  use a proportional thumb and matching preview.
 
 ### Library
 
@@ -394,13 +417,18 @@ Reported on a phone with a 2000+ song library; not started yet.
 1. First launch shows "Choose your music folder"; picking a folder lists its songs.
 2. Kill and reopen the app: the folder and list come back without asking again.
 3. Tap a song: it plays, the row is highlighted, the mini player appears.
-4. Shuffle: plays a random song; every song plays once before the queue ends.
-5. Now playing: seek, previous/next, shuffle and repeat toggles behave as labeled.
+4. Queue a request, skip a song, then press Shuffle. The new list starts with
+   no played songs or requests. Turn off **Clear queue on shuffle play** in
+   Settings → Playback and repeat to check that both are kept.
+5. Now Playing: tap the seek bar to jump. Enable **Relative seeking**, start
+   halfway through a track, and drag from the right end to the middle. The
+   position moves toward the start. Check that tapping leaves the position alone.
+   Try previous, next, shuffle, and repeat as well.
 6. Leave the app: playback continues; notification and lock-screen controls work.
 7. Unplug headphones while playing: playback pauses.
 8. Pause, swipe the app away from recents, reopen: the same song is shown at
    the same position, paused; Play continues from there.
-9. Add a song to the folder, tap Rescan: it appears without the list blanking,
+9. Add a song to the folder and pull down on the Songs list to refresh. It appears without the list blanking,
    and sorting Songs by Date added (reversed) lists it first.
 10. Rotate on Now Playing: the landscape layout shows artwork beside controls.
 11. Albums tab: albums show their `cover.jpg` (or embedded art); open one: songs
@@ -410,23 +438,29 @@ Reported on a phone with a 2000+ song library; not started yet.
 13. Change the sort order and reverse it on each tab; close and reopen the app:
     the orders are kept.
 14. Drag to a letter on the right of Songs, Albums or Artists. The list jumps
-    to that letter. Search for a song, album or artist and switch tabs to check
-    that each tab shows results for the same query.
+    to that letter. Switch to Date added, Year, or an artist count sort and
+    drag the thumb in both directions. The preview follows the sorted entries.
+    Search for a song, album or artist and switch tabs to check that each tab
+    shows results for the same query.
 15. Songs tagged "X feat. Y", "X; Y", "X w/ Y", "X × Y" appear on X's artist
     page, and "X & Y" / "X, Y" too when X has songs of their own; band names
     like "Simon & Garfunkel" stay whole; "The Beatles", "A Perfect Circle" and
     "...And You Will Know Us" are listed under B, P and A; songs and albums named
     "The Wall", "...Baby One More Time" or `"Heroes"` under W, B and H.
-16. Now Playing: tap the artwork (pause/play with a round badge), double-tap
+16. Now Playing: tap the artwork (pause/play with a round badge and smooth
+    cover scaling), double-tap
     (album opens, the player slides away), press and hold (artist opens), swipe
     left/right (next/previous, the art slides with the finger); swipe the screen
     down to close it: a quick flick keeps its speed and leaves without pausing.
     The back gesture (swipe from the screen's edge) slides Now Playing down with
-    the finger, and slides album/artist pages aside; letting go finishes it,
-    swiping back cancels it.
+    the finger, and moves album/artist pages side by side. Let go to finish or
+    reverse the gesture to cancel. Skip tracks while paused and check that both
+    covers stay the same size.
 17. Swipe up on the mini player to open the player. Swipe left or right to skip.
-    Swipe down to dismiss the mini player and clear playback.
-18. Nothing on any screen appears or disappears instantly.
+    Swipe down to dismiss the mini player and clear playback. The space above
+    the tabs opens immediately.
+18. Open a submenu in Settings. Use system Back to return to Settings and
+    again to return to the library. The mini player stays hidden in Settings.
 19. With a large library (thousands of songs) playing from the Songs list, swipe
     the Now Playing artwork forward repeatedly through songs not played yet:
     the slide stays smooth when you let go. The notification and lock screen

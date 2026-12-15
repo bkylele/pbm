@@ -4,6 +4,16 @@
     <string name="settings_general">General</string>
     <string name="settings_music_folder">Music folder</string>
     <string name="settings_no_music_folder">No folder selected</string>
+    <string name="settings_playback">Playback</string>
+    <string name="settings_playback_summary">Choose how shuffle play and seeking work</string>
+    <string name="settings_queue_on_shuffle_play">Clear queue on shuffle play</string>
+    <string name="settings_queue_on_shuffle_play_summary">Forget played songs and pending requests when starting a shuffled list</string>
+    <string name="settings_relative_seeking">Relative seeking</string>
+    <string name="settings_relative_seeking_summary">Drag the seek bar to move from the current position. Taps leave playback where it is.</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_appearance_summary">Show or hide player interface elements</string>
+    <string name="settings_gestures">Gestures</string>
+    <string name="settings_gestures_summary">Choose what each player gesture does</string>
     <string name="alphabet_index">Alphabet index</string>
     <string name="alphabet_index_jump">Jump to %1$s</string>
     <string name="app_name">PBM</string>

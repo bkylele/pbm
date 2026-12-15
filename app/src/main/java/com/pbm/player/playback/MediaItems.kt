@@ -41,6 +41,16 @@ fun Track.toMediaItem(entryId: String? = null, contextEntryId: String? = null): 
 internal val MediaItem.queueEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY)
 internal val MediaItem.contextEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_CONTEXT_ENTRY)
 
+/** Carries the reset with the selected item through Media3's playlist command. */
+internal fun MediaItem.withQueueClearRequest(): MediaItem = buildUpon()
+    .setRequestMetadata(MediaItem.RequestMetadata.Builder()
+        .setExtras(Bundle().apply { putBoolean(EXTRA_QUEUE_CLEAR_REQUEST, true) })
+        .build())
+    .build()
+
+internal val MediaItem.requestsQueueClear: Boolean
+    get() = requestMetadata.extras?.getBoolean(EXTRA_QUEUE_CLEAR_REQUEST) == true
+
 /** An occurrence, even when two songs have the same media ID. Untagged external items use a guarded index. */
 internal fun MediaItem.occurrenceId(index: Int): String =
     queueEntryId ?: contextEntryId ?: "external:$index:$mediaId"
@@ -71,6 +81,7 @@ private fun Track.extras(entryId: String?, contextEntryId: String): Bundle {
 
 private const val EXTRA_QUEUE_ENTRY = "com.pbm.player.queueEntry"
 private const val EXTRA_CONTEXT_ENTRY = "com.pbm.player.contextEntry"
+private const val EXTRA_QUEUE_CLEAR_REQUEST = "com.pbm.player.clearQueueOnReplacement"
 private const val EXTRA_PATH = "path"
 private const val EXTRA_DATE_ADDED_MS = "dateAddedMs"
 

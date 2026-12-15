@@ -128,10 +128,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         _state.update { it.copy(upcomingContextName = name) }
     }
 
-    override fun playTracks(tracks: List<Track>, startIndex: Int) {
+    override fun playTracks(tracks: List<Track>, startIndex: Int) =
+        startTracks(tracks, startIndex, clearQueue = false)
+
+    private fun startTracks(tracks: List<Track>, startIndex: Int, clearQueue: Boolean) {
         if (tracks.isEmpty()) return
-        val items = tracks.map { it.toMediaItem() }
         val start = startIndex.coerceIn(tracks.indices)
+        val items = tracks.mapIndexed { index, track ->
+            val item = track.toMediaItem()
+            if (clearQueue && index == start) item.withQueueClearRequest() else item
+        }
         withController {
             it.setMediaItems(items, start, 0L)
             it.prepare()
@@ -139,11 +145,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    override fun shufflePlay(tracks: List<Track>) {
+    override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean) {
         if (tracks.isEmpty()) return
         withController { it.shuffleModeEnabled = true }
         // The service's shuffle order puts the start item first, so every track plays once.
-        playTracks(tracks, Random.nextInt(tracks.size))
+        startTracks(tracks, Random.nextInt(tracks.size), clearQueue)
     }
 
     override fun playAll(tracks: List<Track>) {

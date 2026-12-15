@@ -50,6 +50,8 @@ import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.PlayerButtons
+import com.pbm.player.ui.settings.PlaybackSettingsScreen
+import com.pbm.player.ui.settings.SettingsState
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -91,6 +93,23 @@ class ScreenRenderTest {
         shuffleEnabled = true,
         repeatMode = RepeatMode.All,
     )
+
+    @Test
+    fun playbackSettings() {
+        render("settings_playback", darkTheme = false) {
+            PlaybackSettingsScreen(SettingsState(), onChange = {}, onBack = {})
+        }
+        compose.onNodeWithText("Clear queue on shuffle play").assertIsDisplayed()
+        compose.onNodeWithText("Relative seeking").assertIsDisplayed()
+    }
+
+    @Test
+    fun pausedNowPlaying() {
+        render("now_playing_paused", darkTheme = true) {
+            NowPlayingScreen(playing.copy(isPlaying = false), NoOpPlayerActions, onCollapse = {})
+        }
+        compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
+    }
 
     @Test
     fun libraryWithTracks() {
@@ -498,7 +517,7 @@ class ScreenRenderTest {
     private class RecordingActions : PlayerActions {
         val calls = mutableListOf<String>()
         override fun playTracks(tracks: List<Track>, startIndex: Int) { calls += "playTracks" }
-        override fun shufflePlay(tracks: List<Track>) { calls += "shufflePlay" }
+        override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean) { calls += "shufflePlay" }
         override fun playAll(tracks: List<Track>) { calls += "playAll" }
         override fun togglePlayPause() { calls += "togglePlayPause" }
         override fun skipToNext() { calls += "skipToNext" }

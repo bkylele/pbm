@@ -69,9 +69,13 @@ import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.performPlayerGesture
+import com.pbm.player.ui.settings.AppearanceSettingsScreen
 import com.pbm.player.ui.settings.GeneralSettingsScreen
+import com.pbm.player.ui.settings.GestureSettingsScreen
+import com.pbm.player.ui.settings.PlaybackSettingsScreen
 import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.ui.settings.SettingsScreen
+import com.pbm.player.ui.settings.SettingsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -82,7 +86,10 @@ object Routes {
     const val ALBUM = "album/{$ARG_ID}"
     const val ARTIST = "artist/{$ARG_ID}"
     const val SETTINGS = "settings"
-    const val GENERAL_SETTINGS = "settings/general"
+    const val GENERAL_SETTINGS = "$SETTINGS/general"
+    const val PLAYBACK_SETTINGS = "$SETTINGS/playback"
+    const val APPEARANCE_SETTINGS = "$SETTINGS/appearance"
+    const val GESTURE_SETTINGS = "$SETTINGS/gestures"
 
     /** Route of the album with [Album.id] [id]. Ids can hold any character, so they are encoded. */
     fun album(id: String) = "album/${Uri.encode(id)}"
@@ -122,7 +129,7 @@ fun MusicApp(
     val library by libraryViewModel.state.collectAsStateWithLifecycle()
     val activeGestures = playerGestures ?: settings.gestures
     val activeButtons = playerButtons ?: settings.appearance.toPlayerButtons()
-    fun updateSettings(value: com.pbm.player.ui.settings.SettingsState) {
+    fun updateSettings(value: SettingsState) {
         settings = value
         settingsPreferences.write(value)
     }
@@ -134,7 +141,8 @@ fun MusicApp(
     val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
-    val showMiniPlayer = hasPlayback && route != Routes.NOW_PLAYING && route != Routes.SETTINGS && route != Routes.GENERAL_SETTINGS
+    val inSettings = route == Routes.SETTINGS || route?.startsWith("${Routes.SETTINGS}/") == true
+    val showMiniPlayer = hasPlayback && route != Routes.NOW_PLAYING && !inSettings
     val libraryPagerState = rememberPagerState { LibraryTab.entries.size }
     val showLibraryTabs = route == Routes.LIBRARY &&
         library.folderName != null && !library.isLoading && library.errorMessage == null && library.tracks.isNotEmpty()
@@ -238,7 +246,7 @@ fun MusicApp(
                     },
                     onShufflePlay = { tracks ->
                         playerViewModel.setPlaybackContextName(songsContextName)
-                        playerViewModel.shufflePlay(tracks)
+                        playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
                     },
                     onAlbumClick = openAlbum,
                     onArtistClick = openArtist,
@@ -272,7 +280,10 @@ fun MusicApp(
                     currentTrackId = currentTrackId,
                     onBack = navigateUp,
                     onTrackClick = { index -> albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playTracks(tracks, index) },
-                    onShufflePlay = { albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.shufflePlay(tracks) },
+                    onShufflePlay = {
+                        albumContextName?.let(playerViewModel::setPlaybackContextName)
+                        playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
+                    },
                     onPlayAll = { albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playAll(tracks) },
                     onArtistClick = artist?.let { { openArtist(it) } },
                     onTrackSwipe = trackSwipe,
@@ -293,7 +304,10 @@ fun MusicApp(
                     onBack = navigateUp,
                     onAlbumClick = openAlbum,
                     onTrackClick = { index -> artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playTracks(tracks, index) },
-                    onShufflePlay = { artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.shufflePlay(tracks) },
+                    onShufflePlay = {
+                        artistContextName?.let(playerViewModel::setPlaybackContextName)
+                        playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
+                    },
                     onPlayAll = { artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playAll(tracks) },
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
@@ -310,6 +324,7 @@ fun MusicApp(
                     buttons = activeButtons,
                     showArtwork = settings.appearance.showArtwork,
                     showTrackDetails = settings.appearance.showTrackDetails,
+                    relativeSeeking = settings.relativeSeeking,
                     onOpenQueue = { queueOpen = true },
                     // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
                     onShowAlbum = {
@@ -323,7 +338,13 @@ fun MusicApp(
                 )
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen(settings, ::updateSettings, navigateUp, onGeneral = openGeneralSettings)
+                SettingsScreen(
+                    onBack = navigateUp,
+                    onGeneral = openGeneralSettings,
+                    onPlayback = { navController.navigate(Routes.PLAYBACK_SETTINGS) },
+                    onAppearance = { navController.navigate(Routes.APPEARANCE_SETTINGS) },
+                    onGestures = { navController.navigate(Routes.GESTURE_SETTINGS) },
+                )
             }
             composable(Routes.GENERAL_SETTINGS) {
                 GeneralSettingsScreen(
@@ -331,6 +352,15 @@ fun MusicApp(
                     onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
                     onBack = navigateUp,
                 )
+            }
+            composable(Routes.PLAYBACK_SETTINGS) {
+                PlaybackSettingsScreen(settings, ::updateSettings, navigateUp)
+            }
+            composable(Routes.APPEARANCE_SETTINGS) {
+                AppearanceSettingsScreen(settings.appearance, { updateSettings(settings.copy(appearance = it)) }, navigateUp)
+            }
+            composable(Routes.GESTURE_SETTINGS) {
+                GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, navigateUp)
             }
         }
         if (queueOpen) QueueSheet(playerState.value, playerViewModel) { queueOpen = false }
