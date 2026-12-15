@@ -35,7 +35,7 @@
   task requires it. Explain why if you do.
 * Commit in small, focused commits with messages that explain why.
 * If something is ambiguous, decide using the notes above, record the decision
-  and any open question under "Questions" in this file, and keep going.
+  and any open question under "Questions" in todo.md, and keep going.
 * When done, report: what was finished, the evidence for each item (tests or
   commands), what was skipped and why, and what needs checking on a phone.
 
