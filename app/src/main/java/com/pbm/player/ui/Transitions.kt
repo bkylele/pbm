@@ -3,7 +3,6 @@ package com.pbm.player.ui
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,11 +17,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.DefaultNavTransitions
 import androidx.navigation.compose.composable
-import androidx.navigationevent.NavigationEvent
 import com.pbm.player.ui.components.EmphasizedAccelerate
 import com.pbm.player.ui.components.EmphasizedDecelerate
 import com.pbm.player.ui.components.MOTION_LONG
@@ -32,19 +30,11 @@ import com.pbm.player.ui.components.MOTION_MEDIUM
  * How screens move between each other. Two kinds of motion:
  * - Now Playing is a sheet over everything: it slides up from the bottom and slides back down
  *   when closed (button, back gesture or swipe), while the screen under it stays still.
- * - Everything else moves along a horizontal axis (Material's "shared axis"): going deeper
- *   (library → album → artist) comes in from the right. On Back the current page slides away,
- *   revealing the previous page as it moves gently into place underneath.
- *
- * The system back gesture (predictive back, Android 13+) drives the same pop motion with the
- * finger. Navigation finishes the motion on release or rewinds it on cancellation.
- *
- * Extension point: new routes get the horizontal motion automatically; give them their own here.
+ * - Library, detail and settings pages enter from the right. Navigation Compose supplies
+ *   their Back transitions and rewinds an opening if Back interrupts it.
  */
 internal object Transitions {
     private const val AXIS_FRACTION = 5 // slide a fifth of the width: enough to show direction
-    private val popSlide = tween<IntOffset>(MOTION_MEDIUM, easing = FastOutSlowInEasing)
-    private val gestureSpec = tween<IntOffset>(MOTION_MEDIUM, easing = LinearEasing)
 
     private fun AnimatedContentTransitionScope<NavBackStackEntry>.toPlayer() =
         targetState.destination.route == Routes.NOW_PLAYING
@@ -72,12 +62,15 @@ internal object Transitions {
         }
     }
 
+    private val defaultPopEnter = DefaultNavTransitions.popEnterTransition(enter)
+    private val defaultPopExit = DefaultNavTransitions.popExitTransition(exit)
+
     val popEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         if (fromPlayer()) {
             // Revealed as the player slides down; it was there all along.
             EnterTransition.None
         } else {
-            slideInHorizontally(popSlide) { -it / AXIS_FRACTION }
+            defaultPopEnter(this)
         }
     }
 
@@ -85,36 +78,30 @@ internal object Transitions {
         if (fromPlayer()) {
             slideOutVertically(tween(MOTION_MEDIUM, easing = EmphasizedAccelerate)) { it }
         } else {
-            slideOutHorizontally(popSlide) { it }
+            defaultPopExit(this)
         }
     }
-
-    // The back gesture (predictive back) moves the screens with the finger, so these versions
-    // track the swipe linearly. On release Navigation finishes them from where they are.
 
     val predictivePopEnter: AnimatedContentTransitionScope<NavBackStackEntry>.(swipeEdge: Int) -> EnterTransition =
         { swipeEdge ->
             if (fromPlayer()) {
                 EnterTransition.None
             } else {
-                slideInHorizontally(gestureSpec) { -swipeDirection(swipeEdge) * it / AXIS_FRACTION }
+                DefaultNavTransitions.predictivePopEnterTransition(this, swipeEdge)
             }
         }
 
     val predictivePopExit: AnimatedContentTransitionScope<NavBackStackEntry>.(swipeEdge: Int) -> ExitTransition =
         { swipeEdge ->
             if (fromPlayer()) {
-                slideOutVertically(gestureSpec) { it }
+                slideOutVertically(tween(MOTION_MEDIUM, easing = LinearEasing)) { it }
             } else {
-                slideOutHorizontally(gestureSpec) { swipeDirection(swipeEdge) * it }
+                DefaultNavTransitions.predictivePopExitTransition(this, swipeEdge)
             }
         }
-
-    /** The way a page moves when swiped from [swipeEdge]: away from that edge. */
-    private fun swipeDirection(swipeEdge: Int): Int = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1 else 1
 }
 
-/** Gives each horizontal destination its own background so the pages can pass over each other on Back. */
+/** Gives each menu a surface that travels with it during navigation. */
 internal fun NavGraphBuilder.page(route: String, content: @Composable (NavBackStackEntry) -> Unit) {
     composable(route) { entry ->
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

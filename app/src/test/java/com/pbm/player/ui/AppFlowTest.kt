@@ -43,10 +43,8 @@ import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import java.io.File
-import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -219,50 +217,62 @@ class AppFlowTest {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun settingsBackEasesIntoAReveal() {
+    fun settledSettingsBackUsesDefaultPageMotion() {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForText("2 songs")
             compose.onNodeWithContentDescription("Settings").performClick()
             val hubTitle = compose.onNodeWithText("Settings")
             val hubLeft = hubTitle.fetchSemanticsNode().positionInRoot.x
-            val dividerY = compose.onNodeWithText("General").fetchSemanticsNode().boundsInRoot.bottom.toInt() + 1
-            val root = compose.onRoot()
-            val hub = root.captureToImage().asAndroidBitmap()
             compose.onNodeWithText("Playback").performClick()
-            compose.onNodeWithText("Relative seeking").assertIsDisplayed()
-            val back = compose.onNodeWithContentDescription("Back")
-            val submenuLeft = back.fetchSemanticsNode().positionInRoot.x
-            val submenu = root.captureToImage().asAndroidBitmap()
-            val screenWidth = submenu.width.toFloat()
+            val submenu = compose.onNodeWithText("Relative seeking")
+            val submenuLeft = submenu.fetchSemanticsNode().positionInRoot.x
+            val screenWidth = compose.onRoot().fetchSemanticsNode().size.width.toFloat()
 
             compose.mainClock.autoAdvance = false
             try {
-                back.performClick()
+                compose.onNodeWithContentDescription("Back").performClick()
                 compose.mainClock.advanceTimeBy(80)
-                val outgoingDelta = compose.onAllNodes(hasContentDescription("Back")).fetchSemanticsNodes()
-                    .maxOf { it.positionInRoot.x } - submenuLeft
+                val outgoingDelta = submenu.fetchSemanticsNode().positionInRoot.x - submenuLeft
                 val incomingDelta = hubTitle.fetchSemanticsNode().positionInRoot.x - hubLeft
-                assertTrue("Submenu moved $outgoingDelta px early in a $screenWidth px slide", outgoingDelta in 1f..screenWidth / 3)
-                assertTrue("Settings hub moved $incomingDelta px", incomingDelta in -screenWidth / 5..-1f)
-
-                // Both pages cover this column. The hub's divider cannot show through the submenu.
-                val frame = root.captureToImage().asAndroidBitmap()
-                val overlapX = frame.width * 3 / 4
-                val foreground = submenu.getPixel(overlapX - outgoingDelta.roundToInt(), dividerY)
-                val divider = hub.getPixel(overlapX - incomingDelta.roundToInt(), dividerY)
-                assertNotEquals("Sample must distinguish the divider from the submenu", divider, foreground)
-                assertEquals("The submenu covers the divider", foreground, frame.getPixel(overlapX, dividerY))
-
-                val screenshotDir = File("build/screenshots").apply { mkdirs() }
-                File(screenshotDir, "settings_back_reveal.png").outputStream().use {
-                    check(frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
-                }
+                assertTrue("Submenu moved $outgoingDelta px", outgoingDelta in -screenWidth / 5..-1f)
+                assertTrue("Settings hub moved $incomingDelta px", incomingDelta in 1f..screenWidth / 5)
             } finally {
                 compose.mainClock.autoAdvance = true
             }
-            compose.onNodeWithText("Relative seeking").assertDoesNotExist()
+            submenu.assertDoesNotExist()
             hubTitle.assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun backDuringOpeningRewindsTheSettingsTransition() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("Settings").assertIsDisplayed()
+            val submenu = compose.onNodeWithText("Relative seeking")
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithText("Playback").performClick()
+                compose.mainClock.advanceTimeBy(96)
+                val openingLeft = submenu.fetchSemanticsNode().positionInRoot.x
+                assertTrue(openingLeft > 0f)
+
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                val returningPositions = List(10) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.onAllNodes(hasText("Relative seeking")).fetchSemanticsNodes()
+                        .singleOrNull()?.positionInRoot?.x
+                }
+                assertTrue(
+                    "Opening was at $openingLeft px and Back moved it through $returningPositions",
+                    returningPositions.any { it != null && it > openingLeft },
+                )
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+            submenu.assertDoesNotExist()
+            compose.onNodeWithText("Settings").assertIsDisplayed()
         }
     }
 
@@ -400,7 +410,7 @@ class AppFlowTest {
     }
 
     @Test
-    fun theBackGestureSlidesThePlayerDownAndPagesBack() {
+    fun theBackGestureSlidesThePlayerDownAndUsesDefaultMotionForPages() {
         FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
         FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")
         tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
@@ -421,31 +431,27 @@ class AppFlowTest {
                 compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isEmpty()
             }
 
-            // The current page tracks the left-edge swipe, revealing the slower page behind it.
+            // Menu pages contract toward the center as the previous page comes into view.
             compose.onNodeWithContentDescription("Albums").performClick()
             waitForText("1 album")
-            val libraryTitle = compose.onNodeWithText("PBM")
-            val libraryTitleLeft = libraryTitle.fetchSemanticsNode().positionInRoot.x
             compose.onNodeWithText("Gold").performClick()
             waitForText("Beta")
-            val restingLeft = leftOfDescription("Back")
+            val back = compose.onNodeWithContentDescription("Back")
+            val restingBounds = back.fetchSemanticsNode().boundsInRoot
             scenario.backGesture(progress = 0.5f)
-            val outgoingDelta = leftOfDescription("Back") - restingLeft
-            val incomingDelta = libraryTitle.fetchSemanticsNode().positionInRoot.x - libraryTitleLeft
-            val screenWidth = compose.onRoot().fetchSemanticsNode().size.width.toFloat()
-            assertEquals(screenWidth / 2, outgoingDelta, 2f)
-            assertEquals(-screenWidth / 10, incomingDelta, 2f)
+            val leftSwipeBounds = back.fetchSemanticsNode().boundsInRoot
+            assertTrue(leftSwipeBounds.width < restingBounds.width)
+            assertTrue(leftSwipeBounds.left > restingBounds.left)
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             waitForText("1 album")
 
             compose.onNodeWithText("Gold").performClick()
             waitForText("Beta")
             scenario.backGesture(progress = 0.5f, edge = BackEventCompat.EDGE_RIGHT)
-            assertEquals(-screenWidth / 2, leftOfDescription("Back") - restingLeft, 2f)
-            assertEquals(screenWidth / 10, libraryTitle.fetchSemanticsNode().positionInRoot.x - libraryTitleLeft, 2f)
+            assertEquals(leftSwipeBounds, back.fetchSemanticsNode().boundsInRoot)
             scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
             compose.onNodeWithText("PBM").assertDoesNotExist()
-            assertEquals(restingLeft, leftOfDescription("Back"), 2f)
+            assertEquals(restingBounds, back.fetchSemanticsNode().boundsInRoot)
         }
     }
 
@@ -460,9 +466,6 @@ class AppFlowTest {
         }
         compose.waitForIdle()
     }
-
-    private fun leftOfDescription(contentDescription: String): Float =
-        compose.onNodeWithContentDescription(contentDescription).fetchSemanticsNode().positionInRoot.x
 
     /** Opens Now Playing from the mini player (the only artwork on the library screen). */
     private fun openPlayer() {
