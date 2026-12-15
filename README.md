@@ -103,6 +103,11 @@ Rendered by `ScreenRenderTest` with made-up songs and generated covers
 Requirements: JDK 17+ and the Android SDK with platform `android-37.2`
 (Android Studio installs it on sync).
 
+With Nix, `nix develop` (or direnv, via `.envrc`) gives a shell with JDK 21
+and exactly the SDK packages the build uses (`flake.nix`), including on NixOS.
+There, don't keep a `local.properties` with another `sdk.dir`: it would
+override the shell's `ANDROID_HOME`.
+
 ```sh
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew installDebug           # install on a connected device
