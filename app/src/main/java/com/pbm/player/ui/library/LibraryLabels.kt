@@ -1,6 +1,8 @@
 package com.pbm.player.ui.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.pbm.player.R
@@ -10,6 +12,10 @@ import com.pbm.player.data.Artist
 import com.pbm.player.data.ArtistSortKey
 import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.Track
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 // Display text for library items, in one place so every screen names things the same way.
 
@@ -74,3 +80,54 @@ fun sortLabel(key: ArtistSortKey): String = stringResource(
         ArtistSortKey.AlbumCount -> R.string.sort_album_count
     },
 )
+
+/** Text for the proportional scrollbar. A null formatter calls for the alphabet index. */
+@Composable
+internal fun scrollPreview(key: SongSortKey): ((Track) -> String)? = when (key) {
+    SongSortKey.Title, SongSortKey.Album, SongSortKey.Artist -> null
+    SongSortKey.Year -> yearScrollPreview(Track::year)
+    SongSortKey.DateAdded -> dateAddedScrollPreview(Track::dateAddedMs)
+}
+
+@Composable
+internal fun scrollPreview(key: AlbumSortKey): ((Album) -> String)? = when (key) {
+    AlbumSortKey.Title, AlbumSortKey.Artist -> null
+    AlbumSortKey.Year -> yearScrollPreview(Album::year)
+    AlbumSortKey.DateAdded -> dateAddedScrollPreview(Album::dateAddedMs)
+}
+
+@Composable
+internal fun scrollPreview(key: ArtistSortKey): ((Artist) -> String)? {
+    val resources = LocalResources.current
+    return when (key) {
+        ArtistSortKey.Name -> null
+        ArtistSortKey.SongCount -> { artist ->
+            val count = artist.tracks.size
+            resources.getQuantityString(R.plurals.library_song_count, count, count)
+        }
+        ArtistSortKey.AlbumCount -> { artist ->
+            val count = artist.albums.size
+            resources.getQuantityString(R.plurals.library_album_count, count, count)
+        }
+    }
+}
+
+@Composable
+private fun <T> yearScrollPreview(year: (T) -> Int?): (T) -> String {
+    val unknown = stringResource(R.string.library_unknown_year)
+    return { year(it)?.toString() ?: unknown }
+}
+
+@Composable
+private fun <T> dateAddedScrollPreview(dateAddedMs: (T) -> Long): (T) -> String {
+    val locale = LocalResources.current.configuration.locales[0]
+    val timeZone = ZoneId.systemDefault()
+    val formatter = remember(locale, timeZone) {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withZone(timeZone)
+    }
+    val unknown = stringResource(R.string.library_unknown_date)
+    return { item ->
+        val date = dateAddedMs(item)
+        if (date == 0L) unknown else formatter.format(Instant.ofEpochMilli(date))
+    }
+}

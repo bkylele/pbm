@@ -105,7 +105,10 @@ import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.data.sectionLabel
 import com.pbm.player.ui.components.AlphabetIndex
+import com.pbm.player.ui.components.FastScrollbar
+import com.pbm.player.ui.components.FastScrollTarget
 import com.pbm.player.ui.components.MOTION_MEDIUM
+import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
 import kotlinx.coroutines.Dispatchers
@@ -461,15 +464,9 @@ private fun SongsTab(
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) listState.animateScrollToItem(0) }
-    val sections = remember(tracks, state.library, state.songSort.key) {
-        val key = when (state.songSort.key) {
-            SongSortKey.DateAdded, SongSortKey.Year -> SongSortKey.Title
-            else -> state.songSort.key
-        }
-        alphabetSections(tracks) {
-            sectionLabel(it, key, state.library.artistNames, state.library.titleSortPrefixes)
-        }
-    }
+    val sortKey = state.songSort.key
+    val names = state.library.artistNames
+    val prefixes = state.library.titleSortPrefixes
     val layoutDirection = LocalLayoutDirection.current
     val showShuffle = tracks.isNotEmpty() && !selectionMode
     val listPadding = if (showShuffle) PaddingValues(
@@ -479,7 +476,14 @@ private fun SongsTab(
         bottom = contentPadding.calculateBottomPadding() + 64.dp,
     ) else contentPadding
 
-    IndexedLibraryTab(sections, { listState.scrollToItem(it) }, isEmpty = tracks.isEmpty()) {
+    IndexedLibraryTab(
+        entries = tracks,
+        preview = scrollPreview(sortKey),
+        alphabetLabel = { sectionLabel(it, sortKey, names, prefixes) },
+        onJump = { listState.scrollToItem(it) },
+        target = rememberFastScrollTarget(listState),
+        scrollbarPadding = listPadding,
+    ) {
         PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRescan, modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listPadding) {
                 item(key = "header", contentType = "header") {
@@ -531,16 +535,18 @@ private fun AlbumsTab(
 ) {
     val gridState = rememberLazyGridState()
     LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) gridState.animateScrollToItem(0) }
-    val sections = remember(albums, state.library, state.albumSort.key) {
-        val key = when (state.albumSort.key) {
-            AlbumSortKey.DateAdded, AlbumSortKey.Year -> AlbumSortKey.Title
-            else -> state.albumSort.key
-        }
-        alphabetSections(albums) {
-            sectionLabel(it, key, state.library.artistNames, state.library.titleSortPrefixes)
-        }
-    }
-    IndexedLibraryTab(sections, { gridState.scrollToItem(it) }, isEmpty = albums.isEmpty()) {
+    val sortKey = state.albumSort.key
+    val names = state.library.artistNames
+    val prefixes = state.library.titleSortPrefixes
+    val bottomPadding = contentPadding.calculateBottomPadding()
+    IndexedLibraryTab(
+        entries = albums,
+        preview = scrollPreview(sortKey),
+        alphabetLabel = { sectionLabel(it, sortKey, names, prefixes) },
+        onJump = { gridState.scrollToItem(it) },
+        target = rememberFastScrollTarget(gridState),
+        scrollbarPadding = PaddingValues(bottom = bottomPadding),
+    ) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 150.dp),
             state = gridState,
@@ -548,7 +554,7 @@ private fun AlbumsTab(
             contentPadding = PaddingValues(
                 start = 8.dp,
                 end = 8.dp,
-                bottom = contentPadding.calculateBottomPadding(),
+                bottom = bottomPadding,
             ),
         ) {
             item(key = "header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) {
@@ -586,10 +592,16 @@ private fun ArtistsTab(
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) listState.animateScrollToItem(0) }
-    val sections = remember(artists, state.library) {
-        alphabetSections(artists) { sectionLabel(it, ArtistSortKey.Name, state.library.artistNames) }
-    }
-    IndexedLibraryTab(sections, { listState.scrollToItem(it) }, isEmpty = artists.isEmpty()) {
+    val sortKey = state.artistSort.key
+    val names = state.library.artistNames
+    IndexedLibraryTab(
+        entries = artists,
+        preview = scrollPreview(sortKey),
+        alphabetLabel = { sectionLabel(it, sortKey, names) },
+        onJump = { listState.scrollToItem(it) },
+        target = rememberFastScrollTarget(listState),
+        scrollbarPadding = contentPadding,
+    ) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
             item(key = "header", contentType = "header") {
                 CountAndSortRow(
@@ -621,24 +633,41 @@ private fun <T> alphabetSections(items: List<T>, label: (T) -> String?): Map<Str
 }
 
 @Composable
-private fun IndexedLibraryTab(
-    sections: Map<String, Int>,
+private fun <T> IndexedLibraryTab(
+    entries: List<T>,
+    preview: ((T) -> String)?,
+    alphabetLabel: (T) -> String?,
     onJump: suspend (Int) -> Unit,
-    isEmpty: Boolean,
+    target: FastScrollTarget,
+    scrollbarPadding: PaddingValues,
     content: @Composable () -> Unit,
 ) {
-    Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            content()
-            if (isEmpty) {
-                Text(
-                    stringResource(R.string.library_no_results),
-                    modifier = Modifier.align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                content()
+                if (entries.isEmpty()) {
+                    Text(
+                        stringResource(R.string.library_no_results),
+                        modifier = Modifier.align(Alignment.Center),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (preview == null) {
+                val sections = remember(entries, alphabetLabel) { alphabetSections(entries, alphabetLabel) }
+                AlphabetIndex(sections, onJump, Modifier.fillMaxHeight())
             }
         }
-        AlphabetIndex(sections, onJump, Modifier.fillMaxHeight())
+        if (preview != null && entries.isNotEmpty()) {
+            FastScrollbar(
+                target = target,
+                modifier = Modifier.matchParentSize(),
+                contentPadding = scrollbarPadding,
+                sectionLabel = { index -> entries.getOrNull((index - 1).coerceAtLeast(0))?.let(preview) },
+                showIdleThumb = true,
+            )
+        }
     }
 }
 
