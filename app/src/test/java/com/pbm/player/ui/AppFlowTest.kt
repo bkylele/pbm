@@ -3,6 +3,7 @@ package com.pbm.player.ui
 import android.app.Application
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.os.Looper
 import android.provider.DocumentsContract
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
@@ -31,6 +33,7 @@ import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import java.io.File
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -38,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowMediaMetadataRetriever
@@ -107,11 +111,27 @@ class AppFlowTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForText("2 songs")
             val miniPlayer = compose.onNodeWithTag(MINI_PLAYER_TAG)
+            val shuffle = compose.onNodeWithContentDescription("Shuffle")
+            val restingShuffleTop = shuffle.fetchSemanticsNode().positionInRoot.y
             miniPlayer.assertDoesNotExist()
 
             compose.onNodeWithText("Alpha").performClick()
             compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isNotEmpty() }
-            miniPlayer.performTouchInput { swipeDown() }
+            compose.waitForIdle()
+            assertTrue(shuffle.fetchSemanticsNode().positionInRoot.y < restingShuffleTop)
+            compose.mainClock.autoAdvance = false
+            try {
+                miniPlayer.performTouchInput { swipeDown() }
+                compose.waitUntil(TIMEOUT_MS) {
+                    compose.mainClock.advanceTimeByFrame()
+                    shadowOf(Looper.getMainLooper()).idle()
+                    service.get().sessions.single().player.mediaItemCount == 0
+                }
+                compose.mainClock.advanceTimeBy(80)
+                assertEquals(restingShuffleTop, shuffle.fetchSemanticsNode().positionInRoot.y, 0.5f)
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
             compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isEmpty() }
 
             compose.onNodeWithText("Beta").performClick()
@@ -255,15 +275,20 @@ class AppFlowTest {
                 compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isEmpty()
             }
 
-            // An album page moves aside with the swipe too.
+            // The two full-width pages slide beside each other during an edge swipe.
             compose.onNodeWithContentDescription("Albums").performClick()
             waitForText("1 album")
+            val libraryTitle = compose.onNodeWithText("PBM")
+            val libraryTitleLeft = libraryTitle.fetchSemanticsNode().positionInRoot.x
             compose.onNodeWithText("Gold").performClick()
             waitForText("Beta")
-            // (Mid-gesture the library shows underneath, so measure the page's own back button.)
             val restingLeft = leftOfDescription("Back")
             scenario.backGesture(progress = 0.5f)
-            assertTrue(leftOfDescription("Back") > restingLeft + 10)
+            val outgoingDelta = leftOfDescription("Back") - restingLeft
+            val incomingDelta = libraryTitle.fetchSemanticsNode().positionInRoot.x - libraryTitleLeft
+            val screenWidth = compose.onRoot().fetchSemanticsNode().size.width.toFloat()
+            assertTrue(outgoingDelta > screenWidth / 3)
+            assertEquals(screenWidth, outgoingDelta - incomingDelta, 2f)
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             waitForText("1 album")
         }

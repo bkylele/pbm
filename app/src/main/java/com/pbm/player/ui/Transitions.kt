@@ -24,8 +24,7 @@ import com.pbm.player.ui.components.MOTION_MEDIUM
  * - Now Playing is a sheet over everything: it slides up from the bottom and slides back down
  *   when closed (button, back gesture or swipe), while the screen under it stays still.
  * - Everything else moves along a horizontal axis (Material's "shared axis"): going deeper
- *   (library → album → artist) comes in from the right, going back returns to the left, with
- *   a quick fade so the two screens never sit fully on top of each other.
+ *   (library → album → artist) comes in from the right. On Back the pages slide side by side.
  *
  * The system back gesture (predictive back, Android 13+) drives the same pop motion with the
  * finger, so the player slides down and pages slide back as the user swipes, and finishes the
@@ -35,6 +34,8 @@ import com.pbm.player.ui.components.MOTION_MEDIUM
  */
 internal object Transitions {
     private const val AXIS_FRACTION = 5 // slide a fifth of the width: enough to show direction
+    private val popSlide = tween<IntOffset>(MOTION_MEDIUM, easing = EmphasizedDecelerate)
+    private val gestureSpec = tween<IntOffset>(MOTION_MEDIUM, easing = LinearEasing)
 
     private fun AnimatedContentTransitionScope<NavBackStackEntry>.toPlayer() =
         targetState.destination.route == Routes.NOW_PLAYING
@@ -67,8 +68,7 @@ internal object Transitions {
             // Revealed as the player slides down; it was there all along.
             EnterTransition.None
         } else {
-            slideInHorizontally(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate)) { -it / AXIS_FRACTION } +
-                fadeIn(tween(MOTION_MEDIUM, delayMillis = 60))
+            slideInHorizontally(popSlide) { -it }
         }
     }
 
@@ -76,25 +76,19 @@ internal object Transitions {
         if (fromPlayer()) {
             slideOutVertically(tween(MOTION_MEDIUM, easing = EmphasizedAccelerate)) { it }
         } else {
-            slideOutHorizontally(tween(MOTION_MEDIUM, easing = EmphasizedAccelerate)) { it / AXIS_FRACTION } +
-                fadeOut(tween(MOTION_MEDIUM / 2))
+            slideOutHorizontally(popSlide) { it }
         }
     }
 
     // The back gesture (predictive back) moves the screens with the finger, so these versions
-    // track the swipe linearly instead of using the press-and-go easings above, and fade over the
-    // whole swipe rather than half of it. On release Navigation finishes them from where they are.
-    // Without these, Navigation uses its own default for gestures and the pages just swap.
-
-    private val gestureSpec = tween<IntOffset>(MOTION_MEDIUM, easing = LinearEasing)
+    // track the swipe linearly. On release Navigation finishes them from where they are.
 
     val predictivePopEnter: AnimatedContentTransitionScope<NavBackStackEntry>.(swipeEdge: Int) -> EnterTransition =
         { swipeEdge ->
             if (fromPlayer()) {
                 EnterTransition.None
             } else {
-                // The page underneath stays fully visible, drifting in a little behind the other.
-                slideInHorizontally(gestureSpec) { -swipeDirection(swipeEdge) * it / (AXIS_FRACTION * 2) }
+                slideInHorizontally(gestureSpec) { -swipeDirection(swipeEdge) * it }
             }
         }
 
@@ -103,8 +97,7 @@ internal object Transitions {
             if (fromPlayer()) {
                 slideOutVertically(gestureSpec) { it }
             } else {
-                slideOutHorizontally(gestureSpec) { swipeDirection(swipeEdge) * it / AXIS_FRACTION } +
-                    fadeOut(tween(MOTION_MEDIUM, easing = LinearEasing))
+                slideOutHorizontally(gestureSpec) { swipeDirection(swipeEdge) * it }
             }
         }
 

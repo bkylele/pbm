@@ -4,11 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,6 +31,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -48,7 +48,6 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerViewModel
-import com.pbm.player.ui.components.EmphasizedAccelerate
 import com.pbm.player.ui.components.EmphasizedDecelerate
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.diagnostics.CrashReportDialog
@@ -194,19 +193,22 @@ fun MusicApp(
         bottomBar = {
             if (showMiniPlayer || showLibraryTabs) {
                 Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
-                    AnimatedVisibility(
-                        visible = showMiniPlayer,
-                        enter = slideInVertically(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate)) { it } + fadeIn(),
-                        exit = slideOutVertically(tween(MOTION_MEDIUM, easing = EmphasizedAccelerate)) { it } + fadeOut(),
-                    ) {
-                        MiniPlayer(
-                            state = playerState.value,
-                            actions = playerViewModel,
-                            onClick = openNowPlaying,
-                            gestures = activeGestures,
-                            buttons = activeButtons,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
+                    if (showMiniPlayer) {
+                        // Release the bar's space with playback so an empty slot cannot cover the library.
+                        val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
+                        AnimatedVisibility(
+                            visibleState = visibility,
+                            enter = slideInVertically(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate)) { it } + fadeIn(),
+                        ) {
+                            MiniPlayer(
+                                state = playerState.value,
+                                actions = playerViewModel,
+                                onClick = openNowPlaying,
+                                gestures = activeGestures,
+                                buttons = activeButtons,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        }
                     }
                     if (showLibraryTabs) LibraryTabRow(libraryPagerState)
                 }
@@ -216,7 +218,7 @@ fun MusicApp(
         NavHost(
             navController = navController,
             startDestination = Routes.LIBRARY,
-            modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding()),
+            modifier = Modifier.fillMaxSize().padding(bottom = innerPadding.calculateBottomPadding()).clipToBounds(),
             enterTransition = Transitions.enter,
             exitTransition = Transitions.exit,
             popEnterTransition = Transitions.popEnter,
