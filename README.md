@@ -174,7 +174,9 @@ data/        where songs come from, and how they are organized
 
 playback/    the player
   PlaybackService        MediaSessionService that owns the ExoPlayer; saves and
-                         restores the queue, skips unplayable files
+                         restores the queue, skips unplayable files; the system
+                         media controls get playback commands but not the queue,
+                         so a huge queue can't stall the UI
   QueueStore             the saved queue and position
   CurrentFirstShuffleOrder  shuffle order that starts at the chosen song
   MediaItems             Track <-> Media3 MediaItem mapping
@@ -238,6 +240,10 @@ background thread, and only again when the songs or a sort order change.
 - `ShuffleWithExoPlayerTest`, `PlaybackServiceTest`: run a real ExoPlayer and
   the real `PlaybackService` under Robolectric (nothing is played) to check the
   shuffle order, and that the queue is saved and restored.
+- `SystemMediaControlsTest`: the real service and ExoPlayer with silent WAV
+  files: opening songs for the first time copies no queue items to the system
+  media session, while the notification controller keeps play/pause, skip,
+  seek, metadata and stop (but not the timeline).
 - `PlayerViewModelTest`: the view model driving the real service through a real
   `MediaController` (commands queued before connecting, Play vs. Shuffle, state
   mirrored back to the UI).
@@ -416,3 +422,7 @@ Reported on a phone with a 2000+ song library; not started yet.
 17. Swipe up on the mini player to open the player. Swipe left or right to skip.
     Swipe down to dismiss the mini player and clear playback.
 18. Nothing on any screen appears or disappears instantly.
+19. With a large library (thousands of songs) playing from the Songs list, swipe
+    the Now Playing artwork forward repeatedly through songs not played yet:
+    the slide stays smooth when you let go. The notification and lock screen
+    still show the song, and their skip buttons work.

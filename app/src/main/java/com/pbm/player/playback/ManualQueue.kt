@@ -82,6 +82,11 @@ internal class ManualQueue(
     }
 
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        if (session.isMediaNotificationController(controller)) {
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailablePlayerCommands(PLATFORM_SESSION_PLAYER_COMMANDS)
+                .build()
+        }
         if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
             .add(QueueCommands.add).add(QueueCommands.addAll).add(QueueCommands.move).add(QueueCommands.moveContext)
@@ -344,6 +349,24 @@ internal class ManualQueue(
         player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
     }
 }
+
+/**
+ * What the media notification's controller may do. Media3 also applies these commands to the
+ * platform session (lock screen, system media controls, Bluetooth), so leaving out
+ * [Player.COMMAND_GET_TIMELINE] keeps Media3 from copying the whole queue to the system.
+ *
+ * Media3 copies the queue every time the timeline changes, and the timeline changes the first
+ * time each song is opened (the player learns its exact length). With thousands of songs, the
+ * copy (thousands of queue items, sent to the system in many blocking IPC calls) ran on the main
+ * thread right as a skip to a song not played before took effect, and stuttered the artwork
+ * swipe. The notification, lock screen and headset controls don't need the queue: titles,
+ * artwork, play/pause, skip and seek all still work.
+ */
+@OptIn(UnstableApi::class)
+internal val PLATFORM_SESSION_PLAYER_COMMANDS: Player.Commands =
+    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+        .remove(Player.COMMAND_GET_TIMELINE)
+        .build()
 
 internal fun Timeline.playOrder(shuffled: Boolean): List<Int> = buildList(windowCount) {
     var index = getFirstWindowIndex(shuffled)
