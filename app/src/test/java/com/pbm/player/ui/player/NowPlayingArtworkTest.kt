@@ -1,8 +1,12 @@
 package com.pbm.player.ui.player
 
+import android.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,12 +19,14 @@ import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
 import com.pbm.player.ui.theme.PbmTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -28,6 +34,50 @@ class NowPlayingArtworkTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun artworkShowsPauseUntilPlaybackResumesThenFadesThePlayIcon() {
+        var playing by mutableStateOf(true)
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun togglePlayPause() { playing = !playing }
+        }
+        compose.setContent {
+            PbmTheme {
+                NowPlayingScreen(
+                    state = PlayerUiState(currentTrackId = "1", isPlaying = playing),
+                    actions = actions,
+                    onCollapse = {},
+                    gestures = PlayerGestures(artworkDoubleTap = PlayerGestureAction.None),
+                )
+            }
+        }
+        val artwork = compose.onNodeWithContentDescription("Album artwork")
+        fun badgePixel(offsetDp: Int = 0): Int {
+            val bitmap = artwork.captureToImage().asAndroidBitmap()
+            val offsetPx = (offsetDp * compose.density.density).toInt()
+            return bitmap.getPixel(bitmap.width / 2 + offsetPx, bitmap.height / 2)
+        }
+        val playingPixel = badgePixel()
+        compose.mainClock.autoAdvance = false
+
+        artwork.performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals("Pause bar stays visible", Color.WHITE, badgePixel(offsetDp = -7))
+        assertNotEquals("Pause has a gap between its bars", Color.WHITE, badgePixel())
+
+        Snapshot.withMutableSnapshot { playing = true }
+        compose.mainClock.advanceTimeBy(160)
+        assertEquals("Resume shows a play triangle", Color.WHITE, badgePixel())
+
+        compose.mainClock.advanceTimeBy(240)
+        val fadingPixel = badgePixel()
+        assertNotEquals("The play triangle fades below full opacity", Color.WHITE, fadingPixel)
+        assertNotEquals("The play triangle is still fading", playingPixel, fadingPixel)
+
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals("The play icon fades back to the artwork", playingPixel, badgePixel())
+    }
 
     @Test
     fun artworkAnimatesPlayPauseAndKeepsItsPausedScaleAcrossAnArtworkSwipe() {

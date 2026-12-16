@@ -247,15 +247,32 @@ private fun NowPlayingArtwork(
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val badge = remember { Animatable(0f) }
+    val paused = state.hasTrack && !state.isPlaying
+    val badge = remember { Animatable(if (paused) 1f else 0f) }
+    var wasPaused by remember { mutableStateOf(paused) }
     // All artwork pages share one scale so a swipe keeps the same size when the queue advances.
     val artworkScale by animateFloatAsState(
-        targetValue = if (state.isPlaying || !state.hasTrack) 1f else PAUSED_ARTWORK_SCALE,
+        targetValue = if (paused) PAUSED_ARTWORK_SCALE else 1f,
         animationSpec = tween(ARTWORK_PLAY_PAUSE_MS, easing = PlayerEasing),
         label = "artworkPlayPauseScale",
     )
-    var badgeShowsPlay by remember { mutableStateOf(false) }
-    var badgeJob by remember { mutableStateOf<Job?>(null) }
+
+    // Follow playback state so every pause control shows the same feedback on the artwork.
+    LaunchedEffect(state.hasTrack, paused) {
+        if (!state.hasTrack) {
+            wasPaused = false
+            badge.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (!paused && !wasPaused) return@LaunchedEffect
+
+        wasPaused = paused
+        if (badge.value < 1f) badge.animateTo(1f, tween(BADGE_IN_MS, easing = PlayerEasing))
+        if (!paused) {
+            delay(BADGE_HOLD_MS)
+            badge.animateTo(0f, tween(BADGE_OUT_MS))
+        }
+    }
 
     val leftAction = gestures.artworkSwipeLeft
     val rightAction = gestures.artworkSwipeRight
@@ -328,16 +345,6 @@ private fun NowPlayingArtwork(
         if (!dragging && (swipe == null || slideJob?.isActive != true)) settle()
     }
 
-    fun flashBadge() {
-        badgeShowsPlay = !state.isPlaying
-        badgeJob?.cancel()
-        badgeJob = scope.launch {
-            badge.animateTo(1f, tween(BADGE_IN_MS, easing = PlayerEasing))
-            delay(BADGE_HOLD_MS)
-            badge.animateTo(0f, tween(BADGE_OUT_MS))
-        }
-    }
-
     val dragState = rememberDraggableState { delta ->
         dragDistance += delta
         val minimum = if (rightAction == none) page else page - 1
@@ -394,12 +401,7 @@ private fun NowPlayingArtwork(
                 },
             )
             .tapGestures(
-                onTap = gestures.artworkTap.takeIf { it != none }?.let { action ->
-                    {
-                        if (action == PlayerGestureAction.PlayPause) flashBadge()
-                        onAction(action)
-                    }
-                },
+                onTap = gestures.artworkTap.takeIf { it != none }?.let { action -> { onAction(action) } },
                 onDoubleTap = gestures.artworkDoubleTap.takeIf { it != none }?.let { action -> { onAction(action) } },
                 onLongPress = gestures.artworkLongPress.takeIf { it != none }?.let { action ->
                     {
@@ -451,7 +453,7 @@ private fun NowPlayingArtwork(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = if (badgeShowsPlay) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    imageVector = if (paused) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(BADGE_SIZE / 2),
