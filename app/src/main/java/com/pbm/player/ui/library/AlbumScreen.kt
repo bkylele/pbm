@@ -14,12 +14,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -32,9 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.QueueMusic
 import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.MusicLibrary
@@ -47,7 +43,8 @@ import com.pbm.player.ui.player.PlayerGestureAction
 
 /**
  * One album: its cover, title, artist and year, Shuffle / Play, and every song of the album
- * that is in the library, numbered, split by disc when there are several. Stateless.
+ * that is in the library, numbered, split by disc when there are several. Long-press a song to
+ * start selecting songs in album order.
  *
  * [album] is null while the library is still loading or if the album is gone; see
  * [DetailScaffold]. [onArtistClick] is null when the album's artist has no page (e.g. "Various
@@ -69,17 +66,37 @@ fun AlbumScreen(
     trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
     onQueueAlbum: (() -> Unit)? = null,
+    onPlaySelected: (List<Track>) -> Unit = {},
+    onQueueSelected: (List<Track>) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    val selection = remember(album) { DetailTrackSelection(album?.tracks.orEmpty()) }
     DetailScaffold(
         title = "",
         loading = loading,
         onBack = onBack,
+        selection = selection,
+        onPlaySelected = onPlaySelected,
+        onQueueSelected = onQueueSelected,
         modifier = modifier,
         contentPadding = contentPadding,
         content = album?.let {
             {
-                AlbumContent(album, currentTrackId, onTrackClick, onShufflePlay, onPlayAll, onArtistClick, contentPadding, onTrackSwipe, trackSwipeLeftAction, trackSwipeRightAction, onQueueAlbum, listState)
+                AlbumContent(
+                    album = album,
+                    currentTrackId = currentTrackId,
+                    onTrackClick = onTrackClick,
+                    onShufflePlay = onShufflePlay,
+                    onPlayAll = onPlayAll,
+                    onArtistClick = onArtistClick,
+                    contentPadding = contentPadding,
+                    onTrackSwipe = onTrackSwipe,
+                    trackSwipeLeftAction = trackSwipeLeftAction,
+                    trackSwipeRightAction = trackSwipeRightAction,
+                    onQueueAlbum = onQueueAlbum,
+                    listState = listState,
+                    selection = selection,
+                )
             }
         },
     )
@@ -105,26 +122,32 @@ private fun AlbumContent(
     trackSwipeLeftAction: PlayerGestureAction,
     trackSwipeRightAction: PlayerGestureAction,
     onQueueAlbum: (() -> Unit)?,
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    listState: LazyListState,
+    selection: DetailTrackSelection,
 ) {
     val rows = remember(album) { albumRows(album) }
     val unknownArtist = stringResource(R.string.library_unknown_artist)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-            item(key = "header", contentType = "header") { AlbumHeader(album, onArtistClick) }
-            stickyHeader(key = "buttons", contentType = "buttons") {
-                PlayButtons(
-                    onShufflePlay = onShufflePlay,
-                    onPlay = onPlayAll,
-                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
-                )
+            item(key = "header", contentType = "header") {
+                AlbumHeader(album, onArtistClick?.let { openArtist ->
+                    {
+                        selection.clear()
+                        openArtist()
+                    }
+                })
             }
-            if (onQueueAlbum != null) {
-                item(key = "queue_album", contentType = "queue_album") {
-                    Button(onClick = onQueueAlbum, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Icon(Icons.Rounded.QueueMusic, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.album_add_to_queue))
+            if (!selection.isActive) {
+                stickyHeader(key = "buttons", contentType = "buttons") {
+                    PlayButtons(
+                        onShufflePlay = onShufflePlay,
+                        onPlay = onPlayAll,
+                        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
+                    )
+                }
+                if (onQueueAlbum != null) {
+                    item(key = "queue_album", contentType = "queue_album") {
+                        DetailQueueButton(R.string.album_add_to_queue, onQueueAlbum)
                     }
                 }
             }
@@ -143,9 +166,12 @@ private fun AlbumContent(
                     is AlbumRow.Song -> TrackRow(
                         track = row.track,
                         isCurrent = row.track.id == currentTrackId,
-                        onClick = { onTrackClick(row.index) },
+                        onClick = { if (selection.isActive) selection.toggle(row.track.id) else onTrackClick(row.index) },
+                        onLongClick = { selection.toggle(row.track.id) },
                         onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(row.track, action) } },
                         onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(row.track, action) } },
+                        selected = row.track.id in selection.selectedIds,
+                        selectionMode = selection.isActive,
                         swipeLeftAction = trackSwipeLeftAction,
                         swipeRightAction = trackSwipeRightAction,
                         subtitle = row.track.artist ?: unknownArtist,

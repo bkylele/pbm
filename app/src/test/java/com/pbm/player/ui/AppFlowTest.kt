@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import com.pbm.player.MainActivity
+import com.pbm.player.R
 import com.pbm.player.data.LibraryPreferences
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.testing.FakeDocuments
@@ -384,6 +385,79 @@ class AppFlowTest {
             waitForText("Gamma")
             compose.onNodeWithText("1 album · 1 song").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun addingAnAlbumEnqueuesItsSongsAndShowsConfirmation() {
+        tag("music/Alpha.mp3", "Alpha", "Amy", "Gold", track = 1)
+        tag("music/Beta.flac", "Beta", "Amy", "Gold", track = 2)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Albums").performClick()
+            waitForText("1 album")
+            compose.onNodeWithText("Gold").performClick()
+            compose.onNodeWithText(app.getString(R.string.album_add_to_queue)).performClick()
+
+            waitForQueueConfirmation(R.string.queue_album_added, expectedSongs = 2)
+        }
+    }
+
+    @Test
+    fun addingAnArtistEnqueuesTheirSongsAcrossAlbumsAndShowsConfirmation() {
+        tag("music/Alpha.mp3", "Alpha", "Amy", "Gold", track = 1)
+        tag("music/Beta.flac", "Beta", "Amy", "Silver", track = 1)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Artists").performClick()
+            waitForText("1 artist")
+            compose.onNodeWithText("Amy").performClick()
+            compose.onNodeWithText(app.getString(R.string.artist_queue_artist)).performClick()
+
+            waitForQueueConfirmation(R.string.queue_artist_added, expectedSongs = 2)
+        }
+    }
+
+    @Test
+    fun addingSelectedSongsEnqueuesThemAndShowsConfirmation() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithText("Alpha").performTouchInput { longClick() }
+            compose.onNodeWithText("Beta").performClick()
+            compose.onNodeWithText(app.getString(R.string.library_queue_selected)).performClick()
+
+            waitForQueueConfirmation(R.string.queue_selection_added, expectedSongs = 2)
+        }
+    }
+
+    @Test
+    fun addingSelectedArtistSongsQueuesOnlyTheSelectionAndShowsConfirmation() {
+        tag("music/Alpha.mp3", "Alpha", "Amy", "Gold", track = 1)
+        tag("music/Beta.flac", "Beta", "Amy", "Silver", track = 1)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Artists").performClick()
+            waitForText("1 artist")
+            compose.onNodeWithText("Amy").performClick()
+            compose.onNodeWithText("Beta").performTouchInput { longClick() }
+            compose.onNodeWithText(app.getString(R.string.library_queue_selected)).performClick()
+
+            waitForQueueConfirmation(R.string.queue_selection_added, expectedSongs = 1)
+            assertEquals("Beta", service.get().sessions.single().player.currentMediaItem?.mediaMetadata?.title)
+        }
+    }
+
+    private fun waitForQueueConfirmation(messageId: Int, expectedSongs: Int) {
+        val message = app.getString(messageId)
+        waitForText(message)
+        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.waitUntil(TIMEOUT_MS) {
+            service.get().sessions.single().player.mediaItemCount == expectedSongs
+        }
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.onNodeWithText(message).assertDoesNotExist()
     }
 
     @Test

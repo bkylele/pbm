@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +87,7 @@ fun TrackRow(
     selected: Boolean = false,
     swipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     swipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
+    selectionMode: Boolean = false,
     leadingContent: @Composable () -> Unit = {
         Artwork(
             model = artwork,
@@ -131,14 +134,16 @@ fun TrackRow(
     var widthPx by remember { mutableIntStateOf(0) }
     val swipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     val flingThreshold = with(LocalDensity.current) { 800.dp.toPx() }
+    val canSwipe = !selectionMode && (onSwipeLeft != null || onSwipeRight != null)
     val dragState = rememberDraggableState { delta ->
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            offsetX.snapTo((offsetX.value + delta).coerceIn(-widthPx * 0.72f, widthPx * 0.72f))
+        if (canSwipe) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                offsetX.snapTo((offsetX.value + delta).coerceIn(-widthPx * 0.72f, widthPx * 0.72f))
+            }
         }
     }
-    val canSwipe = onSwipeLeft != null || onSwipeRight != null
-    val leftEnabled by rememberUpdatedState(onSwipeLeft != null)
-    val rightEnabled by rememberUpdatedState(onSwipeRight != null)
+    val leftEnabled by rememberUpdatedState(!selectionMode && onSwipeLeft != null)
+    val rightEnabled by rememberUpdatedState(!selectionMode && onSwipeRight != null)
     val leftAction by rememberUpdatedState(swipeLeftAction)
     val rightAction by rememberUpdatedState(swipeRightAction)
     Box(modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
@@ -158,11 +163,13 @@ fun TrackRow(
         ListItem(
             onClick = onClick,
             onLongClick = onLongClick,
+            shapes = TrackRowShapes,
             colors = ListItemDefaults.colors(
                 containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
             ),
             modifier = Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .then(if (canSwipe) Modifier.draggable(
+                // Consume horizontal drags during selection so a swipe cannot toggle the row.
+                .then(if (canSwipe || selectionMode) Modifier.draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
                     onDragStopped = { velocity ->
@@ -180,6 +187,15 @@ fun TrackRow(
         ) { Text(text = track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = titleColor) }
     }
 }
+
+private val TrackRowShapes = ListItemShapes(
+    shape = RectangleShape,
+    selectedShape = RectangleShape,
+    pressedShape = RectangleShape,
+    focusedShape = RectangleShape,
+    hoveredShape = RectangleShape,
+    draggedShape = RectangleShape,
+)
 
 @Composable
 private fun SwipeActionReveal(action: PlayerGestureAction, activated: Boolean, alignEnd: Boolean = false) {

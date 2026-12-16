@@ -47,6 +47,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
+import com.pbm.player.data.Track
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerViewModel
 import com.pbm.player.ui.components.EmphasizedDecelerate
@@ -124,6 +125,9 @@ fun MusicApp(
     val haptic = LocalHapticFeedback.current
     val queuedNextMessage = stringResource(R.string.queue_added_next)
     val queuedEndMessage = stringResource(R.string.queue_added_end)
+    val queuedAlbumMessage = stringResource(R.string.queue_album_added)
+    val queuedArtistMessage = stringResource(R.string.queue_artist_added)
+    val queuedSelectionMessage = stringResource(R.string.queue_selection_added)
     val songsContextName = stringResource(R.string.library_tab_songs)
     val selectionContextName = stringResource(R.string.library_selection_context)
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
@@ -170,17 +174,29 @@ fun MusicApp(
     val openArtist = { artist: Artist -> navController.navigate(Routes.artist(artist.id)) }
     val openGeneralSettings: () -> Unit = { navController.navigate(Routes.GENERAL_SETTINGS) }
     val navigateUp: () -> Unit = { navController.popBackStack() }
-    val trackSwipe: (com.pbm.player.data.Track, PlayerGestureAction) -> Unit = { track, action ->
+    fun showQueueFeedback(message: String) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        snackbarScope.launch { snackbarHostState.showSnackbar(message) }
+    }
+    fun queueCollection(tracks: List<Track>, message: String) {
+        if (tracks.isEmpty()) return
+        playerViewModel.enqueueAll(tracks)
+        showQueueFeedback(message)
+    }
+    val playSelection: (List<Track>) -> Unit = { tracks ->
+        playerViewModel.setPlaybackContextName(selectionContextName)
+        playerViewModel.playAll(tracks)
+    }
+    val queueSelection: (List<Track>) -> Unit = { tracks -> queueCollection(tracks, queuedSelectionMessage) }
+    val trackSwipe: (Track, PlayerGestureAction) -> Unit = { track, action ->
         when (action) {
             PlayerGestureAction.QueueBack -> {
                 playerViewModel.enqueue(track, atFront = false)
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                snackbarScope.launch { snackbarHostState.showSnackbar(queuedEndMessage.format(track.title)) }
+                showQueueFeedback(queuedEndMessage.format(track.title))
             }
             PlayerGestureAction.QueueFront -> {
                 playerViewModel.enqueue(track, atFront = true)
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                snackbarScope.launch { snackbarHostState.showSnackbar(queuedNextMessage.format(track.title)) }
+                showQueueFeedback(queuedNextMessage.format(track.title))
             }
             else -> performPlayerGesture(
                 action, playerViewModel,
@@ -248,11 +264,8 @@ fun MusicApp(
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
-                    onPlaySelected = { tracks ->
-                        playerViewModel.setPlaybackContextName(selectionContextName)
-                        playerViewModel.playAll(tracks)
-                    },
-                    onQueueSelected = playerViewModel::enqueueAll,
+                    onPlaySelected = playSelection,
+                    onQueueSelected = queueSelection,
                 )
                 CrashReportDialog(crashReportsViewModel)
             }
@@ -276,7 +289,9 @@ fun MusicApp(
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
-                    onQueueAlbum = { playerViewModel.enqueueAll(tracks) },
+                    onQueueAlbum = { queueCollection(tracks, queuedAlbumMessage) },
+                    onPlaySelected = playSelection,
+                    onQueueSelected = queueSelection,
                     contentPadding = listPadding,
                 )
             }
@@ -296,6 +311,9 @@ fun MusicApp(
                         playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
                     },
                     onPlayAll = { artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playAll(tracks) },
+                    onQueueArtist = { queueCollection(tracks, queuedArtistMessage) },
+                    onPlaySelected = playSelection,
+                    onQueueSelected = queueSelection,
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,

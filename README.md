@@ -23,6 +23,9 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   Circle" under P, `"Weird Al" Yankovic` under W).
 - **Album page**: cover, artist, year, length, and the album's songs numbered by
   track, split by disc. **Artist page**: their albums and all their songs.
+  Long-press a song in the library or on either detail page to select songs
+  for playback or queuing. Adding a song, album, artist, or selection to the
+  queue shows a brief confirmation above the mini player.
 - **Sorting** on every tab, remembered across launches, each reversible:
   songs by title, album, artist, date added or year; albums by name, artist,
   date added or year; artists by name, number of songs or number of albums.
@@ -51,7 +54,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   artwork's color and fades between songs (like Spotify / YouTube Music); the
   artwork shrinks slightly when paused and grows smoothly on resume; lists glide when re-sorted;
   buttons give under the finger; the seek bar glides; the fast-scroll bubble grows
-  out of the edge and follows the finger.
+  out of the edge and follows the finger. The artwork shows a pause badge until
+  playback resumes, then briefly shows a play badge.
 - **Crash reports**: if the app crashes or freezes, the next launch offers to
   share a report (error, device details and recent log lines); also under ⋮ in
   the library. Release builds keep readable names so the reports make sense.
@@ -71,9 +75,12 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   bar to move relative to the current playback position. It is off by default.
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaSessionService`).
-- Tap an upcoming or previously played song in the queue to jump to it. The
-  current song is highlighted. **Clear** forgets played songs and pending
-  requests while the selected playlist continues.
+- Tap an upcoming or previously played song in the queue to jump to it. Drag
+  handles reorder songs within a section, and the remove button drops a row.
+  Long-press to select songs across sections and remove them or move them to
+  the end of **Up next**, in display order. The current song stays fixed.
+  **Clear** forgets played songs and pending requests while the selected
+  playlist continues.
 - Pauses when headphones are unplugged; skips files that fail to play.
 - Remembers the queue, position, shuffle (including the shuffled order) and
   repeat, and restores them (paused) when the app is opened again, even after
@@ -111,6 +118,10 @@ generated covers (placeholder artwork where a song has none).
 | Now playing (dark) | Now playing paused (dark) | Playback settings |
 |---|---|---|
 | <img src="docs/screenshots/now_playing.png" width="240"> | <img src="docs/screenshots/now_playing_paused.png" width="240"> | <img src="docs/screenshots/settings_playback.png" width="240"> |
+
+| Queue | Queue selection |
+| --- | --- |
+| <img src="docs/screenshots/queue.png" width="240"> | <img src="docs/screenshots/queue_selection.png" width="240"> |
 
 <img src="docs/screenshots/now_playing_landscape.png" width="520">
 
@@ -199,6 +210,8 @@ playback/    the player
                          media controls get playback commands but not the queue,
                          so a huge queue can't stall the UI
   QueueStore             the saved queue and position
+  ManualQueue            service edits for requests and upcoming playlist occurrences
+  PlaybackHistory        editable snapshots of played occurrences
   CurrentFirstShuffleOrder  shuffle order that starts at the chosen song
   MediaItems             Track <-> Media3 MediaItem mapping
   PlayerUiState          snapshot of the player for the UI
@@ -213,7 +226,7 @@ ui/
   library/               LibraryViewModel, LibraryUiState, LibraryScreen (tabs),
                          AlbumScreen, ArtistScreen, TrackRow, AlbumCard,
                          ArtistRow, SortButton, LibraryLabels
-  player/                MiniPlayer, NowPlayingScreen, PlayerControls, SeekBar,
+  player/                MiniPlayer, NowPlayingScreen, QueueSheet, PlayerControls, SeekBar,
                          PlayerGestures (which gesture does what, swipe helpers)
   settings/              settings screens and persisted player preferences
   components/            Artwork (any image model -> picture or placeholder),
@@ -234,6 +247,10 @@ Data flows one way: view models expose a `StateFlow` of an immutable UI state;
 screens are stateless composables that receive that state and report events
 through callbacks or `PlayerActions`. The UI never touches Media3 directly; it
 talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
+Queue edits use occurrence IDs so multiple copies of a song stay distinguishable.
+Upcoming edits update Media3's playlist, which keeps transport, shuffle, and
+repeat on the same playback order. Played rows are stored as editable history
+and supply the replay order when tapped.
 
 `LibraryViewModel` keeps the scanned songs and the sort orders as its input and
 derives everything the screens show from them: grouping and sorting run on a
@@ -253,8 +270,9 @@ background thread, and only again when the songs or a sort order change.
   skipped when sorting, index letters.
 - `PlayerGesturesTest`: every player gesture and its configuration (including
   turning one off); `ArtworkColorTest`: a cover's main color.
-- `NowPlayingArtworkTest`: the cover animates on pause and resume and keeps
-  its paused size across track changes. `SeekBarGestureTest` exercises both
+- `NowPlayingArtworkTest`: the cover animates on pause and resume, keeps its
+  paused size across track changes, and holds the pause badge until playback
+  resumes. `SeekBarGestureTest` exercises both
   seek modes and checks relative dragging against playback in the real service.
 - `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
   swipes left to the tabs, the letter bubble, grids.
@@ -274,7 +292,12 @@ background thread, and only again when the songs or a sort order change.
   seek, metadata and stop (but not the timeline).
 - `PlayerViewModelTest`: the view model driving the real service through a real
   `MediaController` (commands queued before connecting, Play vs. Shuffle, both
-  shuffle queue behaviors with up to 3,001 songs, state mirrored back to the UI).
+  shuffle queue behaviors, occurrence-specific edits in a 3,200-song queue,
+  replay of edited history, and state mirrored back to the UI).
+- `QueueSheetTest`: drag and remove actions for history and playlist rows,
+  long-press selection across sections, and move, remove, and cancel actions.
+- `DetailTrackSelectionTest`: album and artist song selection, action ordering,
+  and cancellation. `TrackRowGestureTest` also checks the square swipe reveal.
 - `FolderTrackSourceTest`: the real folder scan against an in-memory document
   provider (subfolders, hidden files, playlists, tags and fallbacks, unreadable
   folders, progress, cover images and disc folders, rescans that skip unchanged
@@ -291,11 +314,11 @@ background thread, and only again when the songs or a sort order change.
   double-tap / long-press on the player's artwork open the album / artist;
   regular and predictive Back from submenus, reversing the opening motion from
   both settled and still-opening submenus, library visibility during a held
-  mini-player drag, mini-player dismissal, and playback settings.
+  mini-player drag, mini-player dismissal, playback settings, and queue confirmations.
 - `MenuTransitionsTest`: captures opening and Back through a real `NavHost`
   and compares the slide and fade frame by frame in reverse order.
 - `ScreenRenderTest`: renders every screen (tabs, sort menu, fast scrolling,
-  album, artist, mini player, now playing) with Robolectric, checks the controls
+  album, artist, mini player, now playing, queue selection) with Robolectric, checks the controls
   are wired, and writes screenshots to `app/build/screenshots/` so UI changes can
   be eyeballed without a device.
 
@@ -330,13 +353,18 @@ Reported on a phone with a 2000+ song library.
   System Back from a settings submenu returns to the settings hub with the
   opening slide and fade in reverse. Predictive Back follows the same motion.
 - [x] **Playback options and feedback.** Shuffle play can reset the queue, cover
-  art animates on pause and resume, and the seek bar has an optional relative mode.
+  art animates on pause and resume, the pause badge persists, and the seek bar
+  has an optional relative mode.
+- [x] **Edit the playback queue.** Reorder or remove played and upcoming rows,
+  and move or remove a multi-selection.
 - [x] **Show the active sort in the fast scroller.** Date, year, and count sorts
   use a proportional thumb and matching preview. The alphabet changes direction
   with the text sort.
 
 ### Library
 
+- [x] **Select songs on album and artist pages.** Library song rows have square
+  edges, and adding a collection or selection to the queue shows confirmation.
 - [ ] **More sort keys** (duration, file name…).
   Start here: add the key to the enum in `LibrarySort`, its comparator in
   `sortSongs` / `sortAlbums` / `sortArtists`, and its label in `LibraryLabels`.
@@ -486,3 +514,13 @@ Reported on a phone with a 2000+ song library.
     the Now Playing artwork forward repeatedly through songs not played yet:
     the slide stays smooth when you let go. The notification and lock screen
     still show the song, and their skip buttons work.
+20. In dark mode, swipe a song in the library and on an album or artist page.
+    The reveal fills the row to its corners. Queue an album, an artist, and a
+    selection of songs, and watch the confirmation appear and dismiss each time.
+21. Pause from the artwork, transport button, and notification. The pause badge
+    persists. Resume and check that the play badge fades away.
+22. Open the queue with played songs, requests, and playlist tracks. Drag in
+    each section, including near the viewport edges, and remove a played and an
+    upcoming playlist row. Long-press to select several rows across sections.
+    Try Cancel, Remove, and Move to end, and check that the current song and its
+    position stay fixed. Tap a reordered played row to replay from that point.

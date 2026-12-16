@@ -146,7 +146,7 @@ class ScreenRenderTest {
         var clickedIndex = -1
         var shuffled = false
         val state = libraryState()
-        render("library", darkTheme = false) {
+        render("library", darkTheme = false, waitForImages = true) {
             LibraryScreen(
                 state = state,
                 currentTrackId = state.tracks[1].id,
@@ -308,6 +308,7 @@ class ScreenRenderTest {
                 onShufflePlay = {},
                 onPlayAll = {},
                 onArtistClick = { openedArtist = true },
+                onQueueAlbum = {},
             )
         }
         compose.onNodeWithText("Disc 2").assertExists()
@@ -341,6 +342,7 @@ class ScreenRenderTest {
                 onTrackClick = {},
                 onShufflePlay = {},
                 onPlayAll = {},
+                onQueueArtist = {},
             )
         }
         compose.onNodeWithText("2 albums · 6 songs").assertIsDisplayed()

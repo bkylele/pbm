@@ -1,5 +1,7 @@
 package com.pbm.player.ui.library
 
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -7,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,10 +17,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,14 +38,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
+import com.pbm.player.data.Track
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.MOTION_SHORT
 
 /**
- * Frame shared by the album and artist screens: a top bar with a back button and [title], then
- * [content]. When the item is missing ([content] null) it shows a spinner while the library is
- * still [loading] (e.g. right after the app was restarted on this screen), else a short message
- * (e.g. the album disappeared in a rescan).
+ * Frame shared by the album and artist screens: a top bar that shows [title] and a back button
+ * or the selection controls, then [content]. When [content] is null, this shows a spinner while
+ * [loading] (e.g. after an app restart) or a message (e.g. if the album disappeared in a rescan).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,16 +53,34 @@ internal fun DetailScaffold(
     title: String,
     loading: Boolean,
     onBack: () -> Unit,
+    selection: DetailTrackSelection,
+    onPlaySelected: (List<Track>) -> Unit,
+    onQueueSelected: (List<Track>) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     content: (@Composable () -> Unit)?,
 ) {
+    BackHandler(enabled = selection.isActive, onBack = selection::clear)
     Column(modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         TopAppBar(
-            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = {
+                if (selection.isActive) LibrarySelectionTitle(selection.selectedIds.size)
+                else Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
             navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.library_navigate_back))
+                if (!selection.isActive) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.library_navigate_back))
+                    }
+                }
+            },
+            actions = {
+                if (selection.isActive) {
+                    LibrarySelectionActions(
+                        onQueue = { selection.applyToTracks(onQueueSelected) },
+                        onPlay = { selection.applyToTracks(onPlaySelected) },
+                        onClear = selection::clear,
+                    )
                 }
             },
         )
@@ -82,6 +106,15 @@ internal fun DetailScaffold(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun DetailQueueButton(@StringRes label: Int, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(label))
     }
 }
 

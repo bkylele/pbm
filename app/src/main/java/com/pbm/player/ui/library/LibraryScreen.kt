@@ -50,7 +50,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -69,7 +68,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -179,7 +177,7 @@ fun LibraryScreen(
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         TopAppBar(
             title = {
-                if (selectionActive) Text(pluralStringResource(R.plurals.library_selection_count, selectedIds.size, selectedIds.size))
+                if (selectionActive) LibrarySelectionTitle(selectedIds.size)
                 else Text(
                     stringResource(R.string.app_name),
                     modifier = Modifier.clickable(onClickLabel = stringResource(R.string.library_scroll_to_top)) { topScrollRequest++ },
@@ -187,12 +185,11 @@ fun LibraryScreen(
             },
             actions = {
                 if (selectionActive) {
-                    TextButton(onClick = { onQueueSelected(selectedTracks); clearSelection() }) { Text(stringResource(R.string.library_queue_selected)) }
-                    TextButton(onClick = {
-                        onPlaySelected(selectedTracks)
-                        clearSelection()
-                    }) { Text(stringResource(R.string.library_play_selected)) }
-                    IconButton(onClick = ::clearSelection) { Icon(Icons.Rounded.Close, stringResource(R.string.library_clear_selection)) }
+                    LibrarySelectionActions(
+                        onQueue = { onQueueSelected(selectedTracks); clearSelection() },
+                        onPlay = { onPlaySelected(selectedTracks); clearSelection() },
+                        onClear = ::clearSelection,
+                    )
                 } else {
                     IconButton(onClick = onSettings) {
                         Icon(Icons.Rounded.Settings, stringResource(R.string.settings_title))
@@ -501,9 +498,10 @@ private fun SongsTab(
                             isCurrent = track.id == currentTrackId,
                             onClick = { if (selectionMode) onToggleSelection(track.id) else onTrackClick(index) },
                             onLongClick = { onToggleSelection(track.id) },
-                            onSwipeLeft = if (selectionMode) null else trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
-                            onSwipeRight = if (selectionMode) null else trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
+                            onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
+                            onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
                             selected = track.id in selectedIds,
+                            selectionMode = selectionMode,
                             swipeLeftAction = trackSwipeLeftAction,
                             swipeRightAction = trackSwipeRightAction,
                             artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
