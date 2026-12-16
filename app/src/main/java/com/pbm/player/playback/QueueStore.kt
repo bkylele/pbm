@@ -89,8 +89,8 @@ class QueueStore(context: Context) {
     }
 
     /**
-     * Saves where playback is. [mediaId] identifies the current track, so the position still
-     * matches if the track list is saved a moment later or not at all (process killed in between).
+     * Saves where playback is. [entryId] identifies a tagged playlist occurrence across edits.
+     * [mediaId] identifies an untagged track when the playlist and position are saved separately.
      * Cheap and safe on the main thread (written asynchronously).
      */
     fun savePosition(mediaId: String, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int, entryId: String? = null) {
@@ -121,13 +121,15 @@ class QueueStore(context: Context) {
         val entryIds = json.optJSONObject(KEY_ENTRIES).readEntryIds(tracks.indices)
         val contextEntryIds = json.optJSONObject(KEY_CONTEXT_ENTRIES).readEntryIds(tracks.indices)
         val repeatMode = prefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
-        // Trust the saved index only if it still points at the saved track; otherwise look the
-        // track up, and start from the top if it is gone.
+        // A playlist edit can shift the current item's index even while playback is paused.
+        // Occurrence IDs distinguish repeats of a track and work with either saved playlist order.
         val mediaId = prefs.getString(KEY_MEDIA_ID, null)
         val savedIndex = prefs.getInt(KEY_INDEX, 0)
         val entryId = prefs.getString(KEY_ENTRY_ID, null)
         val index = when {
-            entryId != null -> entryIds.entries.firstOrNull { it.value == entryId }?.key ?: -1
+            entryId != null -> entryIds.entries.firstOrNull { it.value == entryId }?.key
+                ?: contextEntryIds.entries.firstOrNull { it.value == entryId }?.key
+                ?: -1
             mediaId == null -> savedIndex.coerceIn(tracks.indices)
             tracks.getOrNull(savedIndex)?.id == mediaId && savedIndex !in entryIds -> savedIndex
             else -> tracks.indices.firstOrNull { tracks[it].id == mediaId && it !in entryIds } ?: -1

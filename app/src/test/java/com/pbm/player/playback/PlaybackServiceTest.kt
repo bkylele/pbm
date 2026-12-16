@@ -99,6 +99,23 @@ class PlaybackServiceTest {
     }
 
     @Test
+    fun restoringAMovedHistoryEntryKeepsItsQueuedOccurrenceOnly() {
+        val moved = HistoryVisit("history:moved", "context:old", tracks[1])
+        val kept = HistoryVisit("history:kept", "context:older", tracks[2])
+        QueueStore(context).apply {
+            // The playlist commit survived, but the history commit did not.
+            saveTracks(tracks.take(2), entryIds = mapOf(1 to moved.entryId))
+            saveHistory(listOf(kept, moved))
+        }
+
+        val player = startService()
+        waitUntil { player.mediaItemCount == 2 }
+
+        assertEquals(moved.entryId, player.getMediaItemAt(1).queueEntryId)
+        assertEquals(listOf(kept), (context as PbmApplication).playbackHistory.visits.value)
+    }
+
+    @Test
     fun continuesTheSavedShuffleOrder() {
         val order = listOf(3, 0, 4, 1, 2)
         QueueStore(context).apply {

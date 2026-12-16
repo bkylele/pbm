@@ -27,6 +27,15 @@
     <string name="queue_reorder">Reorder song</string>
     <string name="queue_remove">Remove from queue</string>
     <string name="queue_clear">Clear</string>
+    <string name="queue_select_song">Select song</string>
+    <string name="queue_deselect_song">Deselect song</string>
+    <string name="queue_cancel_selection">Cancel selection</string>
+    <string name="queue_move_to_end">Move to end</string>
+    <string name="queue_remove_selected">Remove</string>
+    <plurals name="queue_selected_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
     <string name="queue_added_next">Playing next: %1$s</string>
     <string name="queue_added_end">Added to queue: %1$s</string>
     <string name="queue_play_next">Play next</string>

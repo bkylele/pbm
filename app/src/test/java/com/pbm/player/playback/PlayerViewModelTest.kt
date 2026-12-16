@@ -300,6 +300,89 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun removesOnlySelectedFutureOccurrencesInALargeRepeatingContext() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        val library = List(3_200) { index -> tracks[index % tracks.size].toMediaItem() }
+        servicePlayer.setMediaItems(library, 1_800, 765L)
+        servicePlayer.shuffleModeEnabled = true
+        servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
+        vm.enqueue(tracks[0], atFront = false)
+        waitUntil { vm.state.value.upcomingContext.size == 3_199 && vm.state.value.queued.size == 1 }
+        val state = vm.state.value
+        val removed = setOf(
+            checkNotNull(library[100].contextEntryId),
+            checkNotNull(library[3_000].contextEntryId),
+            state.queued.single().entryId,
+        )
+
+        vm.removeQueueEntries(removed + checkNotNull(state.currentEntryId) + "stale")
+
+        val expected = state.upcomingContext.filterNot { it.entryId in removed }
+        waitUntil { vm.state.value.upcomingContext == expected && vm.state.value.queued.isEmpty() }
+        assertEquals(expected.map { it.entryId }, servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).occurrenceId(it) })
+        assertEquals(state.currentEntryId, vm.state.value.currentEntryId)
+        assertEquals(765L, servicePlayer.currentPosition)
+        val store = QueueStore(app)
+        waitUntil { store.load()?.tracks?.size == 3_198 }
+        val saved = checkNotNull(store.load())
+        assertEquals(state.currentEntryId, saved.contextEntryIds[saved.index])
+        assertEquals(765L, saved.positionMs)
+    }
+
+    @Test
+    fun reorderedHistoryIsSavedAndReplaysInTheNewOrder() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.seekTo(1, 0L)
+        servicePlayer.seekTo(2, 0L)
+        servicePlayer.seekTo(3, 765L)
+        waitUntil { vm.state.value.playbackHistory.size == 3 }
+        val (first, second, third) = vm.state.value.playbackHistory
+
+        vm.moveHistory(third.entryId, first.entryId)
+        waitUntil { vm.state.value.playbackHistory == listOf(third, first, second) }
+        vm.removeQueueEntries(setOf(first.entryId))
+        waitUntil { vm.state.value.playbackHistory == listOf(third, second) }
+        waitUntil { QueueStore(app).loadHistory().map { it.entryId } == listOf(third.entryId, second.entryId) }
+        assertEquals(tracks[3].id, servicePlayer.currentMediaItem?.mediaId)
+        assertEquals(765L, servicePlayer.currentPosition)
+
+        vm.skipToQueueEntry(third.entryId)
+
+        waitUntil { vm.state.value.currentEntryId == third.entryId }
+        assertEquals(listOf(second.trackId, tracks[3].id, tracks[4].id),
+            servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).mediaId })
+    }
+
+    @Test
+    fun movesMixedSelectionToTheEndOfTheRequestsInDisplayOrder() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.seekTo(1, 765L)
+        servicePlayer.shuffleModeEnabled = true
+        servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
+        vm.enqueueAll(listOf(tracks[2], tracks[2]))
+        waitUntil { vm.state.value.playbackHistory.size == 1 && vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 4 }
+        val state = vm.state.value
+        val played = state.playbackHistory.single()
+        val (movedRequest, keptRequest) = state.queued
+        val context = state.upcomingContext.last()
+
+        vm.moveQueueEntriesToEnd(setOf(context.entryId, movedRequest.entryId, played.entryId, checkNotNull(state.currentEntryId)))
+
+        val expected = listOf(keptRequest.entryId, played.entryId, movedRequest.entryId, context.entryId)
+        waitUntil { vm.state.value.queued.map { it.entryId } == expected && vm.state.value.playbackHistory.isEmpty() }
+        assertEquals(state.upcomingContext.dropLast(1), vm.state.value.upcomingContext)
+        assertEquals(expected + state.upcomingContext.dropLast(1).map { it.entryId },
+            servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).occurrenceId(it) })
+        assertEquals(state.currentEntryId, vm.state.value.currentEntryId)
+        assertEquals(765L, servicePlayer.currentPosition)
+    }
+
+    @Test
     fun tappingHistoryReplaysManualRequestsBeforeResumingTheContext() {
         val vm = newViewModel()
         waitUntil { service.get().sessions.isNotEmpty() }

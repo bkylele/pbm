@@ -15,10 +15,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -41,6 +44,7 @@ import com.pbm.player.data.sortSongs
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.playback.QueueEntry
 import com.pbm.player.playback.RepeatMode
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.library.AlbumScreen
@@ -50,6 +54,7 @@ import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.PlayerButtons
+import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.settings.PlaybackSettingsScreen
 import com.pbm.player.ui.settings.SettingsState
 import com.pbm.player.ui.theme.PbmTheme
@@ -93,6 +98,30 @@ class ScreenRenderTest {
         shuffleEnabled = true,
         repeatMode = RepeatMode.All,
     )
+
+    @Test
+    fun queueEditing() {
+        val songs = libraryState().tracks
+        val entries = songs.take(5).map { song ->
+            QueueEntry(song.id, song.id, song.title, song.artist, song.artwork)
+        }
+        val state = playing.copy(
+            currentArtwork = songs[5].artwork,
+            playbackHistory = entries.take(1),
+            queued = entries.subList(1, 3),
+            upcomingContext = entries.drop(3),
+            upcomingContextName = "Songs",
+        )
+        compose.setContent {
+            PbmTheme(darkTheme = true, dynamicColor = false) { QueueSheet(state, NoOpPlayerActions) {} }
+        }
+        val sheet = compose.onNode(isDialog())
+        snapshot("queue", waitForImages = true, root = sheet)
+        compose.onNodeWithText(entries[1].title).performTouchInput { longClick() }
+        compose.onNodeWithText(entries[3].title).performClick()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+        snapshot("queue_selection", root = sheet)
+    }
 
     @Test
     fun playbackSettings() {
@@ -448,7 +477,7 @@ class ScreenRenderTest {
      * Saves a screenshot. Artwork loads in the background with no signal to wait for, so
      * [waitForImages] just gives it a moment (only the picture is affected, not the checks).
      */
-    private fun snapshot(name: String, waitForImages: Boolean = false) {
+    private fun snapshot(name: String, waitForImages: Boolean = false, root: SemanticsNodeInteraction = compose.onRoot()) {
         if (waitForImages) {
             repeat(20) {
                 Thread.sleep(50)
@@ -457,10 +486,10 @@ class ScreenRenderTest {
             compose.waitForIdle()
             // Coil's crossfade starts timing at an image's first draw, in real time; under the
             // test clock that first draw can be the capture itself. Draw once, let it finish.
-            compose.onRoot().captureToImage()
+            root.captureToImage()
             Thread.sleep(400)
         }
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val bitmap = root.captureToImage().asAndroidBitmap()
         val dir = File("build/screenshots").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

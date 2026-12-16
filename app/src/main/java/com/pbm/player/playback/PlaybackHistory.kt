@@ -21,8 +21,7 @@ internal class PlaybackHistory {
         if (restored) return
         restored = true
         if (!discardSavedHistory && saved.isNotEmpty()) {
-            val chunks = (saved + _visits.value).chunked(HISTORY_BLOCK_SIZE)
-            _visits.value = HistorySnapshot(chunks.dropLast(1), chunks.last())
+            _visits.value = HistorySnapshot.of(saved + _visits.value)
         }
     }
 
@@ -39,6 +38,23 @@ internal class PlaybackHistory {
         if (start < 0) return null
         _visits.value = current.takePrefix(start)
         return current.subList(start, current.size)
+    }
+
+    fun move(entryId: String?, destinationId: String?) {
+        if (entryId == null || destinationId == null || entryId == destinationId) return
+        val current = _visits.value
+        val from = current.indexOfFirst { it.entryId == entryId }
+        val to = current.indexOfFirst { it.entryId == destinationId }
+        if (from < 0 || to < 0) return
+        val changed = current.toMutableList()
+        changed.add(to, changed.removeAt(from))
+        _visits.value = HistorySnapshot.of(changed)
+    }
+
+    fun remove(entryIds: Set<String>) {
+        val current = _visits.value
+        val remaining = current.filterNot { it.entryId in entryIds }
+        if (remaining.size != current.size) _visits.value = HistorySnapshot.of(remaining)
     }
 
     fun clear() {
@@ -79,6 +95,13 @@ internal class HistorySnapshot(
     }
 
     private fun blockAt(index: Int) = blocks.getOrNull(index) ?: tail
+
+    companion object {
+        fun of(visits: List<HistoryVisit>): HistorySnapshot {
+            val chunks = visits.chunked(HISTORY_BLOCK_SIZE)
+            return HistorySnapshot(chunks.dropLast(1), chunks.lastOrNull().orEmpty())
+        }
+    }
 }
 
 private const val HISTORY_BLOCK_SIZE = 32

@@ -26,7 +26,9 @@ internal object QueueCommands {
     val addAll = SessionCommand("com.pbm.player.ENQUEUE_ALL", Bundle.EMPTY)
     val move = SessionCommand("com.pbm.player.MOVE_QUEUED", Bundle.EMPTY)
     val moveContext = SessionCommand("com.pbm.player.MOVE_CONTEXT", Bundle.EMPTY)
-    val remove = SessionCommand("com.pbm.player.REMOVE_QUEUED", Bundle.EMPTY)
+    val moveHistory = SessionCommand("com.pbm.player.MOVE_HISTORY", Bundle.EMPTY)
+    val moveToEnd = SessionCommand("com.pbm.player.MOVE_QUEUE_ENTRIES_TO_END", Bundle.EMPTY)
+    val remove = SessionCommand("com.pbm.player.REMOVE_QUEUE_ENTRIES", Bundle.EMPTY)
     val clear = SessionCommand("com.pbm.player.CLEAR_QUEUE", Bundle.EMPTY)
     val seek = SessionCommand("com.pbm.player.SEEK_QUEUE_ENTRY", Bundle.EMPTY)
 
@@ -34,6 +36,7 @@ internal object QueueCommands {
     const val TRACKS = "tracks"
     const val FRONT = "front"
     const val ENTRY = "entry"
+    const val ENTRIES = "entries"
     const val DESTINATION = "destination"
 
     fun enqueueArgs(track: Track, atFront: Boolean) = Bundle().apply {
@@ -93,6 +96,7 @@ internal class ManualQueue(
         if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
             .add(QueueCommands.add).add(QueueCommands.addAll).add(QueueCommands.move).add(QueueCommands.moveContext)
+            .add(QueueCommands.moveHistory).add(QueueCommands.moveToEnd)
             .add(QueueCommands.remove).add(QueueCommands.clear).add(QueueCommands.seek).build()
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
     }
@@ -125,13 +129,17 @@ internal class ManualQueue(
                 val to = pendingIndexOf(args.getString(QueueCommands.DESTINATION))
                 if (from != null && to != null && from != to) player.moveMediaItem(from, to)
             }
-            QueueCommands.remove.customAction -> pendingIndexOf(args.getString(QueueCommands.ENTRY))?.let(player::removeMediaItem)
+            QueueCommands.remove.customAction, QueueCommands.moveToEnd.customAction -> editEntries(
+                args.getStringArrayList(QueueCommands.ENTRIES).orEmpty().toSet(),
+                moveToEnd = customCommand == QueueCommands.moveToEnd,
+            )
             QueueCommands.clear.customAction -> {
                 history.clear()
-                removeRequests(pendingIndices())
+                removeItemsAt(pendingIndices())
             }
             QueueCommands.seek.customAction -> args.getString(QueueCommands.ENTRY)?.let(::seekToEntry)
             QueueCommands.moveContext.customAction -> moveContext(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
+            QueueCommands.moveHistory.customAction -> history.move(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
             else -> return super.onCustomCommand(session, controller, customCommand, args)
         }
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -158,7 +166,7 @@ internal class ManualQueue(
             val item = player.getMediaItemAt(index)
             if (item.occurrenceId(index) == id) {
                 val target = index - passedRequests.count { it < index }
-                removeRequests(passedRequests)
+                removeItemsAt(passedRequests)
                 player.seekTo(target, 0L)
                 return
             }
@@ -166,14 +174,44 @@ internal class ManualQueue(
         }
     }
 
-    private fun removeRequests(indices: List<Int>) {
-        val first = indices.minOrNull() ?: return
-        val last = indices.max()
-        if (last - first + 1 == indices.size) {
-            // The aligned request block can be retired in one playlist edit.
-            player.removeMediaItems(first, last + 1)
-        } else {
-            indices.sortedDescending().forEach(player::removeMediaItem)
+    private fun editEntries(entryIds: Set<String>, moveToEnd: Boolean) {
+        if (entryIds.isEmpty() || player.currentMediaItem == null) return
+        val indices = mutableListOf<Int>()
+        val items = mutableListOf<MediaItem>()
+        if (moveToEnd) {
+            for (visit in history.visits.value) {
+                if (visit.entryId in entryIds) items.add(visit.track.toMediaItem(visit.entryId))
+            }
+        }
+        for (index in player.upcomingIndices()) {
+            val item = player.getMediaItemAt(index)
+            val id = item.occurrenceId(index)
+            if (id !in entryIds) continue
+            if (moveToEnd) {
+                val request = if (item.queueEntryId != null) item else item.toTrack()?.toMediaItem(id)
+                if (request == null) continue
+                items.add(request)
+            }
+            indices.add(index)
+        }
+        // Current is excluded by upcomingIndices, even when repeat-all wraps around it.
+        removeItemsAt(indices)
+        if (items.isNotEmpty()) {
+            val after = pendingIndices().lastOrNull() ?: player.currentMediaItemIndex
+            player.addMediaItems(after + 1, items)
+        }
+        // Schedule the updated playlist before dropping history rows that were moved into it.
+        history.remove(entryIds)
+    }
+
+    private fun removeItemsAt(indices: List<Int>) {
+        val sorted = indices.sortedDescending()
+        var offset = 0
+        while (offset < sorted.size) {
+            val endExclusive = sorted[offset] + 1
+            var first = sorted[offset++]
+            while (offset < sorted.size && sorted[offset] == first - 1) first = sorted[offset++]
+            player.removeMediaItems(first, endExclusive)
         }
     }
 

@@ -215,9 +215,10 @@ class PlaybackService : MediaSessionService() {
         } else {
             player.currentMediaItemIndex
         }
+        val item = player.getMediaItemAt(index)
         queueStore.savePosition(
-            mediaId = player.getMediaItemAt(index).mediaId,
-            entryId = player.getMediaItemAt(index).queueEntryId,
+            mediaId = item.mediaId,
+            entryId = item.queueEntryId ?: item.contextEntryId,
             index = index,
             positionMs = if (ended) 0L else player.currentPosition,
             shuffle = player.shuffleModeEnabled,
@@ -234,7 +235,12 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             val (saved, savedHistory) = queueFileScope.async {
                 val queue = queueStore.load()
-                queue to if (queue == null) emptyList() else queueStore.loadHistory()
+                val visits = if (queue == null) emptyList() else {
+                    // A move or replay can save the playlist before its history file is updated.
+                    val requests = queue.entryIds.values.toHashSet()
+                    queueStore.loadHistory().filterNot { it.entryId in requests }
+                }
+                queue to visits
             }.await()
             history.restore(savedHistory)
             saveHistoryJob = queueFileScope.launch {

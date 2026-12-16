@@ -97,8 +97,12 @@ interface PlayerActions {
     }
     fun moveQueued(entryId: String, toEntryId: String) {}
     fun moveContext(entryId: String, toEntryId: String) {}
+    fun moveHistory(entryId: String, toEntryId: String) {}
     fun skipToQueueEntry(entryId: String) {}
-    fun removeQueued(entryId: String) {}
+    /** Removes any selected history or upcoming occurrences that are still editable. */
+    fun removeQueueEntries(entryIds: Set<String>) {}
+    /** Moves selected occurrences to the end of the manual requests in their displayed order. */
+    fun moveQueueEntriesToEnd(entryIds: Set<String>) {}
     fun clearQueue() {}
     /** Stops playback and clears the current song, its playback context, and all requests. */
     fun dismissPlayback() {}

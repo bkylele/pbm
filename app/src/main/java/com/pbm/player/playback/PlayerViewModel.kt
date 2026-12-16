@@ -176,6 +176,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun moveContext(entryId: String, toEntryId: String) = move(QueueCommands.moveContext, entryId, toEntryId)
 
+    override fun moveHistory(entryId: String, toEntryId: String) = move(QueueCommands.moveHistory, entryId, toEntryId)
+
     private fun move(command: SessionCommand, entryId: String, toEntryId: String) = withController {
         it.sendCustomCommand(command, Bundle().apply {
             putString(QueueCommands.ENTRY, entryId)
@@ -183,8 +185,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         })
     }
 
-    override fun removeQueued(entryId: String) = withController {
-        it.sendCustomCommand(QueueCommands.remove, Bundle().apply { putString(QueueCommands.ENTRY, entryId) })
+    override fun removeQueueEntries(entryIds: Set<String>) = editQueueEntries(QueueCommands.remove, entryIds)
+
+    override fun moveQueueEntriesToEnd(entryIds: Set<String>) = editQueueEntries(QueueCommands.moveToEnd, entryIds)
+
+    private fun editQueueEntries(command: SessionCommand, entryIds: Set<String>) {
+        if (entryIds.isEmpty()) return
+        withController {
+            it.sendCustomCommand(command, Bundle().apply {
+                putStringArrayList(QueueCommands.ENTRIES, ArrayList(entryIds))
+            })
+        }
     }
 
     override fun skipToQueueEntry(entryId: String) = withController {
