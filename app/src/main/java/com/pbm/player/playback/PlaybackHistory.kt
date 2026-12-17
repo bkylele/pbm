@@ -58,6 +58,12 @@ internal class PlaybackHistory {
         _visits.value = HistorySnapshot.of(changed)
     }
 
+    fun insert(visit: HistoryVisit, index: Int) {
+        val changed = _visits.value.toMutableList()
+        changed.add(index, visit)
+        _visits.value = HistorySnapshot.of(changed)
+    }
+
     fun remove(entryIds: Set<String>) {
         val current = _visits.value
         val remaining = current.filterNot { it.entryId in entryIds }

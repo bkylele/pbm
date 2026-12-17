@@ -28,6 +28,8 @@ internal object QueueCommands {
     val moveContext = SessionCommand("com.pbm.player.MOVE_CONTEXT", Bundle.EMPTY)
     val moveHistory = SessionCommand("com.pbm.player.MOVE_HISTORY", Bundle.EMPTY)
     val moveToEnd = SessionCommand("com.pbm.player.MOVE_QUEUE_ENTRIES_TO_END", Bundle.EMPTY)
+    val transfer = SessionCommand("com.pbm.player.MOVE_QUEUE_ENTRY_TO_SECTION", Bundle.EMPTY)
+    val queueEntry = SessionCommand("com.pbm.player.QUEUE_ENTRY", Bundle.EMPTY)
     val remove = SessionCommand("com.pbm.player.REMOVE_QUEUE_ENTRIES", Bundle.EMPTY)
     val clear = SessionCommand("com.pbm.player.CLEAR_QUEUE", Bundle.EMPTY)
     val seek = SessionCommand("com.pbm.player.SEEK_QUEUE_ENTRY", Bundle.EMPTY)
@@ -38,6 +40,8 @@ internal object QueueCommands {
     const val ENTRY = "entry"
     const val ENTRIES = "entries"
     const val DESTINATION = "destination"
+    const val SECTION = "section"
+    const val AFTER = "after"
 
     fun enqueueArgs(track: Track, atFront: Boolean) = Bundle().apply {
         putString(TRACK, listOf(track).toJsonArray().toString())
@@ -97,6 +101,7 @@ internal class ManualQueue(
         val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
             .add(QueueCommands.add).add(QueueCommands.addAll).add(QueueCommands.move).add(QueueCommands.moveContext)
             .add(QueueCommands.moveHistory).add(QueueCommands.moveToEnd)
+            .add(QueueCommands.transfer).add(QueueCommands.queueEntry)
             .add(QueueCommands.remove).add(QueueCommands.clear).add(QueueCommands.seek).build()
         return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
     }
@@ -140,6 +145,16 @@ internal class ManualQueue(
             QueueCommands.seek.customAction -> args.getString(QueueCommands.ENTRY)?.let(::seekToEntry)
             QueueCommands.moveContext.customAction -> moveContext(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
             QueueCommands.moveHistory.customAction -> history.move(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
+            QueueCommands.transfer.customAction -> {
+                val id = args.getString(QueueCommands.ENTRY)
+                val section = QueueSection.entries.firstOrNull { it.name == args.getString(QueueCommands.SECTION) }
+                if (id != null && section != null) {
+                    transfer(id, section, args.getString(QueueCommands.DESTINATION), args.getBoolean(QueueCommands.AFTER))
+                }
+            }
+            QueueCommands.queueEntry.customAction -> args.getString(QueueCommands.ENTRY)?.let {
+                queueEntry(it, args.getBoolean(QueueCommands.FRONT))
+            }
             else -> return super.onCustomCommand(session, controller, customCommand, args)
         }
         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -219,6 +234,85 @@ internal class ManualQueue(
             var first = sorted[offset++]
             while (offset < sorted.size && sorted[offset] == first - 1) first = sorted[offset++]
             player.removeMediaItems(first, endExclusive)
+        }
+    }
+
+    private fun queueEntry(id: String, atFront: Boolean) {
+        val currentIndex = player.currentMediaItemIndex
+        val current = player.currentMediaItem ?: return
+        if (id == current.occurrenceId(currentIndex)) {
+            val after = if (atFront) currentIndex else pendingIndices().lastOrNull() ?: currentIndex
+            current.toTrack()?.let { player.addMediaItem(after + 1, it.toMediaItem(UUID.randomUUID().toString())) }
+        } else {
+            transfer(id, QueueSection.UpNext, anchorId = null, after = !atFront)
+        }
+    }
+
+    private fun transfer(id: String, section: QueueSection, anchorId: String?, after: Boolean) {
+        if (player.currentMediaItem == null || id == anchorId) return
+        val played = history.visits.value
+        val visit = played.firstOrNull { it.entryId == id }
+        val upcoming = player.upcomingIndices()
+        val from = if (visit == null) upcoming.firstOrNull { player.getMediaItemAt(it).occurrenceId(it) == id } else null
+        if (visit == null && from == null) return
+
+        if (section == QueueSection.Played) {
+            if (visit != null) return // Within-section dragging uses the history reorder command.
+            val index = if (anchorId == null) {
+                if (after) played.size else 0
+            } else {
+                val anchor = played.indexOfFirst { it.entryId == anchorId }
+                if (anchor < 0) return
+                anchor + if (after) 1 else 0
+            }
+            val nativeIndex = checkNotNull(from)
+            val track = player.getMediaItemAt(nativeIndex).toTrack() ?: return
+            player.removeMediaItem(nativeIndex)
+            history.insert(HistoryVisit(id, id, track), index)
+            return
+        }
+
+        val manual = section == QueueSection.UpNext
+        val candidates = upcoming.filter { index ->
+            index != from && (player.getMediaItemAt(index).queueEntryId != null) == manual
+        }
+        val anchor = if (anchorId == null) {
+            if (after) candidates.lastOrNull() else candidates.firstOrNull()
+        } else {
+            candidates.firstOrNull { player.getMediaItemAt(it).occurrenceId(it) == anchorId } ?: return
+        }
+        val reference = anchor ?: (if (manual) null else pendingIndices().lastOrNull()) ?: player.currentMediaItemIndex
+        val placeAfter = anchor == null || after
+        val boundary = reference + if (placeAfter) 1 else 0
+        val destination = boundary - if (from != null && from < boundary) 1 else 0
+
+        // ExoPlayer publishes timeline changes inline. Align requests once, after the
+        // occurrence has its final tag, position, and shuffle order.
+        aligning = true
+        try {
+            if (from == null) {
+                val track = checkNotNull(visit).track
+                val item = if (manual) track.toMediaItem(entryId = id) else track.toMediaItem(contextEntryId = id)
+                player.addMediaItem(destination, item)
+            } else {
+                val item = player.getMediaItemAt(from)
+                if (if (manual) item.queueEntryId == null else item.contextEntryId == null) {
+                    player.replaceMediaItem(from, item.withOccurrenceId(id, manual))
+                }
+                if (from != destination) player.moveMediaItem(from, destination)
+            }
+            if (!manual && player.shuffleModeEnabled) {
+                val adjusted = reference - if (from != null && from < reference) 1 else 0
+                val referenceIndex = adjusted + if (destination <= adjusted) 1 else 0
+                val order = player.currentTimeline.playOrder(shuffled = true).toMutableList()
+                order.remove(destination)
+                order.add(order.indexOf(referenceIndex) + if (placeAfter) 1 else 0, destination)
+                player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
+            }
+            if (visit != null) history.remove(setOf(id))
+            alignPending()
+        } finally {
+            aligning = false
         }
     }
 

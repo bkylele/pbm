@@ -49,7 +49,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +72,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
@@ -80,7 +80,6 @@ import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
-import com.pbm.player.playback.RepeatMode
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.PreloadPlayerArtwork
@@ -117,6 +116,8 @@ fun NowPlayingScreen(
     showTrackDetails: Boolean = true,
     onOpenQueue: () -> Unit = {},
     relativeSeeking: Boolean = false,
+    tabletopFold: IntRect? = null,
+    tabletopQueue: (@Composable () -> Unit)? = null,
 ) {
     val surface = MaterialTheme.colorScheme.surface
     val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
@@ -130,8 +131,8 @@ fun NowPlayingScreen(
             )
         }
     }
-    val screenOffset = rememberDragOffset()
-    val closes = gestures.nowPlayingSwipeDown == PlayerGestureAction.ClosePlayer
+    val screenOffset = key(tabletopFold != null) { rememberDragOffset() }
+    val closes = tabletopFold == null && gestures.nowPlayingSwipeDown == PlayerGestureAction.ClosePlayer
     // Like Spotify and YouTube Music, the screen takes on the artwork's color, fading from one
     // song's color to the next. Read only while drawing, so the fade doesn't recompose the screen.
     val artworkColor = rememberArtworkColor(state.currentArtwork ?: state.artworkUri)
@@ -140,25 +141,45 @@ fun NowPlayingScreen(
         animationSpec = tween(COLOR_FADE_MS),
         label = "nowPlayingTint",
     )
-    Column(
-        modifier = modifier
-            // Before the layer: the drag must be measured in the screen's own, unmoved coordinates.
-            .verticalSwipe(
-                offset = screenOffset,
-                thresholdFraction = CLOSE_DRAG_FRACTION,
-                onSwipeDown = if (gestures.nowPlayingSwipeDown == PlayerGestureAction.None) null else {
-                    { onAction(gestures.nowPlayingSwipeDown) }
-                },
-                exitOnSwipeDown = closes,
-            )
-            .graphicsLayer { translationY = screenOffset.value }
-            .fillMaxSize()
-            .background(surface)
-            .drawBehind {
-                drawRect(Brush.verticalGradient(listOf(tint.value.copy(alpha = TINT_ALPHA), surface)))
-            }
-            .safeDrawingPadding(),
-    ) {
+    val swipeDown = gestures.nowPlayingSwipeDown.takeIf {
+        it != PlayerGestureAction.None && (tabletopFold == null || tabletopQueue == null)
+    }
+    val screenModifier = modifier
+        // Measure a swipe in the screen's own coordinates. Keep both panes anchored to the hinge.
+        .verticalSwipe(
+            offset = screenOffset,
+            thresholdFraction = CLOSE_DRAG_FRACTION,
+            onSwipeDown = swipeDown?.let { action -> { onAction(action) } },
+            exitOnSwipeDown = closes,
+        )
+        .then(if (tabletopFold == null) Modifier.graphicsLayer { translationY = screenOffset.value } else Modifier)
+        .fillMaxSize()
+        .background(surface)
+        .drawBehind {
+            drawRect(Brush.verticalGradient(listOf(tint.value.copy(alpha = TINT_ALPHA), surface)))
+        }
+        .safeDrawingPadding()
+
+    if (tabletopFold != null) {
+        TabletopNowPlaying(
+            fold = tabletopFold,
+            state = state,
+            actions = actions,
+            gestures = gestures,
+            onAction = onAction,
+            onCollapse = onCollapse,
+            onOpenQueue = onOpenQueue,
+            showArtwork = showArtwork,
+            showTrackDetails = showTrackDetails,
+            relativeSeeking = relativeSeeking,
+            topBarActions = topBarActions,
+            queue = tabletopQueue,
+            modifier = screenModifier,
+        )
+        return
+    }
+
+    Column(modifier = screenModifier) {
         NowPlayingTopBar(
             onCollapse = onCollapse,
             showClose = buttons.nowPlayingClose,
@@ -238,7 +259,7 @@ private fun QueueEntry.toCover() = Cover(entryId, artwork)
 
 /** Keeps the covers at fixed page positions with one shared scroll offset. */
 @Composable
-private fun NowPlayingArtwork(
+internal fun NowPlayingArtwork(
     state: PlayerUiState,
     gestures: PlayerGestures,
     onAction: (PlayerGestureAction) -> Unit,
@@ -488,11 +509,16 @@ private fun NowPlayingDetails(
             TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
             Spacer(Modifier.size(16.dp))
         }
-        key(state.currentEntryId ?: state.currentTrackId) {
-            SeekBar(state.positionMs, state.durationMs, actions::seekTo, relativeSeeking = relativeSeeking)
-        }
+        NowPlayingSeekBar(state, actions, relativeSeeking)
         Spacer(Modifier.size(8.dp))
         PlayerControlsRow(state, actions, buttons = buttons, onOpenQueue = onOpenQueue)
+    }
+}
+
+@Composable
+internal fun NowPlayingSeekBar(state: PlayerUiState, actions: PlayerActions, relativeSeeking: Boolean) {
+    key(state.currentEntryId ?: state.currentTrackId) {
+        SeekBar(state.positionMs, state.durationMs, actions::seekTo, relativeSeeking = relativeSeeking)
     }
 }
 

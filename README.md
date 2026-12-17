@@ -38,7 +38,7 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   sorted by date added, year, or artist counts, drag the
   scrollbar to preview the date, year, or count. Album and artist detail pages
   also have a proportional scrollbar.
-- **A clean player**: Now Playing shows only shuffle and repeat (no close arrow,
+- **A clean player**: Standard Now Playing shows only shuffle and repeat (no close arrow,
   play/pause or skip buttons) and the mini player no skip button; the gestures
   below do their jobs, and screen readers still get them as actions. Each button
   can be turned back on in `PlayerButtons`.
@@ -46,7 +46,9 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   press and hold to open the artist, swipe left/right for the next/previous
   song; swipe Now Playing down to close it; on the mini player, swipe up to open
   the player, left/right to skip, or down to dismiss it and clear playback.
-  The list is visible behind the floating card as it moves.
+  The list is visible behind the floating card as it moves. Use **Settings →
+  Gestures** to change gesture actions, including seeking 10 seconds forward
+  or backward.
 - **Motion**: Now Playing slides up and back down. Back reverses the opening
   slide and fade for detail and settings pages, including while a page is still
   opening. The predictive Back gesture follows the same animation. The artwork
@@ -75,17 +77,30 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   bar to move relative to the current playback position. It is off by default.
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaSessionService`).
-- Tap an upcoming or previously played song in the queue to jump to it. Drag
-  handles reorder songs within a section, and the remove button drops a row.
-  Long-press to select songs across sections and remove them or move them to
-  the end of **Up next**, in display order. The current song stays fixed.
-  **Clear** forgets played songs and pending requests while the selected
-  playlist continues.
+- **Queue jumps.** Tap an upcoming row to put the current song and every
+  skipped row into **Played** in playback order. Skipped requests are consumed.
+  Tap farther back in **Played** to replay the selected row and put every
+  intervening row and the outgoing current song at the front of **Up next**
+  as one-time requests. Older history and existing requests keep their order.
+- **Queue editing.** Drag handles to reorder rows or move them between
+  **Played**, **Up next**, and **Then from**, including empty sections.
+  **Current** stays pinned. Swipe left to move a row to the back of
+  **Up next** or right to move it to the front. Swiping **Current** adds a
+  copy. Both swipes can be changed in **Settings → Gestures**. Long-press to
+  select rows across sections and remove them or move them to the back of
+  **Up next** in display order. **Clear** forgets played songs and pending
+  requests while the selected playlist continues.
 - Pauses when headphones are unplugged; skips files that fail to play.
 - Remembers the queue, position, shuffle (including the shuffled order) and
   repeat, and restores them (paused) when the app is opened again, even after
   Android killed it.
-- Portrait and landscape layouts for the Now Playing screen.
+- **Tabletop Now Playing.** Half-open a supported foldable in landscape with
+  the fold horizontal. The upper pane shows artwork on the left and the title,
+  artist, and next song on the right. All controls are below the fold, including
+  the seek bar, shuffle, repeat, 10-second seek buttons, and a dedicated queue
+  button. The queue opens in the lower pane. Fully opening or closing the
+  device, or rotating to portrait, restores the standard layout when the app
+  is visible. The split follows [YouTube's Flex mode on Samsung foldables](https://www.samsung.com/us/support/answer/ANS10013198/).
 
 On the Songs tab, tap the first song to start the list or use **Shuffle**.
 Tapping a song keeps the current shuffle setting. The **Play** button on album
@@ -123,7 +138,11 @@ generated covers (placeholder artwork where a song has none).
 | --- | --- |
 | <img src="docs/screenshots/queue.png" width="240"> | <img src="docs/screenshots/queue_selection.png" width="240"> |
 
-<img src="docs/screenshots/now_playing_landscape.png" width="520">
+| Now playing in landscape | Now playing in tabletop posture |
+| --- | --- |
+| <img src="docs/screenshots/now_playing_landscape.png" width="520"> | <img src="docs/screenshots/now_playing_tabletop.png" width="520"> |
+
+[Tabletop queue screenshot](docs/screenshots/now_playing_tabletop_queue.png)
 
 ## Build and run
 
@@ -226,7 +245,8 @@ ui/
   library/               LibraryViewModel, LibraryUiState, LibraryScreen (tabs),
                          AlbumScreen, ArtistScreen, TrackRow, AlbumCard,
                          ArtistRow, SortButton, LibraryLabels
-  player/                MiniPlayer, NowPlayingScreen, QueueSheet, PlayerControls, SeekBar,
+  player/                MiniPlayer, NowPlayingScreen, TabletopNowPlaying,
+                         QueueSheet, PlayerControls, SeekBar,
                          PlayerGestures (which gesture does what, swipe helpers)
   settings/              settings screens and persisted player preferences
   components/            Artwork (any image model -> picture or placeholder),
@@ -247,10 +267,19 @@ Data flows one way: view models expose a `StateFlow` of an immutable UI state;
 screens are stateless composables that receive that state and report events
 through callbacks or `PlayerActions`. The UI never touches Media3 directly; it
 talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
-Queue edits use occurrence IDs so multiple copies of a song stay distinguishable.
-Upcoming edits update Media3's playlist, which keeps transport, shuffle, and
-repeat on the same playback order. Played rows are stored as editable history
-and supply the replay order when tapped.
+Media3's playlist is authoritative for upcoming playback. Stable occurrence
+IDs in media item tags distinguish duplicate songs. Edits update the playlist
+in place to preserve the current media source and its buffered data while
+keeping transport, shuffle, and repeat on the same order. Editable played
+history supplies the replay order. A tap on the immediately preceding row can
+use Media3's native backward seek when history matches the native order and
+the request queue is empty. Longer rewinds schedule the intervening rows as
+one-time requests ahead of existing requests.
+
+Tabletop Now Playing uses the window bounds of the horizontal folding feature
+reported as `HALF_OPENED` by Jetpack WindowManager in landscape. The hinge
+bounds place both panes and keep the open queue below the fold.
+[Android Developers' guide to foldable postures](https://developer.android.com/develop/adaptive-apps/guides/foldables/learn-about-foldables)
 
 `LibraryViewModel` keeps the scanned songs and the sort orders as its input and
 derives everything the screens show from them: grouping and sorting run on a
@@ -293,9 +322,18 @@ background thread, and only again when the songs or a sort order change.
 - `PlayerViewModelTest`: the view model driving the real service through a real
   `MediaController` (commands queued before connecting, Play vs. Shuffle, both
   shuffle queue behaviors, occurrence-specific edits in a 3,200-song queue,
-  replay of edited history, and state mirrored back to the UI).
-- `QueueSheetTest`: drag and remove actions for history and playlist rows,
-  long-press selection across sections, and move, remove, and cancel actions.
+  ordered forward jumps and rewinds, 10-second seeks, transfers and duplicates
+  in a 3,201-song library with shuffle and repeat, and state mirrored back to
+  the UI).
+- `ManualQueueTest` covers replay order after a history jump in shuffle and
+  reuse of the request index during skips and source updates.
+- `QueueSheetTest` covers reordering, dragging across **Current** and into
+  empty sections, edge scrolling in the embedded queue, queue-row swipes
+  and rebinding, removals, and selection across sections.
+- `GestureSettingsTest` covers separate queue swipe bindings, persistence,
+  and both 10-second seek actions. `TabletopFoldTest` checks the landscape,
+  horizontal, half-open requirements and fold bounds, including a crease
+  without a gap.
 - `DetailTrackSelectionTest`: album and artist song selection, action ordering,
   and cancellation. `TrackRowGestureTest` also checks the square swipe reveal.
 - `FolderTrackSourceTest`: the real folder scan against an in-memory document
@@ -317,10 +355,10 @@ background thread, and only again when the songs or a sort order change.
   mini-player drag, mini-player dismissal, playback settings, and queue confirmations.
 - `MenuTransitionsTest`: captures opening and Back through a real `NavHost`
   and compares the slide and fade frame by frame in reverse order.
-- `ScreenRenderTest`: renders every screen (tabs, sort menu, fast scrolling,
-  album, artist, mini player, now playing, queue selection) with Robolectric, checks the controls
-  are wired, and writes screenshots to `app/build/screenshots/` so UI changes can
-  be eyeballed without a device.
+- `ScreenRenderTest` renders the screens with Robolectric and writes images
+  to `app/build/screenshots/`. It checks tabletop artwork and track details
+  above the hinge, controls and queue below it, 10-second seek buttons, and
+  the return to the standard layout.
 
 ## TODO
 
@@ -357,6 +395,12 @@ Reported on a phone with a 2000+ song library.
   has an optional relative mode.
 - [x] **Edit the playback queue.** Reorder or remove played and upcoming rows,
   and move or remove a multi-selection.
+- [x] **Keep queue order on jumps.** Record skipped rows in **Played** on
+  forward jumps and replay intervening rows from **Up next** on rewinds.
+- [x] **Transfer and swipe queue rows.** Drag between all three editable
+  sections and configure both queue-row swipes.
+- [x] **Tabletop playback on foldables.** Keep artwork and track details above
+  the fold and transport, 10-second seek, and queue below it.
 - [x] **Show the active sort in the fast scroller.** Date, year, and count sorts
   use a proportional thumb and matching preview. The alphabet changes direction
   with the text sort.
@@ -400,9 +444,8 @@ Reported on a phone with a 2000+ song library.
 
 ### Look and feel
 
-- [ ] **Gesture settings.** Let the user choose what each player gesture does.
-  Start here: `PlayerGestures` (pass a different value to `MusicApp`'s
-  `playerGestures`); the actions are `PlayerGestureAction`.
+- [x] **Gesture settings.** Choose what each configurable gesture does,
+  including queue-row swipes and 10-second seek actions.
 - [ ] **Button settings.** Let the user show Now Playing's close arrow,
   play/pause and skip buttons, and the mini player's skip button again. Start
   here: `PlayerButtons` (`MusicApp`'s `playerButtons`; `PlayerButtons.All` shows
@@ -421,7 +464,7 @@ Reported on a phone with a 2000+ song library.
 
 ### Playback
 
-- [ ] **New player commands** (edit the queue, play next, playback speed).
+- [ ] **Playback speed.**
   Start here: add the command to `PlayerActions`, implement it in
   `PlayerViewModel`, and expose any new state in `PlayerUiState`.
 - [ ] **Remember more playback state** (speed, sleep timer…).
@@ -448,8 +491,9 @@ Reported on a phone with a 2000+ song library.
   signing" above). Until then releases carry a debug-signed APK, and CI makes a
   new debug key each run, so a newer build can't install over an older one.
 - [ ] **Finish testing on a real device.** Most of the manual checklist below
-  passed with v0.1.0. Still untested: unplugging headphones while playing
-  (item 7) and adding a song, then Rescan (item 9).
+  passed with v0.1.0. Check unplugging headphones while playing (item 7),
+  adding and rescanning a song (item 9), the queue and gesture changes
+  (items 22–24), and tabletop posture on a foldable (item 25).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears the one remaining lint warning.
   Start here: `app/build.gradle.kts`.
@@ -519,8 +563,28 @@ Reported on a phone with a 2000+ song library.
     selection of songs, and watch the confirmation appear and dismiss each time.
 21. Pause from the artwork, transport button, and notification. The pause badge
     persists. Resume and check that the play badge fades away.
-22. Open the queue with played songs, requests, and playlist tracks. Drag in
-    each section, including near the viewport edges, and remove a played and an
-    upcoming playlist row. Long-press to select several rows across sections.
-    Try Cancel, Remove, and Move to end, and check that the current song and its
-    position stay fixed. Tap a reordered played row to replay from that point.
+22. Open the queue with played songs, requests, and playlist tracks. Drag
+    between **Played**, **Up next**, and **Then from**, including onto an
+    empty section and near the viewport edges. Check that **Current** stays
+    pinned and playback continues from its current position. Long-press to
+    select rows across sections and try Cancel, Remove, and Move to end.
+23. In a playlist with several queued requests, jump forward across multiple
+    rows. Check that **Played** shows the outgoing song followed by each
+    bypassed row in playback order and that passed requests disappear from
+    **Up next**. Add another request and tap an older **Played** row. Check that
+    the intervening rows and outgoing song appear in order ahead of the
+    existing request, and that older history stays in **Played**. Check that
+    playback resumes the selected playlist after these requests.
+24. Queue the same song twice. Swipe one occurrence left and right to move it
+    to the back and front, then swipe **Current** to add a copy. Change a queue
+    swipe in **Settings → Gestures**, try it on a queue row, and reopen the app
+    to check the saved binding. Bind the two 10-second seek actions and try
+    both, including near the start and end of a track.
+25. On a foldable, open Now Playing, rotate to landscape, and half-open the
+    device with the fold horizontal. Check for artwork on the upper left and
+    the title, artist, and next song on the upper right. Use the seek bar,
+    shuffle, repeat, transport, and both 10-second seek buttons below the
+    fold. Open and scroll the queue and check that it stays below the fold
+    and the artwork stays visible. Fully open the device, rotate to portrait,
+    and close the device. Check at each change that the standard player
+    returns whenever the app is visible outside tabletop posture.

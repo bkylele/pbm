@@ -237,8 +237,8 @@ class PlaybackService : MediaSessionService() {
                 val queue = queueStore.load()
                 val visits = if (queue == null) emptyList() else {
                     // A move or replay can save the playlist before its history file is updated.
-                    val requests = queue.entryIds.values.toHashSet()
-                    queueStore.loadHistory().filterNot { it.entryId in requests }
+                    val nativeIds = (queue.entryIds.values + queue.contextEntryIds.values).toHashSet()
+                    queueStore.loadHistory().filterNot { it.entryId in nativeIds }
                 }
                 queue to visits
             }.await()

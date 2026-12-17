@@ -206,7 +206,7 @@ fun PlayerControlsRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            UpNextLabel(state, onOpenQueue, Modifier.weight(1f))
+            UpNextLabel(state, Modifier.weight(1f), onOpenQueue)
             ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
             RepeatButton(state.repeatMode, actions::cycleRepeatMode)
         }
@@ -224,9 +224,10 @@ fun PlayerControlsRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UpNextLabel(state: PlayerUiState, onOpenQueue: () -> Unit, modifier: Modifier = Modifier) {
+internal fun UpNextLabel(state: PlayerUiState, modifier: Modifier = Modifier, onOpenQueue: (() -> Unit)? = null) {
     val next = when {
         state.repeatMode == RepeatMode.One -> state.title to state.artist
+        state.next != null -> state.next.title to state.next.artist
         state.queued.isNotEmpty() -> state.queued.first().title to state.queued.first().artist
         state.upcomingContext.isNotEmpty() -> state.upcomingContext.first().title to state.upcomingContext.first().artist
         state.repeatMode == RepeatMode.All -> state.title to state.artist
@@ -241,10 +242,9 @@ private fun UpNextLabel(state: PlayerUiState, onOpenQueue: () -> Unit, modifier:
     Text(
         text = label,
         modifier = modifier
-            .widthIn(min = 140.dp)
-            .clickable(onClick = onOpenQueue)
+            .then(if (onOpenQueue != null) Modifier.widthIn(min = 140.dp).clickable(onClick = onOpenQueue) else Modifier)
             .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 900, spacing = MarqueeSpacing(24.dp))
-            .padding(horizontal = 4.dp, vertical = 10.dp),
+            .then(if (onOpenQueue != null) Modifier.padding(horizontal = 4.dp, vertical = 10.dp) else Modifier),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,

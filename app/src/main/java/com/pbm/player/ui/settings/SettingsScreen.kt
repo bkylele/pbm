@@ -197,6 +197,8 @@ private val gestureOptions = listOf(
     GestureOption("Mini player · swipe up", { it.miniPlayerSwipeUp }, { g, a -> g.copy(miniPlayerSwipeUp = a) }),
     GestureOption("Song row · swipe left", { it.listSwipeLeft }, { g, a -> g.copy(listSwipeLeft = a) }),
     GestureOption("Song row · swipe right", { it.listSwipeRight }, { g, a -> g.copy(listSwipeRight = a) }),
+    GestureOption("Queue row · swipe left", { it.queueSwipeLeft }, { g, a -> g.copy(queueSwipeLeft = a) }),
+    GestureOption("Queue row · swipe right", { it.queueSwipeRight }, { g, a -> g.copy(queueSwipeRight = a) }),
 )
 
 @Composable
@@ -230,6 +232,7 @@ private fun ActionRow(label: String, action: PlayerGestureAction, onSelect: (Pla
     }
 }
 
+@Composable
 private fun PlayerGestureAction.label(): String = when (this) {
     PlayerGestureAction.None -> "None"
     PlayerGestureAction.PlayPause -> "Play / pause"
@@ -241,6 +244,8 @@ private fun PlayerGestureAction.label(): String = when (this) {
     PlayerGestureAction.ClosePlayer -> "Close Now Playing"
     PlayerGestureAction.QueueBack -> "Add to end of queue"
     PlayerGestureAction.QueueFront -> "Play next"
+    PlayerGestureAction.SeekBackTenSeconds -> stringResource(R.string.player_seek_back_ten_seconds)
+    PlayerGestureAction.SeekForwardTenSeconds -> stringResource(R.string.player_seek_forward_ten_seconds)
 }
 
 @Composable

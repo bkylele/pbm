@@ -1,0 +1,202 @@
+package com.pbm.player.ui.player
+
+import android.content.res.Configuration
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.window.layout.DisplayFeature
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import com.pbm.player.R
+import com.pbm.player.playback.PlayerActions
+import com.pbm.player.playback.PlayerUiState
+import kotlin.math.roundToInt
+
+/** The fold or hinge in activity window pixels, present only in landscape tabletop posture. */
+@Composable
+internal fun rememberTabletopFold(): IntRect? {
+    val activity = LocalActivity.current ?: return null
+    val layoutChanges = remember(activity) { WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity) }
+    val layout by layoutChanges.collectAsStateWithLifecycle(initialValue = null)
+    return tabletopFoldBounds(LocalConfiguration.current.orientation, layout?.displayFeatures.orEmpty())
+}
+
+internal fun tabletopFoldBounds(orientation: Int, features: List<DisplayFeature>): IntRect? {
+    if (orientation != Configuration.ORIENTATION_LANDSCAPE) return null
+    return features.filterIsInstance<FoldingFeature>().firstOrNull {
+        it.state == FoldingFeature.State.HALF_OPENED && it.orientation == FoldingFeature.Orientation.HORIZONTAL
+    }?.bounds?.let { IntRect(it.left, it.top, it.right, it.bottom) }
+}
+
+@Composable
+internal fun TabletopNowPlaying(
+    fold: IntRect,
+    state: PlayerUiState,
+    actions: PlayerActions,
+    gestures: PlayerGestures,
+    onAction: (PlayerGestureAction) -> Unit,
+    onCollapse: () -> Unit,
+    onOpenQueue: () -> Unit,
+    showArtwork: Boolean,
+    showTrackDetails: Boolean,
+    relativeSeeking: Boolean,
+    topBarActions: @Composable RowScope.() -> Unit,
+    queue: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    TabletopPanes(
+        fold = fold,
+        modifier = modifier,
+        upper = {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (showArtwork) {
+                    NowPlayingArtwork(
+                        state, gestures, onAction,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        coverModifier = Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true),
+                    )
+                }
+                Column(Modifier.weight(1.3f).verticalScroll(rememberScrollState())) {
+                    if (showTrackDetails) {
+                        TrackInfo(state.title, state.artist, skipDirection = state.skipDirection)
+                        Spacer(Modifier.size(12.dp))
+                    }
+                    UpNextLabel(state)
+                }
+            }
+        },
+        lower = {
+            Box(
+                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (queue != null) {
+                    queue()
+                } else {
+                    TabletopControls(state, actions, onAction, onCollapse, onOpenQueue, relativeSeeking, topBarActions)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun TabletopPanes(
+    fold: IntRect,
+    modifier: Modifier,
+    upper: @Composable () -> Unit,
+    lower: @Composable () -> Unit,
+) {
+    var windowY by remember { mutableIntStateOf(0) }
+    Layout(
+        content = {
+            Box(Modifier.clipToBounds()) { upper() }
+            Box(Modifier.clipToBounds()) { lower() }
+        },
+        // The screen content begins below the status bar in an edge-to-edge activity.
+        modifier = modifier.onGloballyPositioned { windowY = it.localToWindow(Offset.Zero).y.roundToInt() },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val upperHeight = (fold.top - windowY).coerceIn(0, height)
+        val lowerTop = (fold.bottom - windowY).coerceIn(upperHeight, height)
+        val upperPane = measurables[0].measure(Constraints.fixed(width, upperHeight))
+        val lowerPane = measurables[1].measure(Constraints.fixed(width, height - lowerTop))
+        layout(width, height) {
+            upperPane.place(0, 0)
+            lowerPane.place(0, lowerTop)
+        }
+    }
+}
+
+@Composable
+private fun TabletopControls(
+    state: PlayerUiState,
+    actions: PlayerActions,
+    onAction: (PlayerGestureAction) -> Unit,
+    onCollapse: () -> Unit,
+    onOpenQueue: () -> Unit,
+    relativeSeeking: Boolean,
+    topBarActions: @Composable RowScope.() -> Unit,
+) {
+    Column(
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        NowPlayingSeekBar(state, actions, relativeSeeking)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SkipPreviousButton(actions::skipToPrevious)
+            IconButton(onClick = { onAction(PlayerGestureAction.SeekBackTenSeconds) }) {
+                Icon(Icons.Rounded.Replay10, contentDescription = stringResource(R.string.player_seek_back_ten_seconds))
+            }
+            PlayPauseButton(state.isPlaying, actions::togglePlayPause, Modifier.size(56.dp))
+            IconButton(onClick = { onAction(PlayerGestureAction.SeekForwardTenSeconds) }) {
+                Icon(Icons.Rounded.Forward10, contentDescription = stringResource(R.string.player_seek_forward_ten_seconds))
+            }
+            SkipNextButton(actions::skipToNext)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onCollapse) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.player_collapse))
+            }
+            Spacer(Modifier.weight(1f))
+            ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
+            RepeatButton(state.repeatMode, actions::cycleRepeatMode)
+            IconButton(onClick = onOpenQueue) {
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = stringResource(R.string.queue_title))
+            }
+            topBarActions()
+        }
+    }
+}

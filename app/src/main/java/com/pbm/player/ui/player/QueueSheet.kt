@@ -1,5 +1,6 @@
 package com.pbm.player.ui.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,10 +11,14 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
@@ -34,11 +39,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,11 +54,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -70,38 +75,54 @@ import com.pbm.player.data.ArtworkSource
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
+import com.pbm.player.playback.QueueSection
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.library.SwipeableTrackRow
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class QueueGroup(val key: String) {
-    History("history"), Manual("manual"), Context("context");
-
-    fun entries(state: PlayerUiState): List<QueueEntry> = when (this) {
-        History -> state.playbackHistory
-        Manual -> state.queued
-        Context -> state.upcomingContext
-    }
-
-    fun rowKey(entryId: String) = "$key:$entryId"
+private fun QueueSection.entries(state: PlayerUiState): List<QueueEntry> = when (this) {
+    QueueSection.Played -> state.playbackHistory
+    QueueSection.UpNext -> state.queued
+    QueueSection.Playlist -> state.upcomingContext
 }
+
+private data class QueueDrop(val section: QueueSection, val anchor: String?, val after: Boolean)
+
+private data class QueueDrag(
+    val id: String,
+    val origin: QueueSection,
+    val base: Map<QueueSection, List<QueueEntry>>,
+    val grabOffset: Float,
+)
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Unit) {
-    val currentIndex = if (state.playbackHistory.isEmpty()) 0 else state.playbackHistory.size + 1
+fun QueueSheet(
+    state: PlayerUiState,
+    actions: PlayerActions,
+    gestures: PlayerGestures = PlayerGestures(),
+    embedded: Boolean = false,
+    onRowGesture: (QueueEntry, PlayerGestureAction) -> Unit = { _, _ -> },
+    onDismiss: () -> Unit,
+) {
+    val currentIndex = state.playbackHistory.size + 1
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (state.hasTrack) currentIndex else 0)
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var draggingGroup by remember { mutableStateOf<QueueGroup?>(null) }
+    val handles = remember { mutableMapOf<String, LayoutCoordinates>() }
+    val listCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    var drag by remember { mutableStateOf<QueueDrag?>(null) }
     var pointerY by remember { mutableFloatStateOf(0f) }
-    var grabOffset by remember { mutableFloatStateOf(0f) }
-    var lastTarget by remember { mutableStateOf<String?>(null) }
-    var dragStartRows by remember { mutableStateOf(emptyList<QueueEntry>()) }
-    val optimisticRows = remember { mutableStateMapOf<QueueGroup, List<QueueEntry>>() }
+    var drop by remember { mutableStateOf<QueueDrop?>(null) }
+    var canDrop by remember { mutableStateOf(false) }
+    var optimisticRows by remember { mutableStateOf<Map<QueueSection, List<QueueEntry>>?>(null) }
+    val actualRows = remember(state.playbackHistory, state.queued, state.upcomingContext) {
+        QueueSection.entries.associateWith { it.entries(state) }
+    }
+    fun rows(section: QueueSection) = (optimisticRows ?: actualRows).getValue(section)
     var removingIds by remember { mutableStateOf(emptySet<String>()) }
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var requestedEntry by remember { mutableStateOf<QueueEntry?>(null) }
@@ -128,85 +149,107 @@ fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Un
     }
 
     fun updateDragTarget() {
-        val group = draggingGroup ?: return
-        val id = draggingId ?: return
-        val prefix = "${group.key}:"
-        val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-            item.key.toString().startsWith(prefix) &&
-                pointerY >= item.offset && pointerY < item.offset + item.size
-        }?.key?.toString()?.removePrefix(prefix)
-        if (target == null || target == id) {
-            lastTarget = null
-        } else if (target != lastTarget) {
-            lastTarget = target
-            optimisticRows[group]?.let { optimisticRows[group] = it.moveEntry(id, target) }
+        val active = drag ?: return
+        val layout = listState.layoutInfo
+        if (pointerY < layout.viewportStartOffset || pointerY >= layout.viewportEndOffset) {
+            canDrop = false
+            return
         }
-    }
-    val onDragStart: (QueueGroup, String, Float) -> Unit = { group, id, localY ->
-        val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == group.rowKey(id) }
-        if (row != null) {
-            draggingId = id
-            draggingGroup = group
-            dragStartRows = optimisticRows[group] ?: group.entries(state)
-            optimisticRows[group] = dragStartRows
-            pointerY = row.offset + localY
-            grabOffset = localY
-            lastTarget = null
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val target = layout.visibleItemsInfo.firstOrNull { item ->
+            pointerY >= item.offset && pointerY < item.offset + item.size
         }
-    }
-    val onDrag: (QueueGroup, String, Float) -> Unit = { group, id, delta ->
-        if (draggingId == id && draggingGroup == group) {
-            pointerY += delta
-            updateDragTarget()
+        val section = target?.contentType as? QueueSection
+        canDrop = section != null
+        if (target == null || section == null || target.key == active.id) return
+        val anchor = (target.key as String).takeUnless { it in QUEUE_NON_ROW_KEYS }
+        val sourceRow = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == active.id }
+        val after = when {
+            anchor == null -> false
+            sourceRow?.contentType == section -> sourceRow.index < target.index
+            else -> pointerY >= target.offset + target.size / 2f
         }
-    }
-    val onDragEnd: (Boolean) -> Unit = { commit ->
-        val group = draggingGroup
-        val source = draggingId
-        if (group != null && source != null) {
-            val destinationIndex = optimisticRows[group]?.indexOfFirst { it.entryId == source } ?: -1
-            val destination = dragStartRows.getOrNull(destinationIndex)?.entryId
-            if (commit && destination != null && source != destination) {
-                when (group) {
-                    QueueGroup.History -> actions.moveHistory(source, destination)
-                    QueueGroup.Manual -> actions.moveQueued(source, destination)
-                    QueueGroup.Context -> actions.moveContext(source, destination)
-                }
-            } else {
-                optimisticRows[group] = dragStartRows
-            }
+        val destination = QueueDrop(section, anchor, after)
+        if (drop == destination) return
+
+        val source = active.base.getValue(active.origin)
+        val entry = source.firstOrNull { it.entryId == active.id } ?: return
+        val remaining = source.filterNot { it.entryId == active.id }
+        val targetRows = if (section == active.origin) remaining else active.base.getValue(section)
+        val position = if (anchor == null) 0 else {
+            val index = targetRows.indexOfFirst { it.entryId == anchor }
+            if (index < 0) return
+            index + if (after) 1 else 0
         }
-        draggingId = null
-        draggingGroup = null
-        dragStartRows = emptyList()
-        lastTarget = null
+
+        optimisticRows = active.base + (active.origin to remaining) +
+            (section to targetRows.toMutableList().apply { add(position, entry) })
+        drop = destination
     }
 
-    LaunchedEffect(state.playbackHistory, state.queued, state.upcomingContext) {
+    val startDrag by rememberUpdatedState<(String, Float) -> Boolean> { id, y ->
+        val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
+        val section = row?.contentType as? QueueSection
+        if (row != null && section != null && id !in removingIds && selectedIds.isEmpty()) {
+            drag = QueueDrag(id, section, optimisticRows ?: actualRows, y - row.offset)
+            pointerY = y
+            canDrop = true
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            true
+        } else {
+            false
+        }
+    }
+    val dragTo by rememberUpdatedState<(Float) -> Unit> { y ->
+        pointerY = y
+        updateDragTarget()
+    }
+    val endDrag by rememberUpdatedState<(Boolean) -> Unit> { commit ->
+        val active = drag
+        val destination = drop
+        if (active != null && commit && canDrop && destination != null) {
+            if (active.origin == destination.section) {
+                val position = rows(active.origin).indexOfFirst { it.entryId == active.id }
+                val previousId = active.base.getValue(active.origin).getOrNull(position)?.entryId
+                if (previousId != null && previousId != active.id) {
+                    when (active.origin) {
+                        QueueSection.Played -> actions.moveHistory(active.id, previousId)
+                        QueueSection.UpNext -> actions.moveQueued(active.id, previousId)
+                        QueueSection.Playlist -> actions.moveContext(active.id, previousId)
+                    }
+                }
+            } else {
+                actions.moveQueueEntry(active.id, destination.section, destination.anchor, destination.after)
+            }
+        } else if (active != null) {
+            optimisticRows = active.base
+        }
+        drag = null
+        drop = null
+        canDrop = false
+    }
+
+    LaunchedEffect(actualRows, optimisticRows, drag) {
+        val expected = optimisticRows
+        if (drag == null && expected != null) {
+            val caughtUp = expected.all { (section, entries) ->
+                val actual = actualRows.getValue(section)
+                entries.size == actual.size && entries.indices.all { entries[it].entryId == actual[it].entryId }
+            }
+            if (!caughtUp) delay(1_000)
+            optimisticRows = null
+        }
+    }
+    LaunchedEffect(actualRows) {
         if (removingIds.isNotEmpty() || selectedIds.isNotEmpty()) {
-            val present = mutableSetOf<String>()
-            for (group in QueueGroup.entries) group.entries(state).mapTo(present) { it.entryId }
+            val present = actualRows.values.flatten().mapTo(mutableSetOf()) { it.entryId }
             removingIds = removingIds intersect present
             selectedIds = selectedIds intersect present
         }
     }
-    for (group in QueueGroup.entries) {
-        val actual = group.entries(state)
-        val expected = optimisticRows[group]
-        val isDragging = draggingGroup == group
-        LaunchedEffect(actual, expected, isDragging) {
-            if (expected != null && !isDragging) {
-                if (actual != expected) delay(1_000)
-                optimisticRows.remove(group)
-            }
-        }
-    }
     LaunchedEffect(state.currentEntryId) {
-        draggingId = null
-        draggingGroup = null
-        dragStartRows = emptyList()
-        optimisticRows.clear()
+        drag = null
+        drop = null
+        optimisticRows = null
     }
     LaunchedEffect(requestedEntry, state.currentEntryId) {
         val target = requestedEntry ?: return@LaunchedEffect
@@ -218,10 +261,11 @@ fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Un
         }
         requestedEntry = null
     }
-    LaunchedEffect(draggingId) {
-        val edge = with(density) { 64.dp.toPx() }
-        while (draggingId != null) {
+    LaunchedEffect(drag?.id) {
+        val maxEdge = with(density) { 64.dp.toPx() }
+        while (drag != null) {
             val info = listState.layoutInfo
+            val edge = minOf(maxEdge, (info.viewportEndOffset - info.viewportStartOffset) / 3f)
             val scroll = when {
                 pointerY < info.viewportStartOffset + edge -> -((info.viewportStartOffset + edge - pointerY) * 0.18f).coerceAtMost(18f)
                 pointerY > info.viewportEndOffset - edge -> ((pointerY - (info.viewportEndOffset - edge)) * 0.18f).coerceAtMost(18f)
@@ -233,28 +277,48 @@ fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Un
     }
 
     val selecting = selectedIds.isNotEmpty()
-    fun LazyListScope.editableRows(group: QueueGroup) {
-        items(optimisticRows[group] ?: group.entries(state), key = { group.rowKey(it.entryId) }) { entry ->
+    fun swipe(entry: QueueEntry, action: PlayerGestureAction) {
+        when (action) {
+            PlayerGestureAction.QueueFront, PlayerGestureAction.QueueBack -> {
+                actions.queueEntry(entry.entryId, atFront = action == PlayerGestureAction.QueueFront)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            else -> onRowGesture(entry, action)
+        }
+    }
+
+    fun LazyListScope.editableRows(section: QueueSection) {
+        items(rows(section), key = { it.entryId }, contentType = { section }) { entry ->
             val id = entry.entryId
-            val isDragging = draggingId == id && draggingGroup == group
+            val dragged = drag?.takeIf { it.id == id }
             QueueRow(
                 entry = entry,
-                itemModifier = Modifier.zIndex(if (isDragging) 1f else 0f).animateItem(
-                    placementSpec = spring(stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy),
+                itemModifier = Modifier.zIndex(if (dragged != null) 1f else 0f).animateItem(
+                    placementSpec = if (dragged != null) null else spring(
+                        stiffness = Spring.StiffnessHigh, dampingRatio = Spring.DampingRatioNoBouncy,
+                    ),
                 ),
-                display = if (group == QueueGroup.History) QueueRowDisplay.History else QueueRowDisplay.Upcoming,
-                isDragging = isDragging,
+                display = if (section == QueueSection.Played) QueueRowDisplay.History else QueueRowDisplay.Upcoming,
+                isDragging = dragged != null,
                 dragOffsetY = {
-                    val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == group.rowKey(id) }
-                    if (row != null) pointerY - row.offset - grabOffset else 0f
+                    val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
+                    if (row != null && dragged != null) pointerY - row.offset - dragged.grabOffset else 0f
                 },
                 isRemoving = id in removingIds,
                 isSelected = (id in selectedIds).takeIf { selecting },
                 onClick = { clickEntry(entry) },
                 onLongClick = { selectedIds = selectedIds + id },
+                gestures = gestures,
+                onSwipe = { swipe(entry, it) },
             ) {
                 if (!selecting) {
-                    QueueDragHandle(id, group, onDragStart, onDrag, onDragEnd)
+                    DisposableEffect(id) { onDispose { handles.remove(id) } }
+                    Box(
+                        Modifier.size(48.dp).testTag(queueHandleTag(id)).onGloballyPositioned { handles[id] = it },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.DragHandle, contentDescription = stringResource(R.string.queue_reorder))
+                    }
                     IconButton(
                         onClick = { removeWithAnimation(setOf(id)) { actions.removeQueueEntries(setOf(id)) } },
                         enabled = id !in removingIds,
@@ -266,10 +330,7 @@ fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Un
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    val content: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth().padding(start = if (selecting) 4.dp else 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -302,45 +363,100 @@ fun QueueSheet(state: PlayerUiState, actions: PlayerActions, onDismiss: () -> Un
                     },
                     enabled = (state.playbackHistory.isNotEmpty() || state.queued.isNotEmpty()) && removingIds.isEmpty(),
                 ) { Text(stringResource(R.string.queue_clear)) }
+                if (embedded) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.queue_close))
+                    }
+                }
             }
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp).testTag(QUEUE_LIST_TAG),
+            modifier = Modifier.fillMaxWidth().padding(bottom = if (embedded) 0.dp else 24.dp)
+                .testTag(QUEUE_LIST_TAG)
+                .onGloballyPositioned { listCoordinates[0] = it }
+                .pointerInput(Unit) {
+                    // The list keeps the pointer while a lazy row changes sections or scrolls out.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val coordinates = listCoordinates[0] ?: return@awaitEachGesture
+                        val id = handles.entries.firstOrNull { (_, handle) ->
+                            handle.isAttached && coordinates.localBoundingBoxOf(handle, clipBounds = true).contains(down.position)
+                        }?.key ?: return@awaitEachGesture
+                        down.consume()
+                        awaitPointerEvent(PointerEventPass.Main)
+                        val released = withTimeoutOrNull(QUEUE_DRAG_START_DELAY_MS) {
+                            waitForUpOrCancellation()
+                            true
+                        }
+                        if (released == true || !startDrag(id, down.position.y)) return@awaitEachGesture
+                        var commit = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.isConsumed) break
+                                change.consume()
+                                if (!change.pressed) {
+                                        if (change.position != change.previousPosition) dragTo(change.position.y)
+                                    commit = true
+                                    break
+                                }
+                                dragTo(change.position.y)
+                            }
+                        } finally {
+                            endDrag(commit)
+                        }
+                    }
+                },
         ) {
-            if (state.playbackHistory.isNotEmpty()) {
-                item(key = "history_header") { QueueSectionHeader(stringResource(R.string.queue_history)) }
-                editableRows(QueueGroup.History)
+            item(key = "history_header", contentType = QueueSection.Played) {
+                QueueSectionHeader(stringResource(R.string.queue_history))
             }
+            editableRows(QueueSection.Played)
             val currentTrackId = state.currentTrackId
             if (currentTrackId != null) {
                 item(key = "current_header") { QueueSectionHeader(stringResource(R.string.player_now_playing)) }
                 item(key = "current") {
+                    val entry = QueueEntry(
+                        entryId = state.currentEntryId ?: currentTrackId,
+                        trackId = currentTrackId,
+                        title = state.title ?: stringResource(R.string.player_unknown_title),
+                        artist = state.artist,
+                        artwork = state.currentArtwork ?: state.artworkUri?.let(ArtworkSource::ImageFile),
+                    )
                     QueueRow(
-                        entry = QueueEntry(
-                            entryId = state.currentEntryId ?: currentTrackId,
-                            trackId = currentTrackId,
-                            title = state.title ?: stringResource(R.string.player_unknown_title),
-                            artist = state.artist,
-                            artwork = state.currentArtwork ?: state.artworkUri?.let(ArtworkSource::ImageFile),
-                        ),
+                        entry = entry,
                         itemModifier = Modifier.animateItem(),
                         display = QueueRowDisplay.Current,
+                        gestures = gestures,
+                        onSwipe = { swipe(entry, it) },
+                        suppressSwipe = selecting,
                     )
                 }
             }
-            item(key = "manual_header") { QueueSectionHeader(stringResource(R.string.queue_up_next)) }
-            if (state.queued.isEmpty()) item(key = "empty") {
+            item(key = "manual_header", contentType = QueueSection.UpNext) {
+                QueueSectionHeader(stringResource(R.string.queue_up_next))
+            }
+            if (rows(QueueSection.UpNext).isEmpty()) item(key = "empty", contentType = QueueSection.UpNext) {
                 Text(stringResource(R.string.queue_empty), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            editableRows(QueueGroup.Manual)
-            if (state.upcomingContext.isNotEmpty()) {
-                item(key = "context_header") {
-                    QueueSectionHeader(stringResource(R.string.queue_from_context, state.upcomingContextName ?: stringResource(R.string.library_tab_songs)))
-                }
-                editableRows(QueueGroup.Context)
+            editableRows(QueueSection.UpNext)
+            item(key = "context_header", contentType = QueueSection.Playlist) {
+                QueueSectionHeader(stringResource(R.string.queue_from_context, state.upcomingContextName ?: stringResource(R.string.library_tab_songs)))
             }
+            editableRows(QueueSection.Playlist)
         }
+    }
+    if (embedded) {
+        BackHandler(onBack = onDismiss)
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) { content() }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            content = { content() },
+        )
     }
 }
 
@@ -367,6 +483,9 @@ private fun QueueRow(
     isSelected: Boolean? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    gestures: PlayerGestures,
+    onSwipe: (PlayerGestureAction) -> Unit,
+    suppressSwipe: Boolean = false,
     actions: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -388,107 +507,78 @@ private fun QueueRow(
         enter = fadeIn(tween(120)),
         exit = slideOutHorizontally(tween(220)) { it } + shrinkVertically(tween(220)) + fadeOut(tween(160)),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    translationY = if (isDragging) dragOffsetY() else 0f
-                    scaleX = if (isDragging) 1.015f else 1f
-                    scaleY = scaleX
-                    shadowElevation = if (isDragging) 8.dp.toPx() else 0f
-                }
-                .then(when {
-                    display == QueueRowDisplay.Current -> Modifier
-                        .background(colors.primaryContainer)
-                        .semantics(mergeDescendants = true) { stateDescription = currentLabel }
-                    isSelected == true -> Modifier.background(colors.secondaryContainer)
-                    isDragging -> Modifier.background(colors.surfaceContainerHigh)
-                    else -> Modifier
-                })
-                .then(if (isSelected != null) Modifier.semantics { selected = isSelected } else Modifier)
-                .then(
-                    if (onClick != null) Modifier.combinedClickable(
-                        enabled = !isRemoving,
-                        onClickLabel = clickLabel,
-                        onLongClickLabel = selectLabel,
-                        onLongClick = onLongClick,
-                        onClick = onClick,
-                    ) else Modifier,
-                )
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Artwork(
-                model = entry.artwork,
-                modifier = Modifier
-                    .size(48.dp)
-                    .graphicsLayer { alpha = if (display == QueueRowDisplay.History) 0.6f else 1f }
-                    .clip(RoundedCornerShape(6.dp)),
-            )
-            Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = titleColor)
-                entry.artist?.let {
-                    Text(
-                        it,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (display == QueueRowDisplay.Current) titleColor else colors.onSurfaceVariant,
+        val swipesEnabled = !isDragging && !isRemoving
+        SwipeableTrackRow(
+            onSwipeLeft = if (swipesEnabled && gestures.queueSwipeLeft != PlayerGestureAction.None) {
+                { onSwipe(gestures.queueSwipeLeft) }
+            } else null,
+            onSwipeRight = if (swipesEnabled && gestures.queueSwipeRight != PlayerGestureAction.None) {
+                { onSwipe(gestures.queueSwipeRight) }
+            } else null,
+            swipeLeftAction = gestures.queueSwipeLeft,
+            swipeRightAction = gestures.queueSwipeRight,
+            selectionMode = isSelected != null || suppressSwipe,
+        ) { swipeModifier ->
+            Row(
+                swipeModifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        translationY = if (isDragging) dragOffsetY() else 0f
+                        scaleX = if (isDragging) 1.015f else 1f
+                        scaleY = scaleX
+                        shadowElevation = if (isDragging) 8.dp.toPx() else 0f
+                    }
+                    .then(when {
+                        display == QueueRowDisplay.Current -> Modifier
+                            .background(colors.primaryContainer)
+                            .semantics(mergeDescendants = true) { stateDescription = currentLabel }
+                        isSelected == true -> Modifier.background(colors.secondaryContainer)
+                        isDragging -> Modifier.background(colors.surfaceContainerHigh)
+                        else -> Modifier.background(colors.surfaceContainerLow)
+                    })
+                    .then(if (isSelected != null) Modifier.semantics { selected = isSelected } else Modifier)
+                    .then(
+                        if (onClick != null) Modifier.combinedClickable(
+                            enabled = !isRemoving,
+                            onClickLabel = clickLabel,
+                            onLongClickLabel = selectLabel,
+                            onLongClick = onLongClick,
+                            onClick = onClick,
+                        ) else Modifier,
                     )
-                }
-            }
-            if (isSelected == true) {
-                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.padding(horizontal = 12.dp))
-            }
-            actions()
-        }
-    }
-}
-
-@Composable
-private fun QueueDragHandle(
-    entryId: String,
-    group: QueueGroup,
-    onDragStart: (QueueGroup, String, Float) -> Unit,
-    onDrag: (QueueGroup, String, Float) -> Unit,
-    onDragEnd: (Boolean) -> Unit,
-) {
-    val viewConfiguration = LocalViewConfiguration.current
-    val dragViewConfiguration = remember(viewConfiguration) {
-        object : ViewConfiguration by viewConfiguration {
-            override val longPressTimeoutMillis = QUEUE_DRAG_START_DELAY_MS
-        }
-    }
-    val latestOnDragStart by rememberUpdatedState(onDragStart)
-    val latestOnDrag by rememberUpdatedState(onDrag)
-    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
-    CompositionLocalProvider(LocalViewConfiguration provides dragViewConfiguration) {
-        IconButton(
-            onClick = {},
-            modifier = Modifier.pointerInput(entryId, group) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { latestOnDragStart(group, entryId, it.y) },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        latestOnDrag(group, entryId, amount.y)
-                    },
-                    onDragEnd = { latestOnDragEnd(true) },
-                    onDragCancel = { latestOnDragEnd(false) },
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Artwork(
+                    model = entry.artwork,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer { alpha = if (display == QueueRowDisplay.History) 0.6f else 1f }
+                        .clip(RoundedCornerShape(6.dp)),
                 )
-            },
-        ) {
-            Icon(Icons.Rounded.DragHandle, contentDescription = stringResource(R.string.queue_reorder))
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = titleColor)
+                    entry.artist?.let {
+                        Text(
+                            it,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (display == QueueRowDisplay.Current) titleColor else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (isSelected == true) {
+                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.padding(horizontal = 12.dp))
+                }
+                actions()
+            }
         }
     }
 }
 
 internal const val QUEUE_LIST_TAG = "queueList"
+internal fun queueHandleTag(entryId: String) = "queueHandle:$entryId"
 private const val QUEUE_REMOVE_ANIMATION_MS = 230L
 private const val QUEUE_DRAG_START_DELAY_MS = 100L
-
-private fun List<QueueEntry>.moveEntry(sourceId: String, destinationId: String): List<QueueEntry> {
-    val sourceIndex = indexOfFirst { it.entryId == sourceId }
-    val destinationIndex = indexOfFirst { it.entryId == destinationId }
-    if (sourceIndex < 0 || destinationIndex < 0 || sourceIndex == destinationIndex) return this
-    return toMutableList().apply { add(destinationIndex, removeAt(sourceIndex)) }
-}
+private val QUEUE_NON_ROW_KEYS = setOf("history_header", "manual_header", "context_header", "empty")

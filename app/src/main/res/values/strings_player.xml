@@ -13,12 +13,15 @@
     <string name="player_repeat_all">Repeat all</string>
     <string name="player_repeat_one">Repeat one</string>
     <string name="player_seek_bar">Seek bar</string>
+    <string name="player_seek_back_ten_seconds">Seek back 10 seconds</string>
+    <string name="player_seek_forward_ten_seconds">Seek forward 10 seconds</string>
     <string name="player_artwork">Album artwork</string>
     <string name="player_collapse">Collapse player</string>
     <string name="player_now_playing">Now playing</string>
     <string name="player_unknown_title">Unknown title</string>
     <string name="player_unknown_artist">Unknown artist</string>
     <string name="queue_title">Queue</string>
+    <string name="queue_close">Close queue</string>
     <string name="queue_history">Played</string>
     <string name="queue_play_song">Play song</string>
     <string name="queue_up_next">Up next</string>

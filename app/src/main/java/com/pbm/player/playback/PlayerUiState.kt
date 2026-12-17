@@ -68,6 +68,8 @@ data class QueueEntry(
 
 enum class RepeatMode { Off, All, One }
 
+enum class QueueSection { Played, UpNext, Playlist }
+
 /** Direction of a song change in play order (honouring shuffle and repeat-all wrap-around). */
 enum class SkipDirection { Forward, Backward }
 
@@ -98,6 +100,10 @@ interface PlayerActions {
     fun moveQueued(entryId: String, toEntryId: String) {}
     fun moveContext(entryId: String, toEntryId: String) {}
     fun moveHistory(entryId: String, toEntryId: String) {}
+    /** Places this occurrence relative to a row, or at the edge of another section. */
+    fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) {}
+    /** Moves an editable row to the front or back of Up next. Copies the current row. */
+    fun queueEntry(entryId: String, atFront: Boolean) {}
     fun skipToQueueEntry(entryId: String) {}
     /** Removes any selected history or upcoming occurrences that are still editable. */
     fun removeQueueEntries(entryIds: Set<String>) {}
@@ -113,6 +119,9 @@ interface PlayerActions {
     /** Restarts the current track, or goes to the previous one when near its start. */
     fun skipToPrevious()
     fun seekTo(positionMs: Long)
+
+    /** Seeks by an offset from the current position, bounded to the current track. */
+    fun seekBy(positionOffsetMs: Long) {}
     fun toggleShuffle()
 
     /** Cycles Off -> All -> One -> Off. */

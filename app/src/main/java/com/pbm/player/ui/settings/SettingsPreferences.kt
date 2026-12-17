@@ -23,6 +23,8 @@ class SettingsPreferences(context: Context) {
             miniPlayerSwipeUp = action("mini_swipe_up", PlayerGestureAction.OpenPlayer),
             listSwipeLeft = action("list_swipe_left", PlayerGestureAction.QueueBack),
             listSwipeRight = action("list_swipe_right", PlayerGestureAction.QueueFront),
+            queueSwipeLeft = action("queue_swipe_left", PlayerGestureAction.QueueBack),
+            queueSwipeRight = action("queue_swipe_right", PlayerGestureAction.QueueFront),
         ),
         appearance = AppearanceSettings(
             nowPlayingClose = prefs.getBoolean("button_close", false),
@@ -51,6 +53,8 @@ class SettingsPreferences(context: Context) {
             putString("mini_swipe_up", g.miniPlayerSwipeUp.name)
             putString("list_swipe_left", g.listSwipeLeft.name)
             putString("list_swipe_right", g.listSwipeRight.name)
+            putString("queue_swipe_left", g.queueSwipeLeft.name)
+            putString("queue_swipe_right", g.queueSwipeRight.name)
             val a = state.appearance
             putBoolean("button_close", a.nowPlayingClose)
             putBoolean("button_mini_next", a.miniPlayerSkipNext)

@@ -50,6 +50,7 @@ import com.pbm.player.data.Artist
 import com.pbm.player.data.Track
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerViewModel
+import com.pbm.player.playback.QueueEntry
 import com.pbm.player.ui.components.EmphasizedDecelerate
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.diagnostics.CrashReportDialog
@@ -72,6 +73,7 @@ import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.performPlayerGesture
+import com.pbm.player.ui.player.rememberTabletopFold
 import com.pbm.player.ui.settings.AppearanceSettingsScreen
 import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.GestureSettingsScreen
@@ -147,6 +149,10 @@ fun MusicApp(
     val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
+    val tabletopFold = if (route == Routes.NOW_PLAYING) rememberTabletopFold() else null
+    LaunchedEffect(route) {
+        if (route != Routes.NOW_PLAYING) queueOpen = false
+    }
     val inSettings = route == Routes.SETTINGS || route?.startsWith("${Routes.SETTINGS}/") == true
     val showMiniPlayer = hasPlayback && route != Routes.NOW_PLAYING && !inSettings
     val libraryPagerState = rememberPagerState { LibraryTab.entries.size }
@@ -211,6 +217,36 @@ fun MusicApp(
     // returns to where the player was opened from.
     val replacePlayerWith = { route: String ->
         navController.navigate(route) { popUpTo(Routes.NOW_PLAYING) { inclusive = true } }
+    }
+    val queueGesture: (QueueEntry, PlayerGestureAction) -> Unit = { entry, action ->
+        performPlayerGesture(
+            action, playerViewModel,
+            onOpenPlayer = {
+                queueOpen = false
+                openNowPlaying()
+            },
+            onClosePlayer = {
+                queueOpen = false
+                if (route == Routes.NOW_PLAYING) navigateUp()
+            },
+            onShowAlbum = {
+                library.library.albumOf(entry.trackId)?.let {
+                    queueOpen = false
+                    replacePlayerWith(Routes.album(it.id))
+                }
+            },
+            onShowArtist = {
+                library.library.artistNamed(entry.artist)?.let {
+                    queueOpen = false
+                    replacePlayerWith(Routes.artist(it.id))
+                }
+            },
+        )
+    }
+    val queue: @Composable (Boolean) -> Unit = { embedded ->
+        QueueSheet(playerState.value, playerViewModel, activeGestures, embedded, queueGesture) {
+            queueOpen = false
+        }
     }
 
     Scaffold(
@@ -331,6 +367,8 @@ fun MusicApp(
                     showTrackDetails = settings.appearance.showTrackDetails,
                     relativeSeeking = settings.relativeSeeking,
                     onOpenQueue = { queueOpen = true },
+                    tabletopFold = tabletopFold,
+                    tabletopQueue = if (queueOpen && tabletopFold != null) { { queue(true) } } else null,
                     // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
                     onShowAlbum = {
                         playerState.value.currentTrackId?.let(library.library::albumOf)
@@ -392,7 +430,7 @@ fun MusicApp(
                 }
             }
         }
-        if (queueOpen) QueueSheet(playerState.value, playerViewModel) { queueOpen = false }
+        if (queueOpen && route == Routes.NOW_PLAYING && tabletopFold == null) queue(false)
     }
 }
 

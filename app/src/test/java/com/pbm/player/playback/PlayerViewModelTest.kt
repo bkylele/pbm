@@ -12,7 +12,10 @@ import com.pbm.player.data.Track
 import com.pbm.player.data.ArtworkSource
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.ui.player.PlayerGestureAction
+import com.pbm.player.ui.player.performPlayerGesture
 import java.io.File
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,6 +102,44 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.repeatMode == RepeatMode.One }
         vm.toggleShuffle()
         waitUntil { vm.state.value.shuffleEnabled }
+    }
+
+    @Test
+    fun seekGesturesMoveByTenSecondsWithinTheCurrentTrack() {
+        val file = File.createTempFile("seek-gestures", ".wav", app.cacheDir)
+        try {
+            silentSong(file, durationSeconds = 30)
+            val track = Track("seek-gestures", Uri.fromFile(file), "Seek gestures", durationMs = 30_000)
+            val vm = newViewModel()
+            waitUntil { service.get().sessions.isNotEmpty() }
+            servicePlayer.playWhenReady = false
+            servicePlayer.setMediaItem(track.toMediaItem(), 15_000L)
+            servicePlayer.prepare()
+            waitUntil {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+                servicePlayer.playbackState == Player.STATE_READY && vm.state.value.durationMs == 30_000L
+            }
+
+            fun seek(action: PlayerGestureAction, position: LongRange) {
+                performPlayerGesture(action, vm)
+                waitUntil {
+                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+                    val actual = servicePlayer.currentPosition
+                    actual in position && vm.state.value.positionMs == actual
+                }
+                assertEquals(track.id, servicePlayer.currentMediaItem?.mediaId)
+            }
+
+            seek(PlayerGestureAction.SeekBackTenSeconds, 5_000L..5_000L)
+            seek(PlayerGestureAction.SeekBackTenSeconds, 0L..0L)
+            seek(PlayerGestureAction.SeekForwardTenSeconds, 10_000L..10_000L)
+            vm.seekTo(25_000L)
+            waitUntil { servicePlayer.currentPosition == 25_000L }
+            // ExoPlayer can place the final seek just shy of the duration.
+            seek(PlayerGestureAction.SeekForwardTenSeconds, 29_999L..30_000L)
+        } finally {
+            file.delete()
+        }
     }
 
     @Test
@@ -380,6 +421,85 @@ class PlayerViewModelTest {
             servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).occurrenceId(it) })
         assertEquals(state.currentEntryId, vm.state.value.currentEntryId)
         assertEquals(765L, servicePlayer.currentPosition)
+    }
+
+    @Test
+    fun transfersKeepExactOccurrencesAndShuffleOrderAcrossAllQueueSections() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        val library = List(3_201) { index ->
+            val uri = Uri.parse("content://test/transfer-library/$index")
+            Track(uri.toString(), uri, "Song $index")
+        }
+        servicePlayer.setMediaItems(library.map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.seekTo(1, 765L)
+        servicePlayer.shuffleModeEnabled = true
+        servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
+        vm.enqueueAll(listOf(library[2], library[2]))
+        waitUntil {
+            vm.state.value.upcomingContext.size == 3_200 && vm.state.value.playbackHistory.size == 1 &&
+                vm.state.value.queued.size == 2
+        }
+        val initial = vm.state.value
+        val originalVisit = initial.playbackHistory.single().entryId
+        val (requestOne, requestTwo) = initial.queued.map { it.entryId }
+        val context = initial.upcomingContext.map { it.entryId }
+        val anchor = context[149]
+        val movedContext = context[57]
+        fun playlist() = vm.state.value.upcomingContext.map { it.entryId }
+        fun manual() = vm.state.value.queued.map { it.entryId }
+        fun played() = vm.state.value.playbackHistory.map { it.entryId }
+        val withVisit = context.toMutableList().apply { add(indexOf(anchor), originalVisit) }
+
+        vm.moveQueueEntry(originalVisit, QueueSection.Playlist, anchor, after = false)
+        waitUntil { played().isEmpty() && playlist() == withVisit }
+        vm.moveQueueEntry(requestOne, QueueSection.Played, anchorId = null, after = false)
+        waitUntil { played() == listOf(requestOne) && manual() == listOf(requestTwo) }
+        vm.moveQueueEntry(movedContext, QueueSection.UpNext, requestTwo, after = true)
+        waitUntil { manual() == listOf(requestTwo, movedContext) && playlist() == withVisit - movedContext }
+        vm.queueEntry(requestOne, atFront = true)
+        waitUntil { played().isEmpty() && manual() == listOf(requestOne, requestTwo, movedContext) }
+        vm.moveQueueEntry(requestTwo, QueueSection.Playlist, anchor, after = true)
+        val finalPlaylist = (withVisit - movedContext).toMutableList().apply { add(indexOf(anchor) + 1, requestTwo) }
+        waitUntil { manual() == listOf(requestOne, movedContext) && playlist() == finalPlaylist }
+        vm.moveQueueEntry(originalVisit, QueueSection.Played, anchorId = null, after = true)
+        waitUntil { played() == listOf(originalVisit) && playlist() == finalPlaylist - originalVisit }
+
+        // Current and stale anchors can't remove any occurrence or disturb its position.
+        vm.moveQueueEntry(checkNotNull(initial.currentEntryId), QueueSection.UpNext, requestOne, after = false)
+        vm.moveQueueEntry(movedContext, QueueSection.Playlist, "stale", after = true)
+        vm.queueEntry(requestOne, atFront = false)
+        waitUntil { manual() == listOf(movedContext, requestOne) }
+        assertEquals(initial.currentEntryId, vm.state.value.currentEntryId)
+        assertEquals(765L, servicePlayer.currentPosition)
+        assertEquals(listOf(movedContext, requestOne) + (finalPlaylist - originalVisit),
+            servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).occurrenceId(it) })
+        val store = QueueStore(app)
+        waitUntil {
+            store.load()?.let { requestTwo in it.contextEntryIds.values && movedContext in it.entryIds.values } == true &&
+                store.loadHistory().map { it.entryId } == listOf(originalVisit)
+        }
+    }
+
+    @Test
+    fun queuesACopyOfTheCurrentSongAndCanDropIntoAnEmptyPlaylistSection() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(listOf(tracks.first().toMediaItem()), 0, 765L)
+        waitUntil { vm.state.value.currentTrackId == tracks.first().id }
+        val current = checkNotNull(vm.state.value.currentEntryId)
+
+        vm.queueEntry(current, atFront = false)
+        waitUntil { vm.state.value.queued.size == 1 }
+        val request = vm.state.value.queued.single()
+        assertEquals(tracks.first().id, request.trackId)
+        assertTrue(request.entryId != current)
+        vm.moveQueueEntry(request.entryId, QueueSection.Playlist, anchorId = null, after = false)
+        waitUntil { vm.state.value.queued.isEmpty() && vm.state.value.upcomingContext.singleOrNull() == request }
+        assertEquals(current, vm.state.value.currentEntryId)
+        assertEquals(765L, servicePlayer.currentPosition)
+        vm.queueEntry(request.entryId, atFront = true)
+        waitUntil { vm.state.value.queued.singleOrNull() == request && vm.state.value.upcomingContext.isEmpty() }
     }
 
     @Test

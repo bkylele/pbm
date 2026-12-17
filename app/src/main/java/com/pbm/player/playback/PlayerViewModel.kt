@@ -178,6 +178,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun moveHistory(entryId: String, toEntryId: String) = move(QueueCommands.moveHistory, entryId, toEntryId)
 
+    override fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) = withController {
+        it.sendCustomCommand(QueueCommands.transfer, Bundle().apply {
+            putString(QueueCommands.ENTRY, entryId)
+            putString(QueueCommands.SECTION, section.name)
+            putString(QueueCommands.DESTINATION, anchorId)
+            putBoolean(QueueCommands.AFTER, after)
+        })
+    }
+
+    override fun queueEntry(entryId: String, atFront: Boolean) = withController {
+        it.sendCustomCommand(QueueCommands.queueEntry, Bundle().apply {
+            putString(QueueCommands.ENTRY, entryId)
+            putBoolean(QueueCommands.FRONT, atFront)
+        })
+    }
+
     private fun move(command: SessionCommand, entryId: String, toEntryId: String) = withController {
         it.sendCustomCommand(command, Bundle().apply {
             putString(QueueCommands.ENTRY, entryId)
@@ -243,6 +259,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     override fun seekTo(positionMs: Long) {
         withController { it.seekTo(positionMs) }
         _state.update { it.copy(positionMs = positionMs) }
+    }
+
+    override fun seekBy(positionOffsetMs: Long) = withController { player ->
+        if (!player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) return@withController
+        val duration = player.duration
+        val maxPosition = if (duration == C.TIME_UNSET) Long.MAX_VALUE else duration
+        val current = player.currentPosition.coerceAtLeast(0L)
+        val offset = positionOffsetMs.coerceAtMost(maxPosition - current)
+        val position = (current + offset).coerceAtLeast(0L)
+        player.seekTo(position)
+        _state.update { it.copy(positionMs = position) }
     }
 
     override fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }

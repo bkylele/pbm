@@ -1,9 +1,12 @@
 package com.pbm.player.ui.player
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -23,12 +26,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
+import com.pbm.player.playback.QueueSection
 import com.pbm.player.ui.theme.PbmTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -175,18 +183,130 @@ class QueueSheetTest {
         }
         compose.setContent { PbmTheme { QueueSheet(state, actions) {} } }
         compose.onNodeWithTag(QUEUE_LIST_TAG).performScrollToNode(hasText(earlier.title))
-        val handle = compose.onNode(hasContentDescription("Reorder song") and hasAnyAncestor(hasText(earlier.title)))
-        val distance = compose.onNodeWithText(second.title).fetchSemanticsNode().boundsInRoot.center.y -
-            compose.onNodeWithText(earlier.title).fetchSemanticsNode().boundsInRoot.center.y
-        compose.mainClock.autoAdvance = false
-        handle.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(150)
-        handle.performTouchInput {
-            moveBy(Offset(0f, distance))
-            up()
-        }
-        compose.mainClock.autoAdvance = true
+        dragHandle(earlier, second.title)
         compose.runOnIdle { assertEquals(listOf(earlier.entryId to second.entryId), moves) }
         compose.onNodeWithText("Current song").assertHasNoClickAction()
+    }
+
+    @Test
+    fun draggingCrossesCurrentToOtherSectionsAndCanTargetAnEmptySection() {
+        data class Move(val id: String, val section: QueueSection, val anchor: String?)
+        val moves = mutableListOf<Move>()
+        var state by mutableStateOf(current.copy(upcomingContext = listOf(later)))
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) {
+                moves += Move(entryId, section, anchorId)
+                state = if (section == QueueSection.Playlist) {
+                    state.copy(playbackHistory = emptyList(), upcomingContext = listOf(later, earlier))
+                } else {
+                    state.copy(queued = listOf(earlier), upcomingContext = listOf(later))
+                }
+            }
+        }
+        compose.setContent { PbmTheme { QueueSheet(state, actions) {} } }
+        val list = compose.onNodeWithTag(QUEUE_LIST_TAG)
+        list.performScrollToNode(hasText(earlier.title))
+        dragHandle(earlier, "Current song")
+        compose.runOnIdle { assertEquals(emptyList<Move>(), moves) }
+
+        dragHandle(earlier, later.title)
+        compose.runOnIdle { assertEquals(listOf(Move(earlier.entryId, QueueSection.Playlist, later.entryId)), moves) }
+        dragHandle(earlier, "Up next")
+        compose.runOnIdle {
+            assertEquals(Move(earlier.entryId, QueueSection.UpNext, null), moves.last())
+        }
+        compose.onNodeWithText("Current song").assertHasNoClickAction()
+    }
+
+    @Test
+    fun swipesDefaultToBothQueueEndsOnEverySectionAndRespectRebinding() {
+        val moved = mutableListOf<Pair<String, Boolean>>()
+        val invoked = mutableListOf<Pair<String, PlayerGestureAction>>()
+        var gestures by mutableStateOf(PlayerGestures())
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun queueEntry(entryId: String, atFront: Boolean) { moved += entryId to atFront }
+        }
+        compose.setContent {
+            PbmTheme {
+                QueueSheet(
+                    current.copy(queued = listOf(request), upcomingContext = listOf(later)), actions, gestures,
+                    onRowGesture = { entry, gesture -> invoked += entry.entryId to gesture },
+                ) {}
+            }
+        }
+        val list = compose.onNodeWithTag(QUEUE_LIST_TAG)
+        val entries = listOf(earlier, request, later, QueueEntry("context:1", "current", "Current song", null))
+        for (entry in entries) {
+            list.performScrollToNode(hasText(entry.title))
+            compose.onNodeWithText(entry.title).performTouchInput { swipeLeft() }
+            compose.onNodeWithText(entry.title).performTouchInput { swipeRight() }
+        }
+        compose.runOnIdle {
+            assertEquals(entries.flatMap { listOf(it.entryId to false, it.entryId to true) }, moved)
+            gestures = gestures.copy(queueSwipeLeft = PlayerGestureAction.SeekForwardTenSeconds, queueSwipeRight = PlayerGestureAction.None)
+        }
+        compose.onNodeWithText("Current song").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Current song").performTouchInput { swipeRight() }
+        compose.runOnIdle {
+            assertEquals(listOf("context:1" to PlayerGestureAction.SeekForwardTenSeconds), invoked)
+            assertEquals(8, moved.size)
+        }
+    }
+
+    @Test
+    fun draggingNearTheBottomOfAnEmbeddedQueueScrollsToLaterPlaylistRows() {
+        val playlist = List(30) { QueueEntry("playlist:$it", "track:$it", "Playlist song $it", null) }
+        val moves = mutableListOf<Triple<String, QueueSection, String?>>()
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) {
+                moves += Triple(entryId, section, anchorId)
+            }
+        }
+        compose.setContent {
+            PbmTheme {
+                Box(Modifier.height(228.dp)) {
+                    QueueSheet(current.copy(queued = listOf(request), upcomingContext = playlist), actions, embedded = true) {}
+                }
+            }
+        }
+        val list = compose.onNodeWithTag(QUEUE_LIST_TAG)
+        list.performScrollToNode(hasText(request.title))
+        val handle = compose.onNodeWithTag(queueHandleTag(request.entryId), useUnmergedTree = true)
+        val bounds = list.fetchSemanticsNode().boundsInRoot
+        val grab = handle.fetchSemanticsNode().boundsInRoot.center - bounds.topLeft
+        val distance = bounds.height - 6f - grab.y
+        compose.mainClock.autoAdvance = false
+        try {
+            list.performTouchInput { down(grab) }
+            compose.mainClock.advanceTimeBy(120)
+            list.performTouchInput { moveBy(Offset(0f, distance)) }
+            compose.mainClock.advanceTimeBy(840)
+            list.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle {
+            val move = moves.single()
+            assertEquals(request.entryId, move.first)
+            assertEquals(QueueSection.Playlist, move.second)
+            assertTrue(playlist.indexOfFirst { it.entryId == move.third } >= 2)
+        }
+    }
+
+    private fun dragHandle(from: QueueEntry, to: String) {
+        val handle = compose.onNodeWithTag(queueHandleTag(from.entryId), useUnmergedTree = true)
+        val distance = compose.onNodeWithText(to).fetchSemanticsNode().boundsInRoot.center.y -
+            handle.fetchSemanticsNode().boundsInRoot.center.y
+        compose.mainClock.autoAdvance = false
+        try {
+            handle.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(120)
+            handle.performTouchInput {
+                moveBy(Offset(0f, distance))
+                up()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }

@@ -33,8 +33,22 @@ class CurrentFirstShuffleOrder private constructor(
     override fun cloneAndRemove(indexFrom: Int, indexToExclusive: Int): ShuffleOrder =
         CurrentFirstShuffleOrder(delegate.cloneAndRemove(indexFrom, indexToExclusive))
 
-    override fun cloneAndMove(indexFrom: Int, indexToExclusive: Int, newIndexFrom: Int): ShuffleOrder =
-        CurrentFirstShuffleOrder(delegate.cloneAndMove(indexFrom, indexToExclusive, newIndexFrom))
+    override fun cloneAndMove(indexFrom: Int, indexToExclusive: Int, newIndexFrom: Int): ShuffleOrder {
+        val count = indexToExclusive - indexFrom
+        val order = buildList(length) {
+            var index = firstIndex
+            repeat(length) {
+                add(when (index) {
+                    in indexFrom until indexToExclusive -> newIndexFrom + index - indexFrom
+                    in newIndexFrom until indexFrom -> index + count
+                    in indexToExclusive until newIndexFrom + count -> index - count
+                    else -> index
+                })
+                index = getNextIndex(index)
+            }
+        }
+        return of(order)
+    }
 
     override fun cloneAndClear(): ShuffleOrder = CurrentFirstShuffleOrder(delegate.cloneAndClear())
 

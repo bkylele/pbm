@@ -14,11 +14,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -31,8 +33,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.MusicLibrary
@@ -54,6 +59,7 @@ import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.PlayerButtons
+import com.pbm.player.ui.player.QUEUE_LIST_TAG
 import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.settings.PlaybackSettingsScreen
 import com.pbm.player.ui.settings.SettingsState
@@ -449,6 +455,101 @@ class ScreenRenderTest {
     }
 
     @Test
+    @Config(qualifiers = "w891dp-h560dp-land-xxhdpi")
+    fun nowPlayingTabletopKeepsControlsAndQueueBelowTheHinge() {
+        val tracks = libraryState().tracks
+        val first = tracks.first()
+        val second = tracks.first { it.title == "Exit 42" }
+        val next = QueueEntry(second.id, second.id, second.title, second.artist, second.artwork)
+        val later = tracks.filter { it != first && it != second }.take(3).map {
+            QueueEntry(it.id, it.id, it.title, it.artist)
+        }
+        val state = playing.copy(
+            title = first.title,
+            artist = first.artist,
+            currentArtwork = first.artwork,
+            next = next,
+            queued = listOf(next),
+            upcomingContext = later,
+            upcomingContextName = "Songs",
+        )
+        val actions = RecordingActions()
+        val hingeTop = 248.dp
+        val hingeBottom = 260.dp
+        var halfOpened by mutableStateOf(true)
+        var queueOpen by mutableStateOf(false)
+        render("now_playing_tabletop", darkTheme = true, waitForImages = true) {
+            val fold = with(LocalDensity.current) {
+                IntRect(0, hingeTop.roundToPx(), 891.dp.roundToPx(), hingeBottom.roundToPx())
+            }
+            NowPlayingScreen(
+                state, actions, onCollapse = {}, onOpenQueue = { queueOpen = true },
+                tabletopFold = fold.takeIf { halfOpened },
+                tabletopQueue = if (queueOpen) {
+                    { QueueSheet(state, actions, embedded = true) { queueOpen = false } }
+                } else null,
+            )
+        }
+        val artwork = compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed().getBoundsInRoot()
+        val title = compose.onNodeWithText(first.title).assertIsDisplayed().getBoundsInRoot()
+        val artist = compose.onNodeWithText(checkNotNull(first.artist)).assertIsDisplayed().getBoundsInRoot()
+        val upcoming = compose.onNodeWithText("Up Next: Exit 42 • The Coastlines").assertIsDisplayed().getBoundsInRoot()
+        assertTrue(artwork.bottom <= hingeTop)
+        assertTrue(title.left >= artwork.right)
+        assertTrue(title.bottom <= hingeTop && artist.bottom <= hingeTop && upcoming.bottom <= hingeTop)
+        val controls = listOf(
+            "Seek bar", "Shuffle", "Repeat", "Previous track", "Pause", "Next track", "Collapse player",
+            "Queue", "Seek back 10 seconds", "Seek forward 10 seconds",
+        )
+        for (control in controls) {
+            val bounds = compose.onNodeWithContentDescription(control).assertIsDisplayed().getBoundsInRoot()
+            assertTrue("$control must be below the hinge", bounds.top >= hingeBottom)
+        }
+        compose.onNodeWithContentDescription("Seek back 10 seconds").performClick()
+        compose.onNodeWithContentDescription("Seek forward 10 seconds").performClick()
+        assertEquals(listOf("seekBy:-10000", "seekBy:10000"), actions.calls)
+
+        compose.onNodeWithContentDescription("Queue").performClick()
+        val list = compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed().getBoundsInRoot()
+        val toolbar = compose.onNodeWithText("Queue").assertIsDisplayed().getBoundsInRoot()
+        assertTrue(list.top >= hingeBottom && toolbar.top >= hingeBottom)
+        compose.onAllNodesWithContentDescription("Seek bar").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
+        snapshot("now_playing_tabletop_queue", waitForImages = true)
+        compose.onNodeWithContentDescription("Close queue").performClick()
+        compose.onNodeWithContentDescription("Seek bar").assertIsDisplayed()
+
+        compose.runOnIdle { halfOpened = false }
+        compose.onAllNodesWithContentDescription("Seek back 10 seconds").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Seek bar").assertIsDisplayed()
+        compose.onAllNodesWithText("Queue").assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w732dp-h336dp-land-xhdpi")
+    fun shortTabletopPaneScrollsToQueueAndKeepsItBelowTheFold() {
+        val hinge = 168.dp
+        var queueOpen by mutableStateOf(false)
+        compose.setContent {
+            val fold = with(LocalDensity.current) { IntRect(0, hinge.roundToPx(), 732.dp.roundToPx(), hinge.roundToPx()) }
+            PbmTheme {
+                NowPlayingScreen(
+                    playing, NoOpPlayerActions, onCollapse = {}, onOpenQueue = { queueOpen = true },
+                    tabletopFold = fold,
+                    tabletopQueue = if (queueOpen) {
+                        { QueueSheet(playing, NoOpPlayerActions, embedded = true) { queueOpen = false } }
+                    } else null,
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Queue").performScrollTo().performClick()
+        val list = compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed().getBoundsInRoot()
+        assertTrue(list.top >= hinge)
+        assertTrue(list.bottom <= 336.dp)
+        compose.onNodeWithContentDescription("Close queue").assertIsDisplayed()
+    }
+
+    @Test
     fun miniPlayer() {
         var expanded = false
         render("mini_player", darkTheme = false, fullScreen = false) {
@@ -554,6 +655,7 @@ class ScreenRenderTest {
         override fun skipToNext() { calls += "skipToNext" }
         override fun skipToPrevious() { calls += "skipToPrevious" }
         override fun seekTo(positionMs: Long) { calls += "seekTo" }
+        override fun seekBy(positionOffsetMs: Long) { calls += "seekBy:$positionOffsetMs" }
         override fun toggleShuffle() { calls += "toggleShuffle" }
         override fun cycleRepeatMode() { calls += "cycleRepeatMode" }
     }

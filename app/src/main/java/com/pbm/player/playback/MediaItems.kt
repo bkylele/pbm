@@ -1,5 +1,6 @@
 package com.pbm.player.playback
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -19,6 +20,7 @@ fun Track.toMediaItem(entryId: String? = null, contextEntryId: String? = null): 
         // Keep cached bytes tied to this playlist occurrence, even if a later scan or restore
         // selects a different version of the same file URI.
         .setCustomCacheKey(playbackId.takeIf { uri.scheme == "content" || uri.scheme == "file" })
+        .setRequestMetadata(requestMetadata(uri.takeIf { entryId != null }))
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)
@@ -40,6 +42,20 @@ fun Track.toMediaItem(entryId: String? = null, contextEntryId: String? = null): 
 /** A manual queue occurrence keeps its ID across edits, shuffle and service restarts. */
 internal val MediaItem.queueEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY)
 internal val MediaItem.contextEntryId: String? get() = mediaMetadata.extras?.getString(EXTRA_CONTEXT_ENTRY)
+
+/** Retag an existing source without discarding its cache key or media configuration. */
+internal fun MediaItem.withOccurrenceId(id: String, manual: Boolean): MediaItem = buildUpon()
+    .setRequestMetadata(requestMetadata(localConfiguration?.uri.takeIf { manual }))
+    .setMediaMetadata(mediaMetadata.buildUpon().setExtras(Bundle(mediaMetadata.extras ?: Bundle.EMPTY).apply {
+        remove(if (manual) EXTRA_CONTEXT_ENTRY else EXTRA_QUEUE_ENTRY)
+        putString(if (manual) EXTRA_QUEUE_ENTRY else EXTRA_CONTEXT_ENTRY, id)
+    }).build())
+    .build()
+
+// Media3 compares the request URI when publishing timeline edits. Metadata extras alone
+// compare equal, so moving a request into the playlist at the same index could go unnoticed.
+private fun requestMetadata(uri: Uri?): MediaItem.RequestMetadata =
+    MediaItem.RequestMetadata.Builder().setMediaUri(uri).build()
 
 /** Carries the reset with the selected item through Media3's playlist command. */
 internal fun MediaItem.withQueueClearRequest(): MediaItem = buildUpon()

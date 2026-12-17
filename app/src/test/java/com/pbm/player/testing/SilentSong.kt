@@ -3,9 +3,9 @@ package com.pbm.player.testing
 import java.io.File
 import java.io.RandomAccessFile
 
-/** Four seconds of 8 kHz silence, longer than the player's preload target. */
-internal fun silentSong(file: File): File {
-    val samples = 8_000 * 4
+/** 8 kHz silence, four seconds by default to exceed the player's preload target. */
+internal fun silentSong(file: File, durationSeconds: Int = 4): File {
+    val samples = 8_000 * durationSeconds
     RandomAccessFile(file, "rw").use { out ->
         fun int32(v: Int) = out.write(byteArrayOf(v.toByte(), (v shr 8).toByte(), (v shr 16).toByte(), (v shr 24).toByte()))
         fun int16(v: Int) = out.write(byteArrayOf(v.toByte(), (v shr 8).toByte()))

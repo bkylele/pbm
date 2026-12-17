@@ -26,8 +26,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -37,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -127,25 +130,60 @@ fun TrackRow(
         animationSpec = tween(MOTION_MEDIUM),
         label = "titleColor",
     )
+    key(track.id) {
+        SwipeableTrackRow(
+            modifier = modifier,
+            onSwipeLeft = onSwipeLeft,
+            onSwipeRight = onSwipeRight,
+            swipeLeftAction = swipeLeftAction,
+            swipeRightAction = swipeRightAction,
+            selectionMode = selectionMode,
+        ) { swipeModifier ->
+            ListItem(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                shapes = TrackRowShapes,
+                colors = ListItemDefaults.colors(
+                    containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                ),
+                modifier = swipeModifier,
+                leadingContent = leadingContent,
+                supportingContent = { Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingContent = trailingContent,
+            ) { Text(text = track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = titleColor) }
+        }
+    }
+}
+
+@Composable
+internal fun SwipeableTrackRow(
+    modifier: Modifier = Modifier,
+    onSwipeLeft: (() -> Unit)? = null,
+    onSwipeRight: (() -> Unit)? = null,
+    swipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
+    swipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
+    selectionMode: Boolean = false,
+    content: @Composable (Modifier) -> Unit,
+) {
     val swipeLeft by rememberUpdatedState(onSwipeLeft)
     val swipeRight by rememberUpdatedState(onSwipeRight)
-    val offsetX = remember(track.id) { Animatable(0f) }
+    val offsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var widthPx by remember { mutableIntStateOf(0) }
     val swipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     val flingThreshold = with(LocalDensity.current) { 800.dp.toPx() }
-    val canSwipe = !selectionMode && (onSwipeLeft != null || onSwipeRight != null)
+    val leftEnabled = !selectionMode && onSwipeLeft != null
+    val rightEnabled = !selectionMode && onSwipeRight != null
+    val canSwipe = leftEnabled || rightEnabled
     val dragState = rememberDraggableState { delta ->
         if (canSwipe) {
+            val minOffset = if (leftEnabled) -widthPx * 0.72f else 0f
+            val maxOffset = if (rightEnabled) widthPx * 0.72f else 0f
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                offsetX.snapTo((offsetX.value + delta).coerceIn(-widthPx * 0.72f, widthPx * 0.72f))
+                offsetX.snapTo((offsetX.value + delta).coerceIn(minOffset, maxOffset))
             }
         }
     }
-    val leftEnabled by rememberUpdatedState(!selectionMode && onSwipeLeft != null)
-    val rightEnabled by rememberUpdatedState(!selectionMode && onSwipeRight != null)
-    val leftAction by rememberUpdatedState(swipeLeftAction)
-    val rightAction by rememberUpdatedState(swipeRightAction)
     Box(modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
         if (canSwipe) {
             val activated = abs(offsetX.value) > maxOf(swipeThreshold, widthPx * 0.28f)
@@ -155,19 +193,13 @@ fun TrackRow(
                 ).padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (offsetX.value > 0) SwipeActionReveal(rightAction, activated)
+                if (offsetX.value > 0) SwipeActionReveal(swipeRightAction, activated)
                 Spacer(Modifier.weight(1f))
-                if (offsetX.value < 0) SwipeActionReveal(leftAction, activated, alignEnd = true)
+                if (offsetX.value < 0) SwipeActionReveal(swipeLeftAction, activated, alignEnd = true)
             }
         }
-        ListItem(
-            onClick = onClick,
-            onLongClick = onLongClick,
-            shapes = TrackRowShapes,
-            colors = ListItemDefaults.colors(
-                containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-            ),
-            modifier = Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
+        content(
+            Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 // Consume horizontal drags during selection so a swipe cannot toggle the row.
                 .then(if (canSwipe || selectionMode) Modifier.draggable(
                     state = dragState,
@@ -181,10 +213,7 @@ fun TrackRow(
                         scope.launch { offsetX.animateTo(0f, spring(dampingRatio = 0.76f, stiffness = 420f)) }
                     },
                 ) else Modifier),
-            leadingContent = leadingContent,
-            supportingContent = { Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingContent = trailingContent,
-        ) { Text(text = track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = titleColor) }
+        )
     }
 }
 
@@ -210,6 +239,8 @@ private fun SwipeActionReveal(action: PlayerGestureAction, activated: Boolean, a
             PlayerGestureAction.Next -> Icons.Rounded.PlayArrow to stringResource(R.string.player_next)
             PlayerGestureAction.Previous -> Icons.Rounded.PlayArrow to stringResource(R.string.player_previous)
             PlayerGestureAction.PlayPause -> Icons.Rounded.PlayArrow to stringResource(R.string.player_play)
+            PlayerGestureAction.SeekBackTenSeconds -> Icons.Rounded.Replay10 to stringResource(R.string.player_seek_back_ten_seconds)
+            PlayerGestureAction.SeekForwardTenSeconds -> Icons.Rounded.Forward10 to stringResource(R.string.player_seek_forward_ten_seconds)
             else -> Icons.Rounded.TouchApp to action.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")
         }
         Icon(icon, contentDescription = null, tint = contentColor)
