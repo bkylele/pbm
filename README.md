@@ -107,9 +107,10 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   least 600 dp wide in portrait, or with a vertical fold), the phone-sized
   player sits on the left and the queue on the right, like YouTube Music on
   foldables. The album art's color carries over the divider and fades into
-  the queue. Drag the handle between them to resize both. Let go near an edge
-  (or fling toward it) to show one side full screen. The handle then waits at
-  that edge: drag or tap it to bring the other side back. **Up Next** also
+  the queue. Drag the handle between them: it ticks past each stop and, when
+  let go, snaps to the nearest one, player to queue 1:2, 1:1 or 2:1, or one
+  side full screen (a quick flick moves one stop). From full screen the handle
+  waits at the edge: drag or tap it to bring the other side back. **Up Next** also
   brings a hidden queue back. The divider remembers its place while the app
   runs, and folding the phone returns to the usual player.
 
@@ -155,9 +156,11 @@ generated covers (placeholder artwork where a song has none).
 
 [Tabletop queue screenshot](docs/screenshots/now_playing_tabletop_queue.png)
 
-| Unfolded: player and queue | Unfolded: player full screen |
-| --- | --- |
-| <img src="docs/screenshots/now_playing_split.png" width="360"> | <img src="docs/screenshots/now_playing_split_player_only.png" width="360"> |
+| Unfolded, 1:1 | Unfolded, 1:2 | Unfolded, 2:1 |
+| --- | --- | --- |
+| <img src="docs/screenshots/now_playing_split.png" width="240"> | <img src="docs/screenshots/now_playing_split_one_third.png" width="240"> | <img src="docs/screenshots/now_playing_split_two_thirds.png" width="240"> |
+
+[Unfolded, player full screen](docs/screenshots/now_playing_split_player_only.png)
 
 ## Build and run
 
@@ -303,9 +306,11 @@ portrait or with a vertical fold. It doesn't depend on the current screen, so
 the layout doesn't change while the player slides away. `PlayerSplitState`
 holds the divider position as the player's share of the width and is kept in
 `MusicApp` with `rememberSaveable`, so it survives closing the player, rotation
-and folding. `splitSettleTarget` decides where a released divider rests.
-`SplitPanes` keeps a narrowing pane's content at its minimum width and slides
-it out of view instead of squeezing it, and doesn't compose a hidden pane.
+and folding. `splitSettleTarget` snaps a released divider to the nearest of
+`SPLIT_STOPS` (0, 1/3, 1/2, 2/3, 1), or one stop along a fling. `SplitPanes`
+never lays a pane's content out narrower than a third of the width: a pane
+closing past that slides its content out of view instead of squeezing it, and
+a hidden pane isn't composed.
 
 Closing the app from recents calls `PlaybackService.onTaskRemoved`. Unless the
 user turned on **Keep playing after closing the app**, it calls Media3's
@@ -364,8 +369,9 @@ background thread, and only again when the songs or a sort order change.
   and both 10-second seek actions. `TabletopFoldTest` checks the landscape,
   horizontal, half-open requirements and fold bounds, including a crease
   without a gap. `SplitPlayerTest` checks which windows get the unfolded
-  player and queue (portrait or book posture, at least 600 dp), where a
-  released divider rests, and that **Up Next** only brings a hidden queue back.
+  player and queue (portrait or book posture, at least 600 dp), the snap to
+  the nearest stop, a fling moving one stop, stepping between the ratios, and
+  that **Up Next** only brings a hidden queue back.
 - `CloseFromRecentsTest`: the real service, playing silent WAV files in the
   foreground. Closing from recents stops playback, unless **Keep playing after
   closing the app** is on. `PlaybackSettingsTest` checks that setting is saved.
@@ -396,9 +402,9 @@ background thread, and only again when the songs or a sort order change.
   to `app/build/screenshots/`. It checks tabletop artwork and track details
   above the hinge, controls and queue below it, 10-second seek buttons, and
   the return to the standard layout. On an unfolded phone, it checks the
-  player and queue halves, resizing with the divider, closing the queue by
-  dragging to the edge, **Up Next** bringing it back, the divider's
-  screen-reader actions, and folding back to the usual player.
+  player and queue halves, the divider snapping to 1:1, 1:2 and 2:1, closing
+  the queue by dragging to the edge, **Up Next** bringing it back, the
+  divider's screen-reader actions, and folding back to the usual player.
 
 ## TODO
 
@@ -634,9 +640,10 @@ Reported on a phone with a 2000+ song library.
     closing the app**, play again and swipe the app away: the music keeps
     playing and the notification stays.
 27. On a foldable held upright, unfold it with Now Playing open: the player is
-    on the left half and the queue on the right. Drag the handle between them
-    to resize; let go near the right edge to show only the player, and near
-    the left edge to show only the queue. From the edge, tap or drag the
+    on the left half and the queue on the right. Drag the handle between them:
+    it ticks at each stop and snaps to 1:2, 1:1 or 2:1 when let go nearby. Let
+    go near the right edge to show only the player, and near the left edge to
+    show only the queue. From the edge, tap or drag the
     handle to bring both back, and tap **Up Next** when the queue is hidden.
     Swipe the queue's songs, reorder them, and swipe down on the player to
     close it. Fold the phone: the usual player comes back, without the queue.

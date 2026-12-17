@@ -585,16 +585,35 @@ class ScreenRenderTest {
         compose.onAllNodesWithContentDescription("Close queue").assertCountEquals(0)
         near(width / 2, bounds(SPLIT_DIVIDER_TAG).let { (it.left + it.right) / 2 })
 
-        // A slow drag resizes both panes, and the divider stays where it is let go.
-        compose.onNodeWithTag(SPLIT_DIVIDER_TAG).performTouchInput { swipe(center, center + Offset(-40.dp.toPx(), 0f), 1_000) }
+        // Let go anywhere, the divider snaps to the nearest stop: here back to 1:1.
+        // Touch positions are relative to the handle; x is where on screen to let go.
+        fun dragDividerTo(x: androidx.compose.ui.unit.Dp) {
+            val handleLeft = bounds(SPLIT_DIVIDER_TAG).left
+            compose.onNodeWithTag(SPLIT_DIVIDER_TAG).performTouchInput {
+                swipe(center, Offset((x - handleLeft).toPx(), centerY), 1_000)
+            }
+        }
+        dragDividerTo(width / 2 - 40.dp)
         compose.waitForIdle()
-        // The handle follows the finger once it passes the touch slop.
-        val resized = bounds(SPLIT_START_PANE_TAG).right
-        assertTrue("divider moved to $resized", resized < width / 2 - 15.dp && resized >= width / 2 - 40.dp)
-        compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+        near(width / 2, bounds(SPLIT_START_PANE_TAG).right)
 
-        // Dragged most of the way to the edge, the queue closes and the player fills the screen.
-        compose.onNodeWithTag(SPLIT_DIVIDER_TAG).performTouchInput { swipe(center, Offset(width.toPx() - 40.dp.toPx(), centerY), 1_200) }
+        // Near a third: player to queue 1:2.
+        dragDividerTo(width / 3 + 16.dp)
+        compose.waitForIdle()
+        near(width / 3, bounds(SPLIT_START_PANE_TAG).right)
+        compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
+        compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+        snapshot("now_playing_split_one_third")
+
+        // Near two thirds: 2:1.
+        dragDividerTo(width * 2 / 3 - 16.dp)
+        compose.waitForIdle()
+        near(width * 2 / 3, bounds(SPLIT_START_PANE_TAG).right)
+        compose.onNodeWithContentDescription("Shuffle").assertIsDisplayed()
+        snapshot("now_playing_split_two_thirds")
+
+        // Near the edge, the queue closes and the player fills the screen.
+        dragDividerTo(width - 40.dp)
         compose.waitForIdle()
         assertEquals(1f, split.fraction)
         compose.onAllNodesWithTag(QUEUE_LIST_TAG).assertCountEquals(0)
@@ -603,10 +622,10 @@ class ScreenRenderTest {
         near(width, bounds(SPLIT_DIVIDER_TAG).right)
         snapshot("now_playing_split_player_only")
 
-        // "Up Next" brings the queue back where it was.
+        // "Up Next" brings the queue back at the last ratio.
         compose.onNodeWithText("Up Next:", substring = true).performClick()
         compose.waitForIdle()
-        near(resized, bounds(SPLIT_START_PANE_TAG).right)
+        near(width * 2 / 3, bounds(SPLIT_START_PANE_TAG).right)
         compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
 
         // Screen readers get the same choices on the divider.
@@ -620,6 +639,9 @@ class ScreenRenderTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
         compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+        divider.performCustomAccessibilityActionWithLabel("Larger queue")
+        compose.waitForIdle()
+        near(width / 2, bounds(SPLIT_START_PANE_TAG).right)
 
         // Folding the phone brings back the usual player, without the queue.
         compose.runOnIdle { unfolded = false }

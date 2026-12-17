@@ -100,11 +100,10 @@ class PlayerSplitState(fraction: Float = DEFAULT_SPLIT_FRACTION, restoreFraction
         fraction = (fraction + deltaFraction).coerceIn(0f, 1f)
     }
 
-    /** Moves to where the release (and its fling) points; see [splitSettleTarget]. */
-    suspend fun settle(velocityFraction: Float, minPaneFraction: Float, flingFraction: Float) {
+    /** Snaps to the stop the release (and its fling) points to; see [splitSettleTarget]. */
+    suspend fun settle(velocityFraction: Float, flingFraction: Float) {
         isDragging = false
-        val target = splitSettleTarget(fraction, velocityFraction, minPaneFraction, restoreFraction, flingFraction)
-        animateTo(target, velocityFraction)
+        animateTo(splitSettleTarget(fraction, velocityFraction, flingFraction), velocityFraction)
     }
 
     suspend fun showBoth() = animateTo(restoreFraction.takeIf { it > 0f && it < 1f } ?: DEFAULT_SPLIT_FRACTION)
@@ -112,6 +111,16 @@ class PlayerSplitState(fraction: Float = DEFAULT_SPLIT_FRACTION, restoreFraction
     suspend fun showPlayerOnly() = animateTo(1f)
 
     suspend fun showQueueOnly() = animateTo(0f)
+
+    /** One side-by-side stop toward a larger player (1:2 -> 1:1 -> 2:1). */
+    suspend fun enlargePlayer() {
+        SPLIT_RATIO_STOPS.firstOrNull { it > fraction + STOP_TOLERANCE }?.let { animateTo(it) }
+    }
+
+    /** One side-by-side stop toward a larger queue (2:1 -> 1:1 -> 1:2). */
+    suspend fun enlargeQueue() {
+        SPLIT_RATIO_STOPS.lastOrNull { it < fraction - STOP_TOLERANCE }?.let { animateTo(it) }
+    }
 
     /** The player's "Up Next" control: brings a hidden queue back; a visible one stays as it is. */
     suspend fun showQueue() {
@@ -140,34 +149,19 @@ class PlayerSplitState(fraction: Float = DEFAULT_SPLIT_FRACTION, restoreFraction
 fun rememberPlayerSplitState(): PlayerSplitState = rememberSaveable(saver = PlayerSplitState.Saver) { PlayerSplitState() }
 
 /**
- * Where the divider comes to rest when released at [fraction] with [velocity] (both as shares of
- * the width). A fling moves to the next stop in its direction: one pane full screen, or the
- * side-by-side position the user last chose ([restoreFraction]). A slow release keeps the
- * position, unless a pane was dragged below half its minimum width ([minPaneFraction]): then
- * that pane closes. Panes never rest narrower than their minimum.
+ * Where the divider snaps when released at [fraction] with [velocity] (both as shares of the
+ * width): the nearest of [SPLIT_STOPS] (a side full screen, or player to queue 1:2, 1:1, 2:1).
+ * A fling at or above [flingVelocity] moves one stop in its direction instead.
  */
-internal fun splitSettleTarget(
-    fraction: Float,
-    velocity: Float,
-    minPaneFraction: Float,
-    restoreFraction: Float,
-    flingVelocity: Float,
-): Float {
-    val min = minPaneFraction.coerceIn(0f, 0.5f)
-    val split = restoreFraction.coerceIn(min, 1f - min)
+internal fun splitSettleTarget(fraction: Float, velocity: Float, flingVelocity: Float): Float {
     if (abs(velocity) >= flingVelocity) {
         return if (velocity > 0f) {
-            if (fraction < split - STOP_TOLERANCE) split else 1f
+            SPLIT_STOPS.firstOrNull { it > fraction + STOP_TOLERANCE } ?: 1f
         } else {
-            if (fraction > split + STOP_TOLERANCE) split else 0f
+            SPLIT_STOPS.lastOrNull { it < fraction - STOP_TOLERANCE } ?: 0f
         }
     }
-    val collapse = min / 2f
-    return when {
-        fraction <= collapse -> 0f
-        fraction >= 1f - collapse -> 1f
-        else -> fraction.coerceIn(min, 1f - min)
-    }
+    return SPLIT_STOPS.minBy { abs(it - fraction) }
 }
 
 /**
@@ -176,8 +170,9 @@ internal fun splitSettleTarget(
  * an edge or flinging toward it shows one pane full screen, and the divider then waits at that
  * edge to bring the other pane back (drag it, or tap it).
  *
- * A pane narrower than [MIN_PANE_WIDTH] keeps its layout and slides out of view, fading, instead
- * of squeezing its contents. A pane at zero width is not composed.
+ * A pane narrower than the narrowest stop (a third of the width) keeps that layout and slides out
+ * of view, fading, instead
+ * of squeezing its contents further. A pane at zero width is not composed.
  */
 @Composable
 internal fun SplitPanes(
@@ -186,7 +181,6 @@ internal fun SplitPanes(
     end: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val minPanePx = with(LocalDensity.current) { MIN_PANE_WIDTH.toPx() }
     val showStart by remember(state) { derivedStateOf { state.isPlayerVisible } }
     val showEnd by remember(state) { derivedStateOf { state.isQueueVisible } }
     var width by remember { mutableIntStateOf(0) }
@@ -194,12 +188,12 @@ internal fun SplitPanes(
         modifier = modifier.onSizeChanged { width = it.width },
         content = {
             Box(Modifier.clipToBounds().testTag(SPLIT_START_PANE_TAG)) {
-                if (showStart) Box(Modifier.paneContent(minPanePx, alignEnd = true)) { start() }
+                if (showStart) Box(Modifier.paneContent({ width * NARROWEST_STOP }, alignEnd = true)) { start() }
             }
             Box(Modifier.clipToBounds().testTag(SPLIT_END_PANE_TAG)) {
-                if (showEnd) Box(Modifier.paneContent(minPanePx, alignEnd = false)) { end() }
+                if (showEnd) Box(Modifier.paneContent({ width * NARROWEST_STOP }, alignEnd = false)) { end() }
             }
-            SplitDivider(state, widthPx = { width }, minPanePx = minPanePx)
+            SplitDivider(state, widthPx = { width })
         },
     ) { measurables, constraints ->
         val totalWidth = constraints.maxWidth
@@ -222,7 +216,8 @@ internal fun SplitPanes(
  * Lays the pane's content out at least [minWidthPx] wide, aligned to the divider's side so a
  * narrowing pane slides its content out of view (the pane clips it), fading as it goes.
  */
-private fun Modifier.paneContent(minWidthPx: Float, alignEnd: Boolean) = layout { measurable, constraints ->
+private fun Modifier.paneContent(minWidth: () -> Float, alignEnd: Boolean) = layout { measurable, constraints ->
+    val minWidthPx = minWidth()
     val paneWidth = constraints.maxWidth
     val contentWidth = maxOf(paneWidth, minWidthPx.roundToInt())
     val placeable = measurable.measure(Constraints.fixed(contentWidth, constraints.maxHeight))
@@ -234,21 +229,18 @@ private fun Modifier.paneContent(minWidthPx: Float, alignEnd: Boolean) = layout 
 }
 
 @Composable
-private fun SplitDivider(state: PlayerSplitState, widthPx: () -> Int, minPanePx: Float) {
+private fun SplitDivider(state: PlayerSplitState, widthPx: () -> Int) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val flingPx = with(LocalDensity.current) { SPLIT_FLING_VELOCITY.toPx() }
-    fun minFraction() = widthPx().let { if (it > 0) minPanePx / it else 0.5f }
-    // Whether releasing now would close a pane; crossing that line gives a tick.
-    var closing by remember { mutableStateOf(false) }
     val dragState = rememberDraggableState { delta ->
         val width = widthPx()
         if (width <= 0) return@rememberDraggableState
+        val before = state.fraction
         state.dragBy(delta / width)
-        val collapse = minFraction().coerceAtMost(0.5f) / 2f
-        val nowClosing = state.fraction <= collapse || state.fraction >= 1f - collapse
-        if (nowClosing != closing) {
-            closing = nowClosing
+        val after = state.fraction
+        // A tick as the divider passes a stop, where it would snap if let go.
+        if (SPLIT_STOPS.any { stop -> (before < stop && after >= stop) || (before > stop && after <= stop) }) {
             haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
         }
     }
@@ -264,9 +256,13 @@ private fun SplitDivider(state: PlayerSplitState, widthPx: () -> Int, minPanePx:
     val bothLabel = stringResource(R.string.player_split_show_both)
     val playerLabel = stringResource(R.string.player_split_player_only)
     val queueLabel = stringResource(R.string.player_split_queue_only)
+    val largerPlayerLabel = stringResource(R.string.player_split_larger_player)
+    val largerQueueLabel = stringResource(R.string.player_split_larger_queue)
     // Only these three states matter to the semantics; reading them doesn't recompose per drag frame.
     val playerOnly by remember(state) { derivedStateOf { !state.isQueueVisible } }
     val queueOnly by remember(state) { derivedStateOf { !state.isPlayerVisible } }
+    val canEnlargePlayer by remember(state) { derivedStateOf { state.isPlayerVisible && state.fraction < SPLIT_RATIO_STOPS.last() - STOP_TOLERANCE } }
+    val canEnlargeQueue by remember(state) { derivedStateOf { state.isQueueVisible && state.fraction > SPLIT_RATIO_STOPS.first() + STOP_TOLERANCE } }
     val description = when {
         playerOnly -> playerLabel
         queueOnly -> queueLabel
@@ -285,22 +281,19 @@ private fun SplitDivider(state: PlayerSplitState, widthPx: () -> Int, minPanePx:
                     if (playerOnly || queueOnly) add(CustomAccessibilityAction(bothLabel) { scope.launch { state.showBoth() }; true })
                     if (!playerOnly) add(CustomAccessibilityAction(playerLabel) { scope.launch { state.showPlayerOnly() }; true })
                     if (!queueOnly) add(CustomAccessibilityAction(queueLabel) { scope.launch { state.showQueueOnly() }; true })
+                    if (canEnlargePlayer) add(CustomAccessibilityAction(largerPlayerLabel) { scope.launch { state.enlargePlayer() }; true })
+                    if (canEnlargeQueue) add(CustomAccessibilityAction(largerQueueLabel) { scope.launch { state.enlargeQueue() }; true })
                 }
             }
             .draggable(
                 state = dragState,
                 orientation = Orientation.Horizontal,
-                onDragStarted = {
-                    closing = false
-                    state.startDrag()
-                },
+                onDragStarted = { state.startDrag() },
                 onDragStopped = { velocity ->
                     val width = widthPx()
-                    closing = false
                     scope.launch {
                         state.settle(
                             velocityFraction = if (width > 0) velocity / width else 0f,
-                            minPaneFraction = minFraction(),
                             flingFraction = if (width > 0) flingPx / width else Float.MAX_VALUE,
                         )
                     }
@@ -321,8 +314,14 @@ private fun SplitDivider(state: PlayerSplitState, widthPx: () -> Int, minPanePx:
 /** Narrowest window (in dp) that gets the side-by-side player; below it, the phone layout. */
 internal const val SPLIT_MIN_WINDOW_WIDTH_DP = 600
 
-/** Narrowest a pane rests at; also the width its content keeps while sliding out of view. */
-internal val MIN_PANE_WIDTH = 280.dp
+/** Where the divider can rest, as the player's share of the width: queue only, 1:2, 1:1, 2:1, player only. */
+internal val SPLIT_STOPS = listOf(0f, 1f / 3f, 0.5f, 2f / 3f, 1f)
+
+/** The side-by-side stops (both panes showing). */
+private val SPLIT_RATIO_STOPS = SPLIT_STOPS.filter { it > 0f && it < 1f }
+
+/** A pane's narrowest resting share of the width; its content never lays out narrower. */
+private val NARROWEST_STOP = SPLIT_RATIO_STOPS.first()
 
 private const val DEFAULT_SPLIT_FRACTION = 0.5f
 private const val STOP_TOLERANCE = 0.01f

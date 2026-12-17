@@ -33,44 +33,54 @@ class SplitPlayerTest {
     }
 
     @Test
-    fun aSlowReleaseKeepsThePositionWithinThePaneMinimums() {
-        val min = 0.4f
-        assertEquals(0.45f, settle(0.45f, minPane = min), 0.0001f)
-        // Narrower than a pane's minimum but not yet half of it: back to the minimum.
-        assertEquals(0.4f, settle(0.3f, minPane = min), 0.0001f)
-        assertEquals(0.6f, settle(0.7f, minPane = min), 0.0001f)
-        // Past half the minimum, the pane closes.
-        assertEquals(0f, settle(0.19f, minPane = min), 0.0001f)
-        assertEquals(1f, settle(0.81f, minPane = min), 0.0001f)
+    fun aReleaseSnapsToTheNearestRatioOrFullScreen() {
+        val third = 1f / 3f
+        assertEquals(0.5f, settle(0.45f), 0.0001f)
+        assertEquals(0.5f, settle(0.56f), 0.0001f)
+        // Player to queue 1:2 and 2:1.
+        assertEquals(third, settle(0.38f), 0.0001f)
+        assertEquals(2 * third, settle(0.62f), 0.0001f)
+        // Near an edge, that side closes.
+        assertEquals(0f, settle(0.12f), 0.0001f)
+        assertEquals(1f, settle(0.9f), 0.0001f)
     }
 
     @Test
-    fun aFlingGoesToTheNextStopInItsDirection() {
-        // From side by side: a fling closes the pane it moves toward.
-        assertEquals(1f, settle(0.55f, velocity = 2f, restore = 0.5f), 0.0001f)
-        assertEquals(0f, settle(0.45f, velocity = -2f, restore = 0.5f), 0.0001f)
-        // From one pane full screen: a fling back stops at the last side-by-side position.
-        assertEquals(0.55f, settle(0.1f, velocity = 2f, restore = 0.55f), 0.0001f)
-        assertEquals(0.55f, settle(0.9f, velocity = -2f, restore = 0.55f), 0.0001f)
+    fun aFlingMovesOneStopInItsDirection() {
+        val third = 1f / 3f
+        assertEquals(2 * third, settle(0.5f, velocity = 2f), 0.0001f)
+        assertEquals(2 * third, settle(0.55f, velocity = 2f), 0.0001f)
+        assertEquals(1f, settle(2 * third, velocity = 2f), 0.0001f)
+        assertEquals(third, settle(0.5f, velocity = -2f), 0.0001f)
+        assertEquals(0f, settle(third, velocity = -2f), 0.0001f)
+        // From one side full screen, a fling back stops at the nearest ratio.
+        assertEquals(2 * third, settle(0.95f, velocity = -2f), 0.0001f)
+        assertEquals(third, settle(0.05f, velocity = 2f), 0.0001f)
     }
 
     @Test
     fun upNextOnlyBringsAHiddenQueueBack() = runBlocking(FrameClock()) {
-        val state = PlayerSplitState(fraction = 1f, restoreFraction = 0.42f)
+        val state = PlayerSplitState(fraction = 1f, restoreFraction = 2f / 3f)
         assertFalse(state.isQueueVisible)
         state.showQueue()
-        assertEquals(0.42f, state.fraction, 0.0001f)
+        assertEquals(2f / 3f, state.fraction, 0.0001f)
         // Already visible: it stays where the user put it.
         state.showQueue()
-        assertEquals(0.42f, state.fraction, 0.0001f)
+        assertEquals(2f / 3f, state.fraction, 0.0001f)
         state.showQueueOnly()
         assertFalse(state.isPlayerVisible)
         state.showBoth()
-        assertEquals(0.42f, state.fraction, 0.0001f)
+        assertEquals(2f / 3f, state.fraction, 0.0001f)
+        // Screen readers step between the ratios.
+        state.enlargeQueue()
+        assertEquals(0.5f, state.fraction, 0.0001f)
+        state.enlargeQueue()
+        assertEquals(1f / 3f, state.fraction, 0.0001f)
+        state.enlargePlayer()
+        assertEquals(0.5f, state.fraction, 0.0001f)
     }
 
-    private fun settle(fraction: Float, velocity: Float = 0f, minPane: Float = 0.4f, restore: Float = 0.5f) =
-        splitSettleTarget(fraction, velocity, minPane, restore, flingVelocity = 1f)
+    private fun settle(fraction: Float, velocity: Float = 0f) = splitSettleTarget(fraction, velocity, flingVelocity = 1f)
 
     /** Animations need frames; this one hands out 60 fps frames as fast as they're asked for. */
     private class FrameClock : MonotonicFrameClock {

@@ -49,4 +49,6 @@
     <string name="player_split_show_both">Show player and queue</string>
     <string name="player_split_player_only">Player full screen</string>
     <string name="player_split_queue_only">Queue full screen</string>
+    <string name="player_split_larger_player">Larger player</string>
+    <string name="player_split_larger_queue">Larger queue</string>
 </resources>
