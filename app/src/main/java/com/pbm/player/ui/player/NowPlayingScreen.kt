@@ -118,6 +118,8 @@ fun NowPlayingScreen(
     relativeSeeking: Boolean = false,
     tabletopFold: IntRect? = null,
     tabletopQueue: (@Composable () -> Unit)? = null,
+    splitQueue: (@Composable () -> Unit)? = null,
+    splitState: PlayerSplitState? = null,
 ) {
     val surface = MaterialTheme.colorScheme.surface
     val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
@@ -144,7 +146,7 @@ fun NowPlayingScreen(
     val swipeDown = gestures.nowPlayingSwipeDown.takeIf {
         it != PlayerGestureAction.None && (tabletopFold == null || tabletopQueue == null)
     }
-    val screenModifier = modifier
+    val backgroundModifier = modifier
         // Measure a swipe in the screen's own coordinates. Keep both panes anchored to the hinge.
         .verticalSwipe(
             offset = screenOffset,
@@ -158,7 +160,7 @@ fun NowPlayingScreen(
         .drawBehind {
             drawRect(Brush.verticalGradient(listOf(tint.value.copy(alpha = TINT_ALPHA), surface)))
         }
-        .safeDrawingPadding()
+    val screenModifier = backgroundModifier.safeDrawingPadding()
 
     if (tabletopFold != null) {
         TabletopNowPlaying(
@@ -179,7 +181,74 @@ fun NowPlayingScreen(
         return
     }
 
-    Column(modifier = screenModifier) {
+    if (splitQueue != null) {
+        // Unfolded phone: the player and the queue side by side, each with its own system bar padding.
+        val split = splitState ?: rememberPlayerSplitState()
+        val scope = rememberCoroutineScope()
+        val showQueue: () -> Unit = { scope.launch { split.showQueue() } }
+        SplitPanes(
+            state = split,
+            modifier = backgroundModifier,
+            start = {
+                NowPlayingPlayer(
+                    state, actions, gestures, buttons, onAction, onCollapse, showQueue, showArtwork,
+                    showTrackDetails, relativeSeeking, topBarActions, Modifier.fillMaxSize().safeDrawingPadding(),
+                )
+            },
+            end = {
+                val queueColor = MaterialTheme.colorScheme.surfaceContainerLow
+                Box(
+                    Modifier.fillMaxSize()
+                        .drawBehind {
+                            // The artwork's color carries over the divider and fades into the
+                            // queue's. It narrows away as the player closes, so a full-screen
+                            // queue has no tinted edge.
+                            val blend = SPLIT_TINT_BLEND.toPx() * (split.fraction / SPLIT_TINT_FULL_FRACTION).coerceIn(0f, 1f)
+                            if (blend < 1f) {
+                                drawRect(queueColor)
+                            } else {
+                                drawRect(
+                                    Brush.horizontalGradient(
+                                        0f to queueColor.copy(alpha = 0f),
+                                        0.45f to queueColor.copy(alpha = 0.55f),
+                                        1f to queueColor,
+                                        endX = blend,
+                                    ),
+                                )
+                            }
+                        }
+                        .safeDrawingPadding(),
+                ) {
+                    splitQueue()
+                }
+            },
+        )
+        return
+    }
+
+    NowPlayingPlayer(
+        state, actions, gestures, buttons, onAction, onCollapse, onOpenQueue, showArtwork,
+        showTrackDetails, relativeSeeking, topBarActions, screenModifier,
+    )
+}
+
+/** The top bar, artwork, details and controls: the whole player on a phone, one pane when unfolded. */
+@Composable
+private fun NowPlayingPlayer(
+    state: PlayerUiState,
+    actions: PlayerActions,
+    gestures: PlayerGestures,
+    buttons: PlayerButtons,
+    onAction: (PlayerGestureAction) -> Unit,
+    onCollapse: () -> Unit,
+    onOpenQueue: () -> Unit,
+    showArtwork: Boolean,
+    showTrackDetails: Boolean,
+    relativeSeeking: Boolean,
+    topBarActions: @Composable RowScope.() -> Unit,
+    modifier: Modifier,
+) {
+    Column(modifier = modifier) {
         NowPlayingTopBar(
             onCollapse = onCollapse,
             showClose = buttons.nowPlayingClose,
@@ -237,6 +306,12 @@ fun NowPlayingScreen(
         }
     }
 }
+
+/** How far the artwork's color reaches into the unfolded queue before fading into the queue's color. */
+private val SPLIT_TINT_BLEND = 96.dp
+
+/** Player share of the width from which the color carries over the divider in full. */
+private const val SPLIT_TINT_FULL_FRACTION = 0.25f
 
 /** Width-to-height ratio above which the side-by-side layout is used. */
 private const val WIDE_LAYOUT_RATIO = 1.2f

@@ -45,4 +45,8 @@
     <string name="queue_add_end">Add to end of queue</string>
     <string name="player_up_next_track">Up Next: %1$s • %2$s</string>
     <string name="player_up_next_empty">Up Next: Nothing queued</string>
+    <string name="player_split_divider">Resize player and queue</string>
+    <string name="player_split_show_both">Show player and queue</string>
+    <string name="player_split_player_only">Player full screen</string>
+    <string name="player_split_queue_only">Queue full screen</string>
 </resources>

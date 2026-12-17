@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -36,6 +37,12 @@ import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import kotlin.math.abs
+import androidx.compose.ui.test.onAllNodesWithTag
+import com.pbm.player.ui.player.SPLIT_START_PANE_TAG
+import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
+import com.pbm.player.ui.player.PlayerSplitState
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.pbm.player.data.Album
@@ -65,9 +72,11 @@ import com.pbm.player.ui.settings.PlaybackSettingsScreen
 import com.pbm.player.ui.settings.SettingsState
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
+import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -87,6 +96,18 @@ class ScreenRenderTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    /**
+     * Robolectric's native graphics looks up its java.nio buffer classes the first time it needs
+     * them. If that first time is on the background thread that frees the native memory of
+     * discarded drawings (after a pane leaves the screen), the lookup fails and the test process
+     * aborts ("JniConstants: Class not found: java/nio/ShortBuffer"). One buffer copy on the main
+     * thread does the lookup safely up front.
+     */
+    @Before
+    fun loadNativeBufferClassesOnTheMainThread() {
+        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
+    }
 
     private val tracks = listOf(
         Track("1", Uri.EMPTY, "First Song", "Sample Artist", "Sample Album", 200_000),
@@ -523,6 +544,88 @@ class ScreenRenderTest {
         compose.onAllNodesWithContentDescription("Seek back 10 seconds").assertCountEquals(0)
         compose.onNodeWithContentDescription("Seek bar").assertIsDisplayed()
         compose.onAllNodesWithText("Queue").assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "w690dp-h841dp-xxhdpi")
+    fun unfoldedPortraitShowsThePlayerBesideTheQueueWithAResizableDivider() {
+        val tracks = libraryState().tracks
+        val first = tracks.first()
+        val upcoming = tracks.drop(1).take(6).map { QueueEntry(it.id, it.id, it.title, it.artist, it.artwork) }
+        val state = playing.copy(
+            title = first.title,
+            artist = first.artist,
+            currentArtwork = first.artwork,
+            next = upcoming.first(),
+            upcomingContext = upcoming,
+            upcomingContextName = "Songs",
+        )
+        val split = PlayerSplitState()
+        var unfolded by mutableStateOf(true)
+        render("now_playing_split", darkTheme = true, waitForImages = true) {
+            NowPlayingScreen(
+                state, NoOpPlayerActions, onCollapse = {},
+                splitQueue = if (unfolded) { { QueueSheet(state, NoOpPlayerActions, embedded = true, containerColor = Color.Transparent, onDismiss = null) } } else null,
+                splitState = split,
+            )
+        }
+        val width = 690.dp
+        fun bounds(tag: String) = compose.onNodeWithTag(tag).getBoundsInRoot()
+        fun near(expected: androidx.compose.ui.unit.Dp, actual: androidx.compose.ui.unit.Dp) =
+            assertTrue("expected about $expected, was $actual", abs(expected.value - actual.value) <= 2f)
+
+        // Half and half: the phone-sized player on the left, the queue on the right.
+        near(width / 2, bounds(SPLIT_START_PANE_TAG).right)
+        val artwork = compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed().getBoundsInRoot()
+        val list = compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed().getBoundsInRoot()
+        assertTrue(artwork.right <= width / 2 && list.left >= width / 2)
+        compose.onNodeWithText("Queue").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Shuffle").assertIsDisplayed()
+        // The queue is part of the screen here: nothing to close.
+        compose.onAllNodesWithContentDescription("Close queue").assertCountEquals(0)
+        near(width / 2, bounds(SPLIT_DIVIDER_TAG).let { (it.left + it.right) / 2 })
+
+        // A slow drag resizes both panes, and the divider stays where it is let go.
+        compose.onNodeWithTag(SPLIT_DIVIDER_TAG).performTouchInput { swipe(center, center + Offset(-40.dp.toPx(), 0f), 1_000) }
+        compose.waitForIdle()
+        // The handle follows the finger once it passes the touch slop.
+        val resized = bounds(SPLIT_START_PANE_TAG).right
+        assertTrue("divider moved to $resized", resized < width / 2 - 15.dp && resized >= width / 2 - 40.dp)
+        compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+
+        // Dragged most of the way to the edge, the queue closes and the player fills the screen.
+        compose.onNodeWithTag(SPLIT_DIVIDER_TAG).performTouchInput { swipe(center, Offset(width.toPx() - 40.dp.toPx(), centerY), 1_200) }
+        compose.waitForIdle()
+        assertEquals(1f, split.fraction)
+        compose.onAllNodesWithTag(QUEUE_LIST_TAG).assertCountEquals(0)
+        near(width, bounds(SPLIT_START_PANE_TAG).right)
+        // The handle waits at the edge to bring the queue back.
+        near(width, bounds(SPLIT_DIVIDER_TAG).right)
+        snapshot("now_playing_split_player_only")
+
+        // "Up Next" brings the queue back where it was.
+        compose.onNodeWithText("Up Next:", substring = true).performClick()
+        compose.waitForIdle()
+        near(resized, bounds(SPLIT_START_PANE_TAG).right)
+        compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+
+        // Screen readers get the same choices on the divider.
+        val divider = compose.onNodeWithTag(SPLIT_DIVIDER_TAG)
+        divider.performCustomAccessibilityActionWithLabel("Queue full screen")
+        compose.waitForIdle()
+        assertEquals(0f, split.fraction)
+        compose.onAllNodesWithContentDescription("Album artwork").assertCountEquals(0)
+        compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+        divider.performCustomAccessibilityActionWithLabel("Show player and queue")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
+        compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+
+        // Folding the phone brings back the usual player, without the queue.
+        compose.runOnIdle { unfolded = false }
+        compose.onAllNodesWithTag(SPLIT_DIVIDER_TAG).assertCountEquals(0)
+        compose.onAllNodesWithTag(QUEUE_LIST_TAG).assertCountEquals(0)
+        compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
     }
 
     @Test

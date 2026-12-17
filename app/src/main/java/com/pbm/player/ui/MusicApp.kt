@@ -32,7 +32,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -73,7 +78,10 @@ import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.performPlayerGesture
-import com.pbm.player.ui.player.rememberTabletopFold
+import com.pbm.player.ui.player.isSplitPlayerWindow
+import com.pbm.player.ui.player.rememberDisplayFeatures
+import com.pbm.player.ui.player.rememberPlayerSplitState
+import com.pbm.player.ui.player.tabletopFoldBounds
 import com.pbm.player.ui.settings.AppearanceSettingsScreen
 import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.GestureSettingsScreen
@@ -149,7 +157,16 @@ fun MusicApp(
     val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
-    val tabletopFold = if (route == Routes.NOW_PLAYING) rememberTabletopFold() else null
+    val configuration = LocalConfiguration.current
+    val displayFeatures = rememberDisplayFeatures()
+    val tabletopFold = if (route == Routes.NOW_PLAYING) tabletopFoldBounds(configuration.orientation, displayFeatures) else null
+    // Unfolded (or a large portrait window): the player and the queue side by side. Not tied to the
+    // route, so the layout doesn't change while the player is sliding away.
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
+    val splitPlayer = tabletopFold == null &&
+        isSplitPlayerWindow(window.width.value.toInt(), window.height.value.toInt(), displayFeatures)
+    // Kept here (and across rotation and folding) so the divider stays where the user left it.
+    val playerSplit = rememberPlayerSplitState()
     LaunchedEffect(route) {
         if (route != Routes.NOW_PLAYING) queueOpen = false
     }
@@ -247,6 +264,12 @@ fun MusicApp(
         QueueSheet(playerState.value, playerViewModel, activeGestures, embedded, queueGesture) {
             queueOpen = false
         }
+    }
+    val queuePane: @Composable () -> Unit = {
+        QueueSheet(
+            playerState.value, playerViewModel, activeGestures, embedded = true, queueGesture,
+            containerColor = Color.Transparent, onDismiss = null,
+        )
     }
 
     Scaffold(
@@ -369,6 +392,8 @@ fun MusicApp(
                     onOpenQueue = { queueOpen = true },
                     tabletopFold = tabletopFold,
                     tabletopQueue = if (queueOpen && tabletopFold != null) { { queue(true) } } else null,
+                    splitQueue = if (splitPlayer) queuePane else null,
+                    splitState = playerSplit,
                     // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
                     onShowAlbum = {
                         playerState.value.currentTrackId?.let(library.library::albumOf)
@@ -430,7 +455,7 @@ fun MusicApp(
                 }
             }
         }
-        if (queueOpen && route == Routes.NOW_PLAYING && tabletopFold == null) queue(false)
+        if (queueOpen && route == Routes.NOW_PLAYING && tabletopFold == null && !splitPlayer) queue(false)
     }
 }
 

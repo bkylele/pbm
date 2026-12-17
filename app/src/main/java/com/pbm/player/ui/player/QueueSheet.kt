@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.graphicsLayer
@@ -105,7 +106,10 @@ fun QueueSheet(
     gestures: PlayerGestures = PlayerGestures(),
     embedded: Boolean = false,
     onRowGesture: (QueueEntry, PlayerGestureAction) -> Unit = { _, _ -> },
-    onDismiss: () -> Unit,
+    /** Background of an embedded queue; transparent lets the screen behind it show (unfolded pane). */
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    /** Closes the queue. Null for a queue that is part of the screen (the unfolded player's pane). */
+    onDismiss: (() -> Unit)?,
 ) {
     val currentIndex = state.playbackHistory.size + 1
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = if (state.hasTrack) currentIndex else 0)
@@ -363,7 +367,7 @@ fun QueueSheet(
                     },
                     enabled = (state.playbackHistory.isNotEmpty() || state.queued.isNotEmpty()) && removingIds.isEmpty(),
                 ) { Text(stringResource(R.string.queue_clear)) }
-                if (embedded) {
+                if (embedded && onDismiss != null) {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.queue_close))
                     }
@@ -449,11 +453,11 @@ fun QueueSheet(
         }
     }
     if (embedded) {
-        BackHandler(onBack = onDismiss)
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) { content() }
+        if (onDismiss != null) BackHandler(onBack = onDismiss)
+        Column(Modifier.fillMaxSize().background(containerColor)) { content() }
     } else {
         ModalBottomSheet(
-            onDismissRequest = onDismiss,
+            onDismissRequest = { onDismiss?.invoke() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             content = { content() },
         )
@@ -518,6 +522,7 @@ private fun QueueRow(
             swipeLeftAction = gestures.queueSwipeLeft,
             swipeRightAction = gestures.queueSwipeRight,
             selectionMode = isSelected != null || suppressSwipe,
+            swipingBackground = colors.surfaceContainerLow,
         ) { swipeModifier ->
             Row(
                 swipeModifier
@@ -534,7 +539,8 @@ private fun QueueRow(
                             .semantics(mergeDescendants = true) { stateDescription = currentLabel }
                         isSelected == true -> Modifier.background(colors.secondaryContainer)
                         isDragging -> Modifier.background(colors.surfaceContainerHigh)
-                        else -> Modifier.background(colors.surfaceContainerLow)
+                        // Idle rows show the queue's background (a gradient in the unfolded pane).
+                        else -> Modifier
                     })
                     .then(if (isSelected != null) Modifier.semantics { selected = isSelected } else Modifier)
                     .then(

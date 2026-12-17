@@ -45,6 +45,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
@@ -163,6 +165,11 @@ internal fun SwipeableTrackRow(
     swipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     swipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
     selectionMode: Boolean = false,
+    /**
+     * Drawn behind a row that has no background of its own while it is swiped, so it covers the
+     * action revealed underneath. Lets a row sit on a gradient (the unfolded queue) when idle.
+     */
+    swipingBackground: Color? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     val swipeLeft by rememberUpdatedState(onSwipeLeft)
@@ -185,7 +192,8 @@ internal fun SwipeableTrackRow(
         }
     }
     Box(modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
-        if (canSwipe) {
+        // Only while swiped, so an idle row without a background of its own shows what is behind it.
+        if (canSwipe && offsetX.value != 0f) {
             val activated = abs(offsetX.value) > maxOf(swipeThreshold, widthPx * 0.28f)
             Row(
                 Modifier.matchParentSize().background(
@@ -200,6 +208,9 @@ internal fun SwipeableTrackRow(
         }
         content(
             Modifier.offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .then(if (swipingBackground != null) Modifier.drawBehind {
+                    if (offsetX.value != 0f) drawRect(swipingBackground)
+                } else Modifier)
                 // Consume horizontal drags during selection so a swipe cannot toggle the row.
                 .then(if (canSwipe || selectionMode) Modifier.draggable(
                     state = dragState,

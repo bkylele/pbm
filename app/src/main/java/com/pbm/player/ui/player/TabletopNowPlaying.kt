@@ -37,7 +37,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
@@ -51,15 +50,16 @@ import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import kotlin.math.roundToInt
 
-/** The fold or hinge in activity window pixels, present only in landscape tabletop posture. */
+/** The window's folds and hinges (empty on a phone that doesn't fold, or outside an activity). */
 @Composable
-internal fun rememberTabletopFold(): IntRect? {
-    val activity = LocalActivity.current ?: return null
+internal fun rememberDisplayFeatures(): List<DisplayFeature> {
+    val activity = LocalActivity.current ?: return emptyList()
     val layoutChanges = remember(activity) { WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity) }
     val layout by layoutChanges.collectAsStateWithLifecycle(initialValue = null)
-    return tabletopFoldBounds(LocalConfiguration.current.orientation, layout?.displayFeatures.orEmpty())
+    return layout?.displayFeatures.orEmpty()
 }
 
+/** The fold or hinge in activity window pixels, present only in landscape tabletop posture. */
 internal fun tabletopFoldBounds(orientation: Int, features: List<DisplayFeature>): IntRect? {
     if (orientation != Configuration.ORIENTATION_LANDSCAPE) return null
     return features.filterIsInstance<FoldingFeature>().firstOrNull {

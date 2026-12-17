@@ -43,6 +43,8 @@ import com.pbm.player.testing.FakeDocuments
 import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
+import com.pbm.player.ui.player.QUEUE_LIST_TAG
+import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -484,6 +486,42 @@ class AppFlowTest {
             compose.onNodeWithContentDescription("Album artwork").performTouchInput { longClick() }
             waitForText("1 album · 2 songs")
             compose.onAllNodesWithText("Amy").onFirst().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w690dp-h841dp-xxhdpi")
+    fun anUnfoldedPhoneShowsTheQueueBesideThePlayer() {
+        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
+        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")
+        tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
+        tag("music/Gold/b.mp3", "Beta", "Amy", "Gold", track = 2)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithText("Alpha").performClick()
+            openPlayer()
+            // The queue is part of the screen, beside the player, with the divider between them.
+            compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+            compose.onNodeWithTag(SPLIT_DIVIDER_TAG).assertIsDisplayed()
+            val divider = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().boundsInRoot
+            val queue = compose.onNodeWithTag(QUEUE_LIST_TAG).fetchSemanticsNode().boundsInRoot
+            assertTrue(queue.left >= divider.center.x)
+        }
+    }
+
+    @Test
+    fun aPhoneOpensThePlayerWithoutTheQueue() {
+        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
+        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg")
+        tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("1 song")
+            compose.onNodeWithText("Alpha").performClick()
+            openPlayer()
+            compose.onNodeWithTag(SPLIT_DIVIDER_TAG).assertDoesNotExist()
+            compose.onNodeWithTag(QUEUE_LIST_TAG).assertDoesNotExist()
         }
     }
 

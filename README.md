@@ -91,6 +91,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   **Up next** in display order. **Clear** forgets played songs and pending
   requests while the selected playlist continues.
 - Pauses when headphones are unplugged; skips files that fail to play.
+- Swiping the app away from recent apps stops playback. To keep listening
+  instead, turn on **Settings → Playback → Keep playing after closing the app**.
 - Remembers the queue, position, shuffle (including the shuffled order) and
   repeat, and restores them (paused) when the app is opened again, even after
   Android killed it.
@@ -101,6 +103,15 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   button. The queue opens in the lower pane. Fully opening or closing the
   device, or rotating to portrait, restores the standard layout when the app
   is visible. The split follows [YouTube's Flex mode on Samsung foldables](https://www.samsung.com/us/support/answer/ANS10013198/).
+- **Unfolded Now Playing.** On an unfolded phone held upright (or any window at
+  least 600 dp wide in portrait, or with a vertical fold), the phone-sized
+  player sits on the left and the queue on the right, like YouTube Music on
+  foldables. The album art's color carries over the divider and fades into
+  the queue. Drag the handle between them to resize both. Let go near an edge
+  (or fling toward it) to show one side full screen. The handle then waits at
+  that edge: drag or tap it to bring the other side back. **Up Next** also
+  brings a hidden queue back. The divider remembers its place while the app
+  runs, and folding the phone returns to the usual player.
 
 On the Songs tab, tap the first song to start the list or use **Shuffle**.
 Tapping a song keeps the current shuffle setting. The **Play** button on album
@@ -143,6 +154,10 @@ generated covers (placeholder artwork where a song has none).
 | <img src="docs/screenshots/now_playing_landscape.png" width="520"> | <img src="docs/screenshots/now_playing_tabletop.png" width="520"> |
 
 [Tabletop queue screenshot](docs/screenshots/now_playing_tabletop_queue.png)
+
+| Unfolded: player and queue | Unfolded: player full screen |
+| --- | --- |
+| <img src="docs/screenshots/now_playing_split.png" width="360"> | <img src="docs/screenshots/now_playing_split_player_only.png" width="360"> |
 
 ## Build and run
 
@@ -246,6 +261,7 @@ ui/
                          AlbumScreen, ArtistScreen, TrackRow, AlbumCard,
                          ArtistRow, SortButton, LibraryLabels
   player/                MiniPlayer, NowPlayingScreen, TabletopNowPlaying,
+                         SplitNowPlaying (unfolded player | queue panes),
                          QueueSheet, PlayerControls, SeekBar,
                          PlayerGestures (which gesture does what, swipe helpers)
   settings/              settings screens and persisted player preferences
@@ -280,6 +296,20 @@ Tabletop Now Playing uses the window bounds of the horizontal folding feature
 reported as `HALF_OPENED` by Jetpack WindowManager in landscape. The hinge
 bounds place both panes and keep the open queue below the fold.
 [Android Developers' guide to foldable postures](https://developer.android.com/develop/adaptive-apps/guides/foldables/learn-about-foldables)
+
+The unfolded layout is chosen in `MusicApp` from the window size and Jetpack
+WindowManager's folds (`isSplitPlayerWindow`): at least 600 dp wide, and either
+portrait or with a vertical fold. It doesn't depend on the current screen, so
+the layout doesn't change while the player slides away. `PlayerSplitState`
+holds the divider position as the player's share of the width and is kept in
+`MusicApp` with `rememberSaveable`, so it survives closing the player, rotation
+and folding. `splitSettleTarget` decides where a released divider rests.
+`SplitPanes` keeps a narrowing pane's content at its minimum width and slides
+it out of view instead of squeezing it, and doesn't compose a hidden pane.
+
+Closing the app from recents calls `PlaybackService.onTaskRemoved`. Unless the
+user turned on **Keep playing after closing the app**, it calls Media3's
+`pauseAllPlayersAndStopSelf()`; otherwise Media3's default keeps playing.
 
 `LibraryViewModel` keeps the scanned songs and the sort orders as its input and
 derives everything the screens show from them: grouping and sorting run on a
@@ -333,7 +363,12 @@ background thread, and only again when the songs or a sort order change.
 - `GestureSettingsTest` covers separate queue swipe bindings, persistence,
   and both 10-second seek actions. `TabletopFoldTest` checks the landscape,
   horizontal, half-open requirements and fold bounds, including a crease
-  without a gap.
+  without a gap. `SplitPlayerTest` checks which windows get the unfolded
+  player and queue (portrait or book posture, at least 600 dp), where a
+  released divider rests, and that **Up Next** only brings a hidden queue back.
+- `CloseFromRecentsTest`: the real service, playing silent WAV files in the
+  foreground. Closing from recents stops playback, unless **Keep playing after
+  closing the app** is on. `PlaybackSettingsTest` checks that setting is saved.
 - `DetailTrackSelectionTest`: album and artist song selection, action ordering,
   and cancellation. `TrackRowGestureTest` also checks the square swipe reveal.
 - `FolderTrackSourceTest`: the real folder scan against an in-memory document
@@ -353,12 +388,17 @@ background thread, and only again when the songs or a sort order change.
   regular and predictive Back from submenus, reversing the opening motion from
   both settled and still-opening submenus, library visibility during a held
   mini-player drag, mini-player dismissal, playback settings, and queue confirmations.
+  On an unfolded-phone-size screen, Now Playing opens with the queue beside it;
+  on a phone it doesn't.
 - `MenuTransitionsTest`: captures opening and Back through a real `NavHost`
   and compares the slide and fade frame by frame in reverse order.
 - `ScreenRenderTest` renders the screens with Robolectric and writes images
   to `app/build/screenshots/`. It checks tabletop artwork and track details
   above the hinge, controls and queue below it, 10-second seek buttons, and
-  the return to the standard layout.
+  the return to the standard layout. On an unfolded phone, it checks the
+  player and queue halves, resizing with the divider, closing the queue by
+  dragging to the edge, **Up Next** bringing it back, the divider's
+  screen-reader actions, and folding back to the usual player.
 
 ## TODO
 
@@ -382,10 +422,8 @@ Reported on a phone with a 2000+ song library.
   edge, and there is a noticeable gap between the "Now playing" label and the
   top of the artwork. Start here: the portrait layout in `NowPlayingScreen`
   (artwork box and spacing around `NowPlayingDetails`).
-- [ ] **Decide what closing the app from recents should do while playing.**
-  Today playback continues in the background (Media3's default; it can be
-  stopped from the notification). Start here: `PlaybackService` (override
-  `onTaskRemoved` to stop instead).
+- [x] **Closing the app from recents stops playback.** A playback setting
+  keeps it playing instead.
 - [x] **Reveal the list behind the mini player during a drag.**
 - [x] **Reverse the opening transition on Back from submenus.**
   System Back from a settings submenu returns to the settings hub with the
@@ -401,6 +439,8 @@ Reported on a phone with a 2000+ song library.
   sections and configure both queue-row swipes.
 - [x] **Tabletop playback on foldables.** Keep artwork and track details above
   the fold and transport, 10-second seek, and queue below it.
+- [x] **Unfolded player and queue side by side,** with a draggable divider that
+  resizes them or shows either one full screen.
 - [x] **Show the active sort in the fast scroller.** Date, year, and count sorts
   use a proportional thumb and matching preview. The alphabet changes direction
   with the text sort.
@@ -493,7 +533,8 @@ Reported on a phone with a 2000+ song library.
 - [ ] **Finish testing on a real device.** Most of the manual checklist below
   passed with v0.1.0. Check unplugging headphones while playing (item 7),
   adding and rescanning a song (item 9), the queue and gesture changes
-  (items 22–24), and tabletop posture on a foldable (item 25).
+  (items 22–24), tabletop posture on a foldable (item 25), closing from
+  recents (item 26), and the unfolded player and queue (item 27).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears the one remaining lint warning.
   Start here: `app/build.gradle.kts`.
@@ -588,3 +629,14 @@ Reported on a phone with a 2000+ song library.
     and the artwork stays visible. Fully open the device, rotate to portrait,
     and close the device. Check at each change that the standard player
     returns whenever the app is visible outside tabletop posture.
+26. Play a song and swipe the app away from recents: playback and the
+    notification stop. Turn on **Settings → Playback → Keep playing after
+    closing the app**, play again and swipe the app away: the music keeps
+    playing and the notification stays.
+27. On a foldable held upright, unfold it with Now Playing open: the player is
+    on the left half and the queue on the right. Drag the handle between them
+    to resize; let go near the right edge to show only the player, and near
+    the left edge to show only the queue. From the edge, tap or drag the
+    handle to bring both back, and tap **Up Next** when the queue is hidden.
+    Swipe the queue's songs, reorder them, and swipe down on the player to
+    close it. Fold the phone: the usual player comes back, without the queue.
