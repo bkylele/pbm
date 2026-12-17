@@ -65,7 +65,7 @@ fun sortSongs(
             .then(by<SongRow, String>(false) { it.albumKey })
             .then(byTrack)
         SongSortKey.Artist -> by<SongRow, CollationKey>(order.reversed) { it.artist }.then(byAlbum)
-        SongSortKey.DateAdded -> by<SongRow, Long>(order.reversed) { it.track.dateAddedMs }.then(byAlbum)
+        SongSortKey.DateAdded -> by<SongRow, Long>(order.reversed) { it.track.dateAddedMs.knownDate() }.then(byAlbum)
         SongSortKey.Year -> by<SongRow, Int>(order.reversed) { it.track.year }.then(byAlbum)
     }
     return rows.sortedWith(comparator).map { it.track }
@@ -89,7 +89,7 @@ fun sortAlbums(
             .then(by<AlbumRow, CollationKey>(false) { it.artist })
             .then(by<AlbumRow, String>(false) { it.album.id })
         AlbumSortKey.Artist -> by<AlbumRow, CollationKey>(order.reversed) { it.artist }.then(ties)
-        AlbumSortKey.DateAdded -> by<AlbumRow, Long>(order.reversed) { it.album.dateAddedMs }.then(ties)
+        AlbumSortKey.DateAdded -> by<AlbumRow, Long>(order.reversed) { it.album.dateAddedMs.knownDate() }.then(ties)
         AlbumSortKey.Year -> by<AlbumRow, Int>(order.reversed) { it.album.year }.then(ties)
     }
     return rows.sortedWith(comparator).map { it.album }
@@ -183,6 +183,9 @@ private class SongRow(
 private class AlbumRow(val album: Album, val title: CollationKey?, val artist: CollationKey?)
 
 private class ArtistRow(val artist: Artist, val name: CollationKey?)
+
+/** A "date added" of 0 means unknown, which sorts last like any missing value. */
+private fun Long.knownDate(): Long? = takeIf { it != 0L }
 
 /** Compares by [key]: ascending, or descending when [reversed]; a null key is last either way. */
 private fun <R, V : Comparable<V>> by(reversed: Boolean, key: (R) -> V?): Comparator<R> = Comparator { a, b ->

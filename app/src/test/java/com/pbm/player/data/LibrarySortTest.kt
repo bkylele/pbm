@@ -120,6 +120,13 @@ class LibrarySortTest {
     }
 
     @Test
+    fun songsWithAnUnknownDateAddedAreLastInBothDirections() {
+        val songs = listOf(song("unknown", added = 0), song("new", added = 20), song("old", added = 10))
+        assertEquals(listOf("old", "new", "unknown"), ids(sortSongs(songs, SortOrder(SongSortKey.DateAdded))))
+        assertEquals(listOf("new", "old", "unknown"), ids(sortSongs(songs, SortOrder(SongSortKey.DateAdded, true))))
+    }
+
+    @Test
     fun unknownTitleOrArtistLast() {
         val songs = listOf(song("blank", title = " "), song("t", title = "T", artist = null), song("s", title = "S", artist = "A"))
         assertEquals(listOf("s", "t", "blank"), ids(sortSongs(songs, SortOrder(SongSortKey.Title))))
