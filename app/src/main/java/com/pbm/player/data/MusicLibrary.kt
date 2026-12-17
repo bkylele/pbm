@@ -117,12 +117,13 @@ internal fun String?.cleaned(): String? = this?.trim()?.takeIf { it.isNotEmpty()
 private fun String?.normalized(): String = cleaned()?.lowercase() ?: ""
 
 /**
- * Which album [track] belongs to: album tag plus album artist, or plus folder when it has no
- * album artist. The "folder:" prefix keeps a folder named like an artist from merging with it.
- * Shared with the sorting code so both agree on what one album is.
+ * Which album [track] belongs to: album tag plus album artist, or plus the album's folder (disc
+ * folders count as their parent) when it has no album artist. The "folder:" prefix keeps a folder
+ * named like an artist from merging with it. Shared with the sorting code so both agree on what
+ * one album is.
  */
 internal fun albumKey(track: Track): String {
-    val owner = track.albumArtist.cleaned()?.lowercase() ?: "folder:" + track.folder
+    val owner = track.albumArtist.cleaned()?.lowercase() ?: "folder:" + track.albumFolder
     return track.album.normalized() + KEY_SEPARATOR + owner
 }
 
@@ -136,9 +137,9 @@ private fun artistKey(artist: String?, names: ArtistNames): String = "artist:" +
 /** Control character that cannot appear in a title, so two keys never run together ambiguously. */
 private const val KEY_SEPARATOR = "\u001F"
 
-/** Album order: disc (untagged = 1), then track number (untagged last), then path. */
+/** Album order: disc ([Track.disc]), then track number (untagged last), then path. */
 internal val ALBUM_ORDER: Comparator<Track> = Comparator { a, b ->
-    val disc = (a.discNumber ?: 1).compareTo(b.discNumber ?: 1)
+    val disc = a.disc.compareTo(b.disc)
     if (disc != 0) return@Comparator disc
     val na = a.trackNumber
     val nb = b.trackNumber

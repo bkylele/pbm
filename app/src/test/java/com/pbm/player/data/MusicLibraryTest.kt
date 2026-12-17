@@ -43,6 +43,27 @@ class MusicLibraryTest {
     )
 
     @Test
+    fun discFoldersOfOneAlbumMakeOneAlbumInDiscOrder() {
+        // No album artist or disc tags: only the "CD1"/"CD2" folders tell the discs apart.
+        val library = MusicLibrary(
+            listOf(
+                song("Band/Live/CD2/01 encore.mp3", artist = "Band", album = "Live", track = 1),
+                song("Band/Live/CD1/02 second.mp3", artist = "Band", album = "Live", track = 2),
+                song("Band/Live/CD1/01 opener.mp3", artist = "Band", album = "Live", track = 1),
+                song("Band/Live/CD2/02 finale.mp3", artist = "Band", album = "Live", track = 2),
+                song("Other/Live/01 other.mp3", artist = "Other", album = "Live", track = 1),
+            ),
+        )
+        assertEquals(2, library.albums.size)
+        val live = library.albums.single { it.artist == "Band" }
+        assertEquals(
+            listOf("01 opener.mp3", "02 second.mp3", "01 encore.mp3", "02 finale.mp3"),
+            live.tracks.map { it.title },
+        )
+        assertEquals(listOf(1, 1, 2, 2), live.tracks.map { it.disc })
+    }
+
+    @Test
     fun emptyLibraryHasNothing() {
         assertTrue(MusicLibrary.EMPTY.albums.isEmpty())
         assertTrue(MusicLibrary.EMPTY.artists.isEmpty())

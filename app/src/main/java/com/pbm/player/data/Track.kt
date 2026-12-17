@@ -46,6 +46,18 @@ data class Track(
     /** Folder part of [path] ("Artist/Album" for "Artist/Album/01 Song.mp3"); "" at the top level. */
     val folder: String get() = path.substringBeforeLast('/', missingDelimiterValue = "")
 
+    /**
+     * The album's folder: [folder], or its parent when the song is in a "CD2"-style disc folder,
+     * so the discs of one album group together.
+     */
+    val albumFolder: String
+        get() = folder.takeUnless { FolderTrackSource.isDiscFolderName(it.substringAfterLast('/')) }
+            ?: folder.substringBeforeLast('/', missingDelimiterValue = "")
+
+    /** Which disc of its album: the tag, else a "CD2"-style folder's number, else 1. */
+    val disc: Int
+        get() = discNumber ?: FolderTrackSource.discFolderNumber(folder.substringAfterLast('/')) ?: 1
+
     /** Where this song's artwork comes from: the folder's image file, else the file's own tags. */
     val artwork: ArtworkSource
         get() = artworkUri?.let(ArtworkSource::ImageFile) ?: ArtworkSource.Embedded(uri)

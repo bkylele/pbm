@@ -260,7 +260,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
 
         private val COVER_NAMES = listOf("cover", "folder", "front", "album", "albumart")
         private val COVER_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
-        private val DISC_FOLDER = Regex("^(cd|dis[ck])\\s*[0-9]+", RegexOption.IGNORE_CASE)
+        private val DISC_FOLDER = Regex("^(cd|dis[ck])\\s*([0-9]+)", RegexOption.IGNORE_CASE)
 
         /** Index of [name] in [COVER_NAMES] (lower is better), or [Int.MAX_VALUE] if it is no cover image. */
         internal fun coverPriority(name: String): Int {
@@ -271,7 +271,17 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         }
 
         /** True for folders like "CD1", "disc 02" or "Disk2 (bonus)" that split one album. */
-        internal fun isDiscFolderName(name: String): Boolean = DISC_FOLDER.containsMatchIn(name)
+        internal fun isDiscFolderName(name: String): Boolean = discFolderMatch(name) != null
+
+        /** The disc a "CD2" or "Disc 02" folder holds (2); null for other folders. */
+        internal fun discFolderNumber(name: String): Int? =
+            discFolderMatch(name)?.groupValues?.get(2)?.toIntOrNull()?.takeIf { it > 0 }
+
+        // Most folder names can't be disc folders; skip the regex for them.
+        private fun discFolderMatch(name: String): MatchResult? =
+            if (name.firstOrNull()?.lowercaseChar() in DISC_FOLDER_STARTS) DISC_FOLDER.find(name) else null
+
+        private val DISC_FOLDER_STARTS = setOf('c', 'd')
 
         /** "3" or "3/12" -> 3; null for blank, garbage, zero or negative values. */
         internal fun parseNumber(value: String?): Int? =

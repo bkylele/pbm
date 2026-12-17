@@ -192,7 +192,7 @@ private fun AlbumContent(
 
 /** Songs in album order, with "Disc n" headings when the album has more than one disc. */
 private fun albumRows(album: Album): List<AlbumRow> {
-    val discs = album.tracks.map { it.discNumber ?: 1 }
+    val discs = album.tracks.map { it.disc }
     val multiDisc = discs.distinct().size > 1
     return buildList {
         album.tracks.forEachIndexed { index, track ->

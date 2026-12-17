@@ -281,6 +281,8 @@ class FolderTrackSourceTest {
     fun discFolderNamesAreRecognised() {
         listOf("CD1", "cd 2", "Disc 01", "Disk2 (bonus)", "DISC3").forEach { assertTrue(it, FolderTrackSource.isDiscFolderName(it)) }
         listOf("Discography", "CD", "Album CD1", "Disc", "Bonus").forEach { assertFalse(it, FolderTrackSource.isDiscFolderName(it)) }
+        assertEquals(listOf(1, 2, 1, 2, 3), listOf("CD1", "cd 2", "Disc 01", "Disk2 (bonus)", "DISC3").map { FolderTrackSource.discFolderNumber(it) })
+        assertEquals(null, FolderTrackSource.discFolderNumber("Discography"))
     }
 
     @Test
