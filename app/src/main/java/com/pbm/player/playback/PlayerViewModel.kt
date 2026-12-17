@@ -164,12 +164,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun enqueueAll(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        withController {
-            // Keep each Binder transaction small when the user queues a large selection.
-            tracks.chunked(QUEUE_BATCH_SIZE).forEach { batch ->
-                it.sendCustomCommand(QueueCommands.addAll, QueueCommands.enqueueAllArgs(batch))
-            }
-        }
+        // The session is in this process, so Media3 passes the arguments without a Binder
+        // transaction (no size limit). One command makes one playlist edit for the whole selection.
+        withController { it.sendCustomCommand(QueueCommands.addAll, QueueCommands.enqueueAllArgs(tracks)) }
     }
 
     override fun moveQueued(entryId: String, toEntryId: String) = move(QueueCommands.move, entryId, toEntryId)
@@ -431,5 +428,3 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         private const val SOURCE_ORDER_CHECK_DELAY_MS = 300L
     }
 }
-
-private const val QUEUE_BATCH_SIZE = 32

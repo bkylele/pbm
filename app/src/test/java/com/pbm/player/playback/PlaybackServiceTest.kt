@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.FlagSet
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
@@ -17,9 +18,13 @@ import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
 import java.io.File
 import java.io.RandomAccessFile
+import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,6 +154,30 @@ class PlaybackServiceTest {
     }
 
     @Test
+    fun restoringAnUnchangedQueueDoesNotRewriteIt() {
+        val library = List(3_000) { n -> Track("content://test/library$n", Uri.parse("content://test/library$n"), "Song $n") }
+        val store = QueueStore(context)
+        val order = library.indices.reversed().toList()
+        store.saveTracks(library, order, contextEntryIds = library.indices.associateWith { "context-$it" })
+        store.savePosition(
+            library[7].id, index = 7, positionMs = 0, shuffle = true, repeatMode = Player.REPEAT_MODE_OFF, entryId = "context-7",
+        )
+        // A rewrite of the file would drop this mark.
+        val file = File(context.filesDir, "queue.json")
+        file.writeText(JSONObject(file.readText()).put("mark", true).toString())
+        fun queuedFileWorkDone() = runBlocking { (context as PbmApplication).playbackFiles.launch { }.join() }
+
+        val player = startService()
+        waitUntil { player.mediaItemCount == library.size }
+        queuedFileWorkDone()
+
+        assertTrue("The unchanged queue file was rewritten", JSONObject(file.readText()).has("mark"))
+        assertEquals(7, player.currentMediaItemIndex)
+        player.moveMediaItem(0, 1)
+        waitUntil { store.load()?.tracks?.take(2) == listOf(library[1], library[0]) }
+    }
+
+    @Test
     fun startsEmptyWithoutASavedQueue() {
         val player = startService()
         repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
@@ -176,6 +205,63 @@ class PlaybackServiceTest {
         val saved = store.load()!!
         assertEquals(2, saved.index)
         assertEquals(5_000L, saved.positionMs)
+    }
+
+    @Test
+    fun stopsAfterTenSongsInARowFailAndLeavesThemOutOfHistory() = playARestoredQueueOfMissingSongs(requests = false)
+
+    @Test
+    fun stopsAfterTenQueuedSongsInARowFail() = playARestoredQueueOfMissingSongs(requests = true)
+
+    /** The memory card holding a restored 3,000-song queue was removed: no song opens. */
+    private fun playARestoredQueueOfMissingSongs(requests: Boolean) {
+        val missing = List(3_000) { n ->
+            Track("content://test/missing$n", Uri.parse("content://test/missing$n"), "Missing $n")
+        }
+        QueueStore(context).apply {
+            saveTracks(missing, entryIds = if (requests) missing.indices.associateWith { "request-$it" } else emptyMap())
+            savePosition(missing[0].id, index = 0, positionMs = 0, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF,
+                entryId = if (requests) "request-0" else null)
+        }
+        val player = startService()
+        waitUntil { player.mediaItemCount == missing.size }
+
+        player.prepare()
+        player.play()
+
+        // Each failure skips inline, so an error stays visible only once the skipping stops.
+        // Requests leave the queue once passed, so find the current song by its ID.
+        fun tried() = missing.indexOfFirst { it.id == player.currentMediaItem?.mediaId } + 1
+        waitUntil {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            player.playerError != null || tried() > 10
+        }
+        assertEquals(10, tried())
+        assertEquals(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, player.playerError?.errorCode)
+        assertTrue(player.playWhenReady)
+        assertEquals(emptyList<String>(), (context as PbmApplication).playbackHistory.visits.value.map { it.track.title })
+    }
+
+    @Test
+    fun skipsSongsThatCannotBeReadButNotDeviceErrors() {
+        val player = ExoPlayer.Builder(context).build()
+        try {
+            player.setMediaItems(tracks.map { it.toMediaItem() })
+            player.playWhenReady = true
+            val skipFailedTracks = PlaybackService.SkipFailedTracks(player)
+
+            // The audio output failing to start would fail for every song in the queue.
+            skipFailedTracks.onPlayerError(
+                PlaybackException("No audio output", null, PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED),
+            )
+            assertEquals(0, player.currentMediaItemIndex)
+            skipFailedTracks.onPlayerError(
+                PlaybackException("Missing file", null, PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND),
+            )
+            assertEquals(1, player.currentMediaItemIndex)
+        } finally {
+            player.release()
+        }
     }
 
     @Test

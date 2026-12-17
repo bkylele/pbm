@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
@@ -22,6 +23,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -64,7 +66,12 @@ class PlaybackService : MediaSessionService() {
         val contextEntryIds: Map<Int, String>,
         val order: List<Int>,
     )
+
+    /** What the queue file holds. Only used on [queueFileScope], which runs one task at a time. */
     private var savedQueueKey: SavedQueueKey? = null
+
+    /** Set while the saved playlist is put back: it is already in the file. */
+    private var restoring = false
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -145,26 +152,40 @@ class PlaybackService : MediaSessionService() {
      * Skips a file that can't be played (corrupt, unsupported codec, deleted, access lost)
      * instead of stopping the whole queue — but only while the user wants playback, so a
      * restored, paused queue doesn't race through its songs on its own.
+     *
+     * Playback stops instead on a device error (such as the audio output failing to start),
+     * which would fail for every song, and after [MAX_FAILED_IN_A_ROW] failed songs in a row:
+     * with the memory card removed, a 3,000-song queue would otherwise race to its end.
      */
-    private class SkipFailedTracks(private val player: Player) : Player.Listener {
-        /** Errors in a row; guards against looping forever when every file fails. */
-        private var consecutiveErrors = 0
+    internal class SkipFailedTracks(private val player: Player) : Player.Listener {
+        /** Songs that failed in a row while playing. */
+        private var failedInARow = 0
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) consecutiveErrors = 0
+            if (isPlaying) failedInARow = 0
         }
 
-        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) consecutiveErrors = 0
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // A new queue starts a new count. Removing a passed request (failed too) doesn't.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) failedInARow = 0
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            consecutiveErrors++
-            if (player.playWhenReady && player.hasNextMediaItem() && consecutiveErrors < player.mediaItemCount) {
+            if (!player.playWhenReady || !error.isSourceError) return
+            failedInARow++
+            if (player.hasNextMediaItem() && failedInARow < minOf(player.mediaItemCount, MAX_FAILED_IN_A_ROW)) {
                 player.seekToNextMediaItem()
                 player.prepare()
             }
         }
+
+        /**
+         * The file is missing, unreadable or can't be decoded (IO, parsing and decoding errors).
+         * Not the system reclaiming the decoder (4006), audio output (5xxx) or unexpected errors.
+         */
+        private val PlaybackException.isSourceError: Boolean
+            get() = errorCode in
+                PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
     }
 
     /** Keeps [QueueStore] up to date: the track list when the queue changes, the position often. */
@@ -172,7 +193,7 @@ class PlaybackService : MediaSessionService() {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 playlistChanged = true
-                saveTracks(player)
+                if (!restoring) saveTracks(player)
             }
         }
 
@@ -203,23 +224,33 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /**
+     * Saves the playlist and its shuffled order if they changed. The main thread only takes the
+     * (immutable) timeline: listing thousands of songs happens on the queue file thread, and a
+     * newer edit (one command can make several) cancels the save of an older one.
+     */
     private fun saveTracks(player: Player) {
-        val tracks = mutableListOf<Track>()
-        val entryIds = mutableMapOf<Int, String>()
-        val contextEntryIds = mutableMapOf<Int, String>()
-        for (i in 0 until player.mediaItemCount) {
-            val item = player.getMediaItemAt(i)
-            val track = item.toTrack() ?: continue
-            item.queueEntryId?.let { entryIds[tracks.size] = it }
-            item.contextEntryId?.let { contextEntryIds[tracks.size] = it }
-            tracks += track
-        }
-        val order = player.currentTimeline.playOrder(shuffled = true)
-        val key = SavedQueueKey(tracks.map { it.id }, entryIds, contextEntryIds, order)
-        if (key == savedQueueKey) return
-        savedQueueKey = key
+        val timeline = player.currentTimeline
         saveTracksJob?.cancel()
-        saveTracksJob = queueFileScope.launch { queueStore.saveTracks(tracks, order, entryIds, contextEntryIds) }
+        saveTracksJob = queueFileScope.launch {
+            val tracks = mutableListOf<Track>()
+            val entryIds = mutableMapOf<Int, String>()
+            val contextEntryIds = mutableMapOf<Int, String>()
+            val window = Timeline.Window()
+            for (i in 0 until timeline.windowCount) {
+                val item = timeline.getWindow(i, window).mediaItem
+                val track = item.toTrack() ?: continue
+                item.queueEntryId?.let { entryIds[tracks.size] = it }
+                item.contextEntryId?.let { contextEntryIds[tracks.size] = it }
+                tracks += track
+            }
+            val order = timeline.playOrder(shuffled = true)
+            val key = SavedQueueKey(tracks.map { it.id }, entryIds, contextEntryIds, order)
+            ensureActive() // A newer edit is waiting to be saved.
+            if (key == savedQueueKey) return@launch
+            savedQueueKey = key
+            queueStore.saveTracks(tracks, order, entryIds, contextEntryIds)
+        }
     }
 
     private fun savePosition(player: Player) {
@@ -251,6 +282,9 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             val (saved, savedHistory) = queueFileScope.async {
                 val queue = queueStore.load()
+                savedQueueKey = queue?.shuffleOrder?.let { order ->
+                    SavedQueueKey(queue.tracks.map { it.id }, queue.entryIds, queue.contextEntryIds, order)
+                }
                 val visits = if (queue == null) emptyList() else {
                     // A move or replay can save the playlist before its history file is updated.
                     val nativeIds = (queue.entryIds.values + queue.contextEntryIds.values).toHashSet()
@@ -275,9 +309,16 @@ class PlaybackService : MediaSessionService() {
             val items = saved.tracks.mapIndexed { index, track ->
                 track.toMediaItem(saved.entryIds[index], saved.contextEntryIds[index])
             }
-            player.setMediaItems(items, saved.index, saved.positionMs)
-            // Continue the same shuffle, so songs already played don't come up again.
-            saved.shuffleOrder?.let { player.setShuffleOrder(CurrentFirstShuffleOrder.of(it)) }
+            restoring = true
+            try {
+                player.setMediaItems(items, saved.index, saved.positionMs)
+                // Continue the same shuffle, so songs already played don't come up again.
+                saved.shuffleOrder?.let { player.setShuffleOrder(CurrentFirstShuffleOrder.of(it)) }
+            } finally {
+                restoring = false
+            }
+            // Compared with the file just loaded: an unchanged queue isn't written back.
+            saveTracks(player)
             player.prepare()
         }
     }
@@ -286,5 +327,6 @@ class PlaybackService : MediaSessionService() {
         const val POSITION_SAVE_INTERVAL_MS = 15_000L
         const val NEXT_AUDIO_PRELOAD_US = 3_000_000L
         const val HISTORY_SAVE_DELAY_MS = 250L
+        const val MAX_FAILED_IN_A_ROW = 10
     }
 }

@@ -5,6 +5,7 @@ import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
@@ -67,6 +68,16 @@ internal class ManualQueue(
     private var jumping = false
     private var historyResetEntryId: String? = null
 
+    /**
+     * The player's error, as of the event being delivered. A skip past a failed song prepares
+     * the next one inline, which clears [Player.getPlayerError] before the transition arrives.
+     */
+    private var failed = false
+
+    override fun onPlayerErrorChanged(error: PlaybackException?) {
+        failed = error != null
+    }
+
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val previous = lastItem
         val previousIndex = lastIndex
@@ -76,7 +87,7 @@ internal class ManualQueue(
         if (mediaItem == null || resetsHistory) {
             historyResetEntryId = null
             history.clear()
-        } else if (!jumping && previous != null &&
+        } else if (!jumping && !failed && previous != null && // A song that failed didn't play.
             previous.occurrenceId(previousIndex) != mediaItem.occurrenceId(lastIndex)
         ) {
             history.remember(previous, previousIndex)
@@ -281,7 +292,9 @@ internal class ManualQueue(
         } else {
             candidates.firstOrNull { player.getMediaItemAt(it).occurrenceId(it) == anchorId } ?: return
         }
-        val reference = anchor ?: (if (manual) null else pendingIndices().lastOrNull()) ?: player.currentMediaItemIndex
+        // The moved request can't be its own reference: in shuffle it would land before the current song.
+        val reference = anchor ?: (if (manual) null else pendingIndices().lastOrNull { it != from })
+            ?: player.currentMediaItemIndex
         val placeAfter = anchor == null || after
         val boundary = reference + if (placeAfter) 1 else 0
         val destination = boundary - if (from != null && from < boundary) 1 else 0
@@ -460,15 +473,25 @@ internal class ManualQueue(
         if (pending.isEmpty()) return
         // A seek from the notification or a skip backwards can change the current album song.
         // Carry the pending block with it in natural order as well as shuffled order.
-        if (pending.first() != player.currentMediaItemIndex + 1 || pending.last() != player.currentMediaItemIndex + pending.size) {
-            val ids = pending.map { player.getMediaItemAt(it).queueEntryId }
-            ids.asReversed().forEach { id ->
-                val index = pendingIndexOf(id) ?: return@forEach
-                val destination = player.currentMediaItemIndex + if (index < player.currentMediaItemIndex) 0 else 1
-                if (index != destination) player.moveMediaItem(index, destination)
+        val currentIndex = player.currentMediaItemIndex
+        if (pending.first() != currentIndex + 1 || pending.last() != currentIndex + pending.size) {
+            if (pending.last() - pending.first() == pending.lastIndex) {
+                // Usually still one block. Each edit copies the whole playlist, so move it at once.
+                val newIndex = if (pending.first() < currentIndex) currentIndex - pending.lastIndex else currentIndex + 1
+                player.moveMediaItems(pending.first(), pending.last() + 1, newIndex)
+            } else {
+                val ids = pending.map { player.getMediaItemAt(it).queueEntryId }
+                ids.asReversed().forEach { id ->
+                    val index = pendingIndexOf(id) ?: return@forEach
+                    val destination = player.currentMediaItemIndex + if (index < player.currentMediaItemIndex) 0 else 1
+                    if (index != destination) player.moveMediaItem(index, destination)
+                }
             }
             pending = pendingIndices()
         }
+        // The shuffled order is only read in shuffle, and turning shuffle on replaces it
+        // (ShuffleFromCurrent). Keeping it in step meanwhile would cost another playlist edit.
+        if (!player.shuffleModeEnabled) return
 
         val timeline = player.currentTimeline
         var next = player.currentMediaItemIndex

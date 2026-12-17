@@ -2,6 +2,7 @@ package com.pbm.player.playback
 
 import android.net.Uri
 import android.os.Bundle
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.FlagSet
 import androidx.media3.common.MediaItem
@@ -16,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @OptIn(UnstableApi::class)
@@ -90,7 +92,7 @@ class ManualQueueTest {
             assertEquals(0, itemReads)
 
             // Adding a manual entry invalidates its index. Once it follows the current song in
-            // both orders, a transition only needs to inspect that one shuffled successor.
+            // both orders, a transition in shuffle only needs to inspect that one shuffled successor.
             val request = Track("request", Uri.parse("file:///request.mp3"), "Request")
             player.addMediaItem(2, request.toMediaItem("manual"))
             val naturalOrder = ShuffleOrder.DefaultShuffleOrder(IntArray(count + 1) { it }, 0L)
@@ -102,12 +104,86 @@ class ManualQueueTest {
                     return naturalOrder.getNextIndex(index)
                 }
             }
+            player.shuffleModeEnabled = true
             player.setShuffleOrder(countedOrder)
             queue.onTimelineChanged(player.currentTimeline, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
             nextLookups = 0
             queue.onEvents(countedPlayer, transition)
             assertEquals(count + 1, itemReads)
             assertEquals(1, nextLookups)
+        } finally {
+            player.release()
+        }
+    }
+
+    @Test
+    fun leavesTheShuffleOrderAloneWhileShuffleIsOff() {
+        val player = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).build()
+        try {
+            var shuffleOrderChanges = 0
+            val countedPlayer = object : ExoPlayer by player {
+                override fun setShuffleOrder(shuffleOrder: ShuffleOrder) {
+                    shuffleOrderChanges++
+                    player.setShuffleOrder(shuffleOrder)
+                }
+            }
+            player.setShuffleOrder(CurrentFirstShuffleOrder())
+            player.addListener(ShuffleFromCurrent(player))
+            player.addListener(ManualQueue(countedPlayer))
+            val library = List(3_000) { Track("song-$it", Uri.parse("file:///song-$it.mp3"), "Song $it") }
+            player.setMediaItems(library.map { it.toMediaItem() }, 1_000, 0L)
+            val requests = List(3) { Track("request-$it", Uri.parse("file:///request-$it.mp3"), "Request $it") }
+            player.addMediaItems(1_001, requests.mapIndexed { index, track -> track.toMediaItem("request-$index") })
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, shuffleOrderChanges)
+
+            // Turning shuffle on starts a new order from the current song, with the requests next.
+            player.shuffleModeEnabled = true
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(requests.indices.map { "request-$it" },
+                player.upcomingIndices(limit = 3).map { player.getMediaItemAt(it).queueEntryId })
+        } finally {
+            player.release()
+        }
+    }
+
+    @Test
+    fun aSkipOrSeekCarriesTheQueuedRequestsInOnePlaylistEdit() {
+        val player = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).build()
+        try {
+            // Each playlist edit copies the whole playlist (and its shuffle order) on the main thread.
+            var playlistEdits = 0
+            val countedPlayer = object : ExoPlayer by player {
+                override fun moveMediaItem(currentIndex: Int, newIndex: Int) {
+                    playlistEdits++
+                    player.moveMediaItem(currentIndex, newIndex)
+                }
+
+                override fun moveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int) {
+                    playlistEdits++
+                    player.moveMediaItems(fromIndex, toIndex, newIndex)
+                }
+            }
+            val queue = ManualQueue(countedPlayer)
+            val library = List(3_000) { Track("song-$it", Uri.parse("file:///song-$it.mp3"), "Song $it") }
+            val requests = List(100) { Track("request-$it", Uri.parse("file:///request-$it.mp3"), "Request $it") }
+            player.setMediaItems(library.map { it.toMediaItem() }, 1_000, 0L)
+            player.addMediaItems(1_001, requests.mapIndexed { index, track -> track.toMediaItem("request-$index") })
+            val transition = Player.Events(FlagSet.Builder().add(Player.EVENT_MEDIA_ITEM_TRANSITION).build())
+            fun playlist() = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+            val requestIds = requests.map { it.id }
+            val songIds = library.map { it.id }
+
+            player.seekTo(999, 0L) // Skip back.
+            queue.onEvents(countedPlayer, transition)
+            assertEquals(1, playlistEdits)
+            assertEquals(songIds.take(1_000) + requestIds + songIds.drop(1_000), playlist())
+
+            player.seekTo(1_500, 0L) // Seek forward, for example from the notification.
+            queue.onEvents(countedPlayer, transition)
+            assertEquals(2, playlistEdits)
+            assertEquals("song-1400", player.currentMediaItem?.mediaId)
+            assertEquals(songIds.take(1_401) + requestIds + songIds.drop(1_401), playlist())
         } finally {
             player.release()
         }

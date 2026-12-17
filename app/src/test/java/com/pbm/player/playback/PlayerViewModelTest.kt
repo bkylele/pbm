@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import com.pbm.player.data.Track
 import com.pbm.player.data.ArtworkSource
 import com.pbm.player.testing.silentSong
@@ -482,11 +483,20 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun queuesACopyOfTheCurrentSongAndCanDropIntoAnEmptyPlaylistSection() {
+    fun queuesACopyOfTheCurrentSongAndCanDropIntoAnEmptyPlaylistSection() =
+        queueACopyOfTheCurrentSongAndDropItIntoAnEmptyPlaylistSection(shuffle = false)
+
+    @Test
+    fun queuesACopyOfTheCurrentSongAndCanDropIntoAnEmptyShuffledPlaylistSection() =
+        queueACopyOfTheCurrentSongAndDropItIntoAnEmptyPlaylistSection(shuffle = true)
+
+    /** The last Up next request, dropped into a Playlist with no upcoming songs, still plays next. */
+    private fun queueACopyOfTheCurrentSongAndDropItIntoAnEmptyPlaylistSection(shuffle: Boolean) {
         val vm = newViewModel()
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(listOf(tracks.first().toMediaItem()), 0, 765L)
-        waitUntil { vm.state.value.currentTrackId == tracks.first().id }
+        servicePlayer.shuffleModeEnabled = shuffle
+        waitUntil { vm.state.value.currentTrackId == tracks.first().id && vm.state.value.shuffleEnabled == shuffle }
         val current = checkNotNull(vm.state.value.currentEntryId)
 
         vm.queueEntry(current, atFront = false)
@@ -495,7 +505,10 @@ class PlayerViewModelTest {
         assertEquals(tracks.first().id, request.trackId)
         assertTrue(request.entryId != current)
         vm.moveQueueEntry(request.entryId, QueueSection.Playlist, anchorId = null, after = false)
-        waitUntil { vm.state.value.queued.isEmpty() && vm.state.value.upcomingContext.singleOrNull() == request }
+        waitUntil { vm.state.value.queued.isEmpty() }
+        assertEquals(listOf(request.entryId),
+            servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).occurrenceId(it) })
+        waitUntil { vm.state.value.upcomingContext.singleOrNull() == request }
         assertEquals(current, vm.state.value.currentEntryId)
         assertEquals(765L, servicePlayer.currentPosition)
         vm.queueEntry(request.entryId, atFront = true)
@@ -687,6 +700,30 @@ class PlayerViewModelTest {
         assertFalse(servicePlayer.playWhenReady)
         assertNull(vm.state.value.upcomingContextName)
         assertTrue(vm.state.value.playbackHistory.isEmpty())
+    }
+
+    @Test
+    fun queuesALargeSelectionInOnePlaylistEdit() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+        // Each playlist edit copies the whole playlist on the main thread.
+        var playlistEdits = 0
+        servicePlayer.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) playlistEdits++
+            }
+        })
+        val selection = List(3_000) { index ->
+            val uri = Uri.parse("content://test/selection/$index")
+            Track(uri.toString(), uri, "Song $index")
+        }
+
+        vm.enqueueAll(selection)
+
+        waitUntil { vm.state.value.queued.size == selection.size }
+        assertEquals(1, playlistEdits)
+        assertEquals(selection.map { it.id }, vm.state.value.queued.map { it.trackId })
     }
 
     @Test
