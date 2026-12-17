@@ -27,14 +27,20 @@ class TrackCache(context: Context) {
     /** A cached scan of one folder. */
     data class Entry(val folderName: String?, val tracks: List<Track>)
 
-    /** The cached scan of [folder], or null if there is none (or it is unreadable). Main-safe. */
+    /**
+     * The cached scan of [folder], or null if there is none (or it is unreadable). Main-safe.
+     *
+     * A cache from an older [VERSION] still loads, so the library shows right away and songs keep
+     * the date they joined it, but its songs are marked as never read: the next scan reads every
+     * file again, picking up whatever tags the newer version reads.
+     */
     suspend fun load(folder: Uri): Entry? = withContext(Dispatchers.IO) {
         val json = file.readJson() ?: return@withContext null
-        if (json.optInt(KEY_VERSION) != VERSION || json.optString(KEY_FOLDER) != folder.toString()) {
-            return@withContext null
-        }
+        if (json.optString(KEY_FOLDER) != folder.toString()) return@withContext null
         try {
-            Entry(json.optStringOrNull(KEY_FOLDER_NAME), json.getJSONArray(KEY_TRACKS).toTracks())
+            val tracks = json.getJSONArray(KEY_TRACKS).toTracks()
+            val current = json.optInt(KEY_VERSION) == VERSION
+            Entry(json.optStringOrNull(KEY_FOLDER_NAME), if (current) tracks else tracks.map { it.copy(modifiedMs = 0L) })
         } catch (_: JSONException) {
             null
         }
@@ -58,8 +64,8 @@ class TrackCache(context: Context) {
         const val FILE_NAME = "library_cache.json"
         /**
          * Bump when the format changes, or when FolderTrackSource starts reading tags it didn't
-         * before: older caches are then ignored and every file is read again. (Rescans reuse the
-         * cached tags of unchanged files, so new tags would otherwise never be read for them.)
+         * before: every file of an older cache is then read again (see [load]). Rescans reuse the
+         * cached tags of unchanged files, so new tags would otherwise never be read for them.
          */
         const val VERSION = 2
         const val KEY_VERSION = "version"

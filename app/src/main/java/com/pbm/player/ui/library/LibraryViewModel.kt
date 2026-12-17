@@ -55,12 +55,14 @@ import kotlinx.coroutines.withContext
  */
 class LibraryViewModel(
     application: Application,
+    /** Asks to keep reading a picked folder after the app closes; false when the provider refuses. */
+    private val keepAccess: (folder: Uri) -> Boolean = { folder -> keepReadAccess(application, folder) },
     /** Creates the [TrackSource] for a picked folder. Swap it to read music from elsewhere. */
     private val sourceFor: (folder: Uri) -> TrackSource,
 ) : AndroidViewModel(application) {
 
     /** The constructor Android's default view model factory uses: folders on the device. */
-    constructor(application: Application) : this(application, { folder -> FolderTrackSource(application, folder) })
+    constructor(application: Application) : this(application, sourceFor = { folder -> FolderTrackSource(application, folder) })
 
     private val preferences = LibraryPreferences(application)
     private val cache = TrackCache(application)
@@ -137,15 +139,8 @@ class LibraryViewModel(
 
     /** Called with the tree uri returned by the system folder picker. */
     fun onFolderSelected(uri: Uri) {
-        val resolver = getApplication<Application>().contentResolver
-        val persisted = try {
-            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            true
-        } catch (e: SecurityException) {
-            // Some providers don't offer lasting access; the folder still works until the app closes.
-            Log.w(TAG, "No persistable access to $uri", e)
-            false
-        }
+        // Some providers don't offer lasting access; the folder still works until the app closes.
+        val persisted = keepAccess(uri)
         // The previous folder's grant is deliberately kept: the player's queue may still hold
         // songs from it. Android prunes the oldest grants itself once an app holds too many.
         if (persisted) preferences.folderUri = uri
@@ -197,14 +192,17 @@ class LibraryViewModel(
             val source = sourceFor(folder)
             val thisScan = coroutineContext.job
             // What is on screen now (the cache, or the last scan): unchanged songs are reused
-            // from it, and if nothing changed at all the cache isn't rewritten.
+            // from it, and if nothing changed at all the cache isn't rewritten. After a scan that
+            // found nothing (say a sync app was rewriting the folder), the cache still has the
+            // songs: start from it, so their tags aren't all read again and they keep their dates.
             val previous = input.value
+            val previousTracks = previous.tracks.ifEmpty { cache.load(folder)?.tracks.orEmpty() }
             try {
                 val name = source.name() ?: folder.lastPathSegment
                 input.update { it.copy(folderName = name) }
                 // Ids must be unique (they key the list and the queue); a provider can list one
                 // document in several folders (e.g. cloud drives), so keep the first of each.
-                val tracks = source.loadTracks(previous.tracks) { progress ->
+                val tracks = source.loadTracks(previousTracks) { progress ->
                     // Reported from worker threads, possibly late or out of order: ignore a
                     // cancelled scan and never move the progress backwards.
                     if (thisScan.isActive) {
@@ -213,11 +211,13 @@ class LibraryViewModel(
                 }
                     .distinctBy { it.id }
                     // Songs seen before keep the date they joined the library.
-                    .withDatesAddedFrom(previous = previous.tracks, nowMs = System.currentTimeMillis())
+                    .withDatesAddedFrom(previous = previousTracks, nowMs = System.currentTimeMillis())
                 input.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
                 // An empty result (e.g. an unmounted SD card) must not replace a good cache, and
-                // an unchanged library needn't be written again.
-                if (tracks.isNotEmpty() && (tracks != previous.tracks || name != previous.folderName)) {
+                // an unchanged library needn't be written again. The cache holds the saved folder
+                // only: a folder whose access couldn't be kept mustn't replace it.
+                val savedFolder = folder == preferences.folderUri
+                if (savedFolder && tracks.isNotEmpty() && (tracks != previousTracks || name != previous.folderName)) {
                     cache.save(folder, name, tracks)
                 }
             } catch (e: CancellationException) {
@@ -289,6 +289,14 @@ class LibraryViewModel(
         }
 
         private const val TAG = "LibraryViewModel"
+
+        private fun keepReadAccess(application: Application, folder: Uri): Boolean = try {
+            application.contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "No persistable access to $folder", e)
+            false
+        }
 
         /** The "Music" folder on the device's primary shared storage. */
         private val DEFAULT_PICKER_START: Uri =

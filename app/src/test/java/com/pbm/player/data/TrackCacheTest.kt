@@ -73,11 +73,16 @@ class TrackCacheTest {
     }
 
     @Test
-    fun ignoresACacheWrittenBeforeTheNewFields() = runBlocking {
+    fun anOlderCacheStillShowsItsSongsButHasEveryFileReadAgain() = runBlocking {
         File(context.filesDir, "library_cache.json").writeText(
-            """{"version":1,"folder":"$folder","folderName":"Music","tracks":[{"id":"x","title":"Old","durationMs":1}]}""",
+            """{"version":1,"folder":"$folder","folderName":"Music","tracks":[{"id":"x","title":"Old","durationMs":1,"dateAddedMs":1234,"modifiedMs":99}]}""",
         )
-        assertNull(cache.load(folder))
+        val track = cache.load(folder)!!.tracks.single()
+        // Shown right away and keeping its date added...
+        assertEquals("Old", track.title)
+        assertEquals(1234L, track.dateAddedMs)
+        // ...but never counted as unchanged, so the next scan reads its tags again.
+        assertEquals(0L, track.modifiedMs)
     }
 
     @Test

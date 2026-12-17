@@ -186,6 +186,41 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun aRescanAfterAnEmptyScanStartsFromTheCacheSoSongsKeepTheirDates() {
+        val dated = tracks.map { it.copy(dateAddedMs = 1_000L) }
+        runBlocking { TrackCache(app).save(folder, "Music", dated) }
+        next.complete(emptyList())
+        val vm = viewModel()
+        waitUntil { !vm.state.value.isRefreshing && vm.state.value.tracks.isEmpty() }
+
+        // The files are back: the rescan reuses the cached songs and their dates.
+        next = CompletableDeferred(tracks)
+        vm.rescan()
+        waitUntil { vm.state.value.tracks.size == tracks.size }
+        assertEquals(dated, previousScans.last())
+        assertEquals(listOf(1_000L, 1_000L, 1_000L), vm.state.value.tracks.map { it.dateAddedMs })
+    }
+
+    @Test
+    fun aFolderWhoseAccessCannotBeKeptDoesNotReplaceTheSavedFoldersCache() {
+        runBlocking { TrackCache(app).save(folder, "Music", tracks) }
+        LibraryPreferences(app).folderUri = folder
+        next.complete(tracks)
+        // The provider refuses lasting access to the folder picked next.
+        val vm = LibraryViewModel(app, sourceFor = { source }, keepAccess = { false })
+        waitUntil { vm.state.value.tracks == tracks }
+
+        val other = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3APodcasts")
+        val episodes = listOf(Track("content://test/episode", Uri.parse("content://test/episode"), "Episode"))
+        next = CompletableDeferred(episodes)
+        vm.onFolderSelected(other)
+        waitUntil { vm.state.value.tracks == episodes }
+        // The saved folder and its cache are untouched, ready for the next launch.
+        assertEquals(folder, LibraryPreferences(app).folderUri)
+        assertEquals(tracks, cachedTracks())
+    }
+
+    @Test
     fun songsAlbumsAndArtistsFollowTheChosenSortOrdersWhichAreRemembered() {
         fun song(n: Int, title: String, artist: String, album: String, year: Int) =
             Track("content://test/s$n", Uri.parse("content://test/s$n"), title, artist, album, year = year, path = "$album/$n.mp3")
