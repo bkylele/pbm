@@ -221,6 +221,46 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun aSortChosenWhileAScanReportsProgressShowsBeforeTheScanEnds() {
+        // Big enough that sorting takes far longer than the gap between progress reports.
+        val many = (0 until 40_000).map { n ->
+            Track("content://test/m$n", Uri.parse("content://test/m$n"), "Song %05d".format(n), path = "a/$n.mp3")
+        }
+        runBlocking { TrackCache(app).save(folder, "Music", many) }
+        val scanning = CompletableDeferred<List<Track>>()
+        val reporting = object : TrackSource {
+            override suspend fun loadTracks(previous: List<Track>, onProgress: (ScanProgress) -> Unit): List<Track> {
+                val reporter = Thread {
+                    var done = 0
+                    while (!scanning.isCompleted) {
+                        onProgress(ScanProgress(++done, 1_000_000))
+                        Thread.sleep(2)
+                    }
+                }.apply { start() }
+                return scanning.await().also { reporter.join() }
+            }
+
+            override suspend fun name() = "Music"
+        }
+        LibraryPreferences(app).folderUri = folder
+        val vm = LibraryViewModel(app) { reporting }
+        try {
+            waitUntil { vm.state.value.tracks.size == many.size && vm.state.value.scanProgress != null }
+            vm.setSongSort(SortOrder(SongSortKey.Title, reversed = true))
+            // Ten seconds of progress reports, or until the new order shows.
+            for (attempt in 0 until 1_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (vm.state.value.tracks.firstOrNull() == many.last()) break
+                Thread.sleep(10)
+            }
+            assertEquals(many.last(), vm.state.value.tracks.first())
+            assertTrue("still scanning", !scanning.isCompleted)
+        } finally {
+            scanning.complete(many)
+        }
+    }
+
+    @Test
     fun songsAlbumsAndArtistsFollowTheChosenSortOrdersWhichAreRemembered() {
         fun song(n: Int, title: String, artist: String, album: String, year: Int) =
             Track("content://test/s$n", Uri.parse("content://test/s$n"), title, artist, album, year = year, path = "$album/$n.mp3")

@@ -44,6 +44,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.NonCancellable
 
 /**
  * Holds the music folder the user picked, the songs scanned from it, and how the library tabs
@@ -261,16 +263,25 @@ class LibraryViewModel(
     /**
      * Remembers the last value [compute] returned and returns it again while the key is equal
      * (lists and libraries compare by identity first, so unchanged inputs are cheap to check).
+     *
+     * A newer input cancels [derive] (a scan reports progress many times a second), but sorting
+     * can't stop halfway. So a computation that started always finishes and is remembered: the
+     * next [derive] reuses it instead of starting over, and a sort chosen mid-scan still shows.
      */
     private class Memo<K, V : Any> {
-        private var key: Any? = NONE
-        private var value: V? = null
+        // Written on a background thread; [derive] runs one call at a time ([mapLatest] waits for
+        // a cancelled call to finish), so reads always see the latest write.
+        @Volatile private var key: Any? = NONE
+        @Volatile private var value: V? = null
 
         suspend fun get(key: K, compute: () -> V): V {
             value?.let { if (key == this.key) return it }
-            return withContext(Dispatchers.Default) { compute() }.also {
-                this.key = key
-                value = it
+            currentCoroutineContext().ensureActive()
+            return withContext(Dispatchers.Default + NonCancellable) {
+                compute().also {
+                    this@Memo.key = key
+                    value = it
+                }
             }
         }
 
