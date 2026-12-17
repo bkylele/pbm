@@ -2,6 +2,7 @@ package com.pbm.player.ui.diagnostics
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -25,7 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pbm.player.R
 import kotlinx.coroutines.launch
 
-/** Opens the system share sheet with [text], the crash reports. Large text goes through Binder: keep it under 1 MB. */
+/** Opens the system share sheet with [text], the crash reports. Large text goes through Binder, so a failure to open the sheet is reported, not thrown. */
 private fun shareReports(context: Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -34,7 +35,12 @@ private fun shareReports(context: Context, text: String) {
     }
     val chooser = Intent.createChooser(send, context.getString(R.string.diagnostics_share_chooser))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    context.startActivity(chooser)
+    try {
+        context.startActivity(chooser)
+    } catch (e: RuntimeException) {
+        // E.g. TransactionTooLargeException (wrapped), or no activity to handle it.
+        Toast.makeText(context, R.string.diagnostics_share_failed, Toast.LENGTH_LONG).show()
+    }
 }
 
 /** Re-reads the reports whenever the app comes to the foreground. */

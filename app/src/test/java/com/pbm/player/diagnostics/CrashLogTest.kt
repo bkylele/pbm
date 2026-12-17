@@ -188,6 +188,20 @@ class CrashLogTest {
         assertTrue(all.indexOf("small 1") < all.indexOf("small 0"))
     }
 
+    @Test
+    fun shareTextNeverExceedsCapWithLargeReports() {
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
+        val log = newLog(log = "z".repeat(100_000))
+        log.install()
+        repeat(5) { i ->
+            now += 1_000
+            crash(log, "big $i")
+        }
+        val text = log.shareText()
+        assertEquals(CrashLog.MAX_SHARE_CHARS, text.length)
+        assertTrue("big 4" in text)
+    }
+
     private fun addExit(reason: Int, timestamp: Long, description: String, trace: String? = null) {
         val builder = ApplicationExitInfoBuilder.newBuilder()
             .setReason(reason)

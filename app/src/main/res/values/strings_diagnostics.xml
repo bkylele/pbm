@@ -9,4 +9,5 @@
     <string name="diagnostics_delete_reports">Delete crash reports</string>
     <string name="diagnostics_share_subject">PBM crash report</string>
     <string name="diagnostics_share_chooser">Share crash report</string>
+    <string name="diagnostics_share_failed">Couldn\'t open the share sheet</string>
 </resources>

@@ -131,8 +131,9 @@ class CrashLog(
     }
 
     /**
-     * All reports, newest first, as one text for a share intent. Capped well below the 1 MB
-     * Binder limit; when it doesn't fit, the oldest reports are cut first.
+     * All reports, newest first, as one text for a share intent. Capped at [MAX_SHARE_CHARS]: strings
+     * cross Binder as UTF-16 (2 bytes a char) and EXTRA_TEXT is copied again into the intent's ClipData,
+     * so this must stay far below the ~1 MB transaction limit. When it doesn't fit, the oldest reports are cut first.
      */
     fun shareText(): String {
         val out = StringBuilder()
@@ -220,7 +221,7 @@ class CrashLog(
     companion object {
         const val MAX_REPORTS = 10
         const val MAX_REPORT_CHARS = 256 * 1024
-        const val MAX_SHARE_CHARS = 200 * 1024
+        const val MAX_SHARE_CHARS = 64 * 1024
         private const val MAX_TRACE_CHARS = 128 * 1024
         private const val LOG_LINES = 400
         private const val LOGCAT_TIMEOUT_MS = 2_000L

@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.pbm.player.PbmApplication
 import com.pbm.player.diagnostics.CrashLog
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,8 @@ data class CrashReportsState(
 class CrashReportsViewModel(
     application: Application,
     private val crashLog: CrashLog = CrashLog(application),
+    /** Completes when the exit reasons of the previous run have been recorded; refresh waits for it. */
+    private val exitReasonsRecorded: Deferred<Unit>? = (application as? PbmApplication)?.exitReasonsRecorded,
 ) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(CrashReportsState())
@@ -37,6 +41,7 @@ class CrashReportsViewModel(
     /** Re-reads the reports; call when the app comes to the foreground (a freeze is only recorded on the next start). */
     fun refresh() {
         viewModelScope.launch {
+            exitReasonsRecorded?.await()
             val (count, unseen) = withContext(Dispatchers.IO) { crashLog.reports().size to crashLog.unseenCount() }
             _state.value = CrashReportsState(count, showDialog = unseen > 0)
         }
