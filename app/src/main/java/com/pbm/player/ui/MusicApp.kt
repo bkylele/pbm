@@ -7,6 +7,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import com.pbm.player.ui.components.EmphasizedAccelerate
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -285,7 +289,13 @@ fun MusicApp(
         contentWindowInsets = if (showMiniPlayer) WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) else WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = miniPlayerClearance)) },
         bottomBar = {
-            if (showLibraryTabs) {
+            // The tabs grow and shrink with the page transition, so the mini player above them
+            // glides to its new place instead of jumping when a page opens or closes.
+            AnimatedVisibility(
+                visible = showLibraryTabs,
+                enter = expandVertically(tween(MOTION_MEDIUM, easing = EmphasizedDecelerate), expandFrom = Alignment.Top) + fadeIn(),
+                exit = shrinkVertically(tween(MOTION_MEDIUM, easing = EmphasizedAccelerate), shrinkTowards = Alignment.Top) + fadeOut(),
+            ) {
                 Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
                     LibraryTabRow(libraryPagerState)
                 }

@@ -45,6 +45,7 @@ import com.pbm.player.testing.FakeDocuments
 import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
+import com.pbm.player.ui.components.MOTION_MEDIUM
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.swipe
 import com.pbm.player.ui.player.PlayerGestureAction
@@ -268,6 +269,35 @@ class AppFlowTest {
             it.onActivity { activity -> activity.onBackPressedDispatcher.onBackPressed() }
             compose.waitForIdle()
             compose.onNodeWithText("2 songs").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun theMiniPlayerGlidesAsTheLibraryTabsLeaveWithThePage() {
+        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
+        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg")
+        tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("1 song")
+            compose.onNodeWithText("Alpha").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasTestTag(MINI_PLAYER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
+            fun miniPlayerTop() = compose.onNodeWithTag(MINI_PLAYER_TAG).fetchSemanticsNode().boundsInRoot.top
+            val withTabs = miniPlayerTop()
+
+            compose.onNodeWithContentDescription("Albums").performClick()
+            compose.waitForIdle()
+
+            compose.mainClock.autoAdvance = false
+            compose.onAllNodesWithText("Gold").onFirst().performClick()
+            compose.mainClock.advanceTimeBy(MOTION_MEDIUM / 2L)
+            val midway = miniPlayerTop()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            val withoutTabs = miniPlayerTop()
+            // The album page has no tabs, so the mini player sits lower; halfway through the
+            // page transition the tabs were still shrinking, so it was on its way, not there yet.
+            assertTrue("mini player at $midway, $withTabs with tabs, $withoutTabs without", midway > withTabs && midway < withoutTabs)
         }
     }
 
