@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.PlayerGestures
+import com.pbm.player.ui.player.label
 
 /** Links from the settings hub to each settings destination. */
 @Composable
@@ -238,22 +239,6 @@ private fun ActionRow(label: String, action: PlayerGestureAction, onSelect: (Pla
         }
         HorizontalDivider()
     }
-}
-
-@Composable
-private fun PlayerGestureAction.label(): String = when (this) {
-    PlayerGestureAction.None -> "None"
-    PlayerGestureAction.PlayPause -> "Play / pause"
-    PlayerGestureAction.Next -> "Next track"
-    PlayerGestureAction.Previous -> "Previous track"
-    PlayerGestureAction.ShowAlbum -> "Open album"
-    PlayerGestureAction.ShowArtist -> "Open artist"
-    PlayerGestureAction.OpenPlayer -> "Open Now Playing"
-    PlayerGestureAction.ClosePlayer -> "Close Now Playing"
-    PlayerGestureAction.QueueBack -> "Add to end of queue"
-    PlayerGestureAction.QueueFront -> "Play next"
-    PlayerGestureAction.SeekBackTenSeconds -> stringResource(R.string.player_seek_back_ten_seconds)
-    PlayerGestureAction.SeekForwardTenSeconds -> stringResource(R.string.player_seek_forward_ten_seconds)
 }
 
 @Composable

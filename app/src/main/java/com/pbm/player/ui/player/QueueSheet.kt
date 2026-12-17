@@ -64,6 +64,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -251,9 +253,30 @@ fun QueueSheet(
         }
     }
     LaunchedEffect(state.currentEntryId) {
-        drag = null
-        drop = null
-        optimisticRows = null
+        // The sections shift around a new song, so a reorder still waiting for the player is stale.
+        if (drag == null) {
+            drop = null
+            optimisticRows = null
+        }
+    }
+    LaunchedEffect(actualRows, state.currentEntryId) {
+        // The rows changed under a held row (a long drag often outlasts a song): carry on from the
+        // new rows, unless the held row is gone or is the song now playing.
+        val active = drag ?: return@LaunchedEffect
+        val origin = if (active.id == state.currentEntryId) null else {
+            actualRows.entries.firstOrNull { (_, rows) -> rows.any { it.entryId == active.id } }?.key
+        }
+        if (origin == null) {
+            drag = null
+            drop = null
+            canDrop = false
+            optimisticRows = null
+        } else if (active.base !== actualRows) {
+            drag = active.copy(origin = origin, base = actualRows)
+            drop = null
+            optimisticRows = null
+            updateDragTarget()
+        }
     }
     LaunchedEffect(requestedEntry, state.currentEntryId) {
         val target = requestedEntry ?: return@LaunchedEffect
@@ -291,6 +314,11 @@ fun QueueSheet(
         }
     }
 
+    val moveToFrontLabel = stringResource(R.string.queue_move_to_front_of_up_next)
+    val moveToEndLabel = stringResource(R.string.queue_move_to_end_of_up_next)
+    val removeLabel = stringResource(R.string.queue_remove)
+    fun removeEntry(id: String) = removeWithAnimation(setOf(id)) { actions.removeQueueEntries(setOf(id)) }
+
     fun LazyListScope.editableRows(section: QueueSection) {
         items(rows(section), key = { it.entryId }, contentType = { section }) { entry ->
             val id = entry.entryId
@@ -314,6 +342,12 @@ fun QueueSheet(
                 onLongClick = { selectedIds = selectedIds + id },
                 gestures = gestures,
                 onSwipe = { swipe(entry, it) },
+                // Screen readers can't swipe a row; they get its moves, and removal, as actions.
+                accessibilityActions = if (selecting || id in removingIds) emptyList() else listOf(
+                    CustomAccessibilityAction(moveToFrontLabel) { actions.queueEntry(id, atFront = true); true },
+                    CustomAccessibilityAction(moveToEndLabel) { actions.queueEntry(id, atFront = false); true },
+                    CustomAccessibilityAction(removeLabel) { removeEntry(id); true },
+                ),
             ) {
                 if (!selecting) {
                     DisposableEffect(id) { onDispose { handles.remove(id) } }
@@ -324,7 +358,7 @@ fun QueueSheet(
                         Icon(Icons.Rounded.DragHandle, contentDescription = stringResource(R.string.queue_reorder))
                     }
                     IconButton(
-                        onClick = { removeWithAnimation(setOf(id)) { actions.removeQueueEntries(setOf(id)) } },
+                        onClick = { removeEntry(id) },
                         enabled = id !in removingIds,
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.queue_remove))
@@ -490,6 +524,7 @@ private fun QueueRow(
     gestures: PlayerGestures,
     onSwipe: (PlayerGestureAction) -> Unit,
     suppressSwipe: Boolean = false,
+    accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
     actions: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -543,6 +578,7 @@ private fun QueueRow(
                         else -> Modifier
                     })
                     .then(if (isSelected != null) Modifier.semantics { selected = isSelected } else Modifier)
+                    .then(if (accessibilityActions.isNotEmpty()) Modifier.semantics { customActions = accessibilityActions } else Modifier)
                     .then(
                         if (onClick != null) Modifier.combinedClickable(
                             enabled = !isRemoving,

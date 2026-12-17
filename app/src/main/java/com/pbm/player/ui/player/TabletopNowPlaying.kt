@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -28,15 +30,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
@@ -48,7 +46,6 @@ import androidx.window.layout.WindowInfoTracker
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
-import kotlin.math.roundToInt
 
 /** The window's folds and hinges (empty on a phone that doesn't fold, or outside an activity). */
 @Composable
@@ -123,6 +120,12 @@ internal fun TabletopNowPlaying(
     )
 }
 
+/**
+ * The upper and lower panes, split at the [fold] (in window pixels). They sit inside the safe
+ * drawing padding of a screen that fills the window, so at rest their top is the window's top
+ * inset. That resting place is used rather than where the screen is drawn, which moves while Now
+ * Playing slides in or out and would resize both panes on every frame of the slide.
+ */
 @Composable
 private fun TabletopPanes(
     fold: IntRect,
@@ -130,19 +133,19 @@ private fun TabletopPanes(
     upper: @Composable () -> Unit,
     lower: @Composable () -> Unit,
 ) {
-    var windowY by remember { mutableIntStateOf(0) }
+    val insets = WindowInsets.safeDrawing
     Layout(
         content = {
             Box(Modifier.clipToBounds()) { upper() }
             Box(Modifier.clipToBounds()) { lower() }
         },
-        // The screen content begins below the status bar in an edge-to-edge activity.
-        modifier = modifier.onGloballyPositioned { windowY = it.localToWindow(Offset.Zero).y.roundToInt() },
+        modifier = modifier,
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val upperHeight = (fold.top - windowY).coerceIn(0, height)
-        val lowerTop = (fold.bottom - windowY).coerceIn(upperHeight, height)
+        val top = insets.getTop(this)
+        val upperHeight = (fold.top - top).coerceIn(0, height)
+        val lowerTop = (fold.bottom - top).coerceIn(upperHeight, height)
         val upperPane = measurables[0].measure(Constraints.fixed(width, upperHeight))
         val lowerPane = measurables[1].measure(Constraints.fixed(width, height - lowerTop))
         layout(width, height) {

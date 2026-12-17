@@ -8,7 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -292,6 +295,117 @@ class QueueSheetTest {
             assertTrue(playlist.indexOfFirst { it.entryId == move.third } >= 2)
         }
     }
+
+    @Test
+    fun aSongChangeDuringADragKeepsTheDragGoing() {
+        val third = QueueEntry("context:3", "third", "Third song", null)
+        val fourth = QueueEntry("context:4", "fourth", "Fourth song", null)
+        var state by mutableStateOf(current.copy(queued = listOf(request), upcomingContext = listOf(later, third, fourth)))
+        val moves = mutableListOf<Triple<String, QueueSection, String?>>()
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) {
+                moves += Triple(entryId, section, anchorId)
+            }
+            override fun moveContext(entryId: String, toEntryId: String) = error("Moved within the playlist")
+        }
+        val list = embeddedQueue(actions) { state }
+        compose.mainClock.autoAdvance = false
+        try {
+            list.performTouchInput { down(handleCenter(fourth)) }
+            compose.mainClock.advanceTimeBy(120)
+            list.performTouchInput { moveTo(Offset(handleCenter(fourth).x, centerOf(third.title))) }
+            compose.mainClock.advanceTimeBy(100)
+
+            // The current song ends while the row is held: the next one plays, the old one is history.
+            state = state.copy(
+                currentEntryId = later.entryId,
+                currentTrackId = later.trackId,
+                title = later.title,
+                playbackHistory = listOf(earlier, QueueEntry("history:2", "current", "Current song", null)),
+                upcomingContext = listOf(third, fourth),
+            )
+            compose.mainClock.advanceTimeBy(100)
+
+            list.performTouchInput { moveTo(Offset(handleCenter(fourth).x, centerOf("Up next"))) }
+            compose.mainClock.advanceTimeBy(100)
+            list.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle { assertEquals(listOf(Triple(fourth.entryId, QueueSection.UpNext, null)), moves) }
+    }
+
+    @Test
+    fun aDragEndsWhenTheHeldRowStartsPlaying() {
+        val third = QueueEntry("context:3", "third", "Third song", null)
+        var state by mutableStateOf(current.copy(queued = listOf(request), upcomingContext = listOf(later, third)))
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) =
+                error("Moved $entryId, which is playing")
+        }
+        val list = embeddedQueue(actions) { state }
+        compose.mainClock.autoAdvance = false
+        try {
+            list.performTouchInput { down(handleCenter(third)) }
+            compose.mainClock.advanceTimeBy(120)
+            list.performTouchInput { moveTo(Offset(handleCenter(third).x, centerOf(later.title))) }
+            compose.mainClock.advanceTimeBy(100)
+            state = state.copy(
+                currentEntryId = third.entryId,
+                currentTrackId = third.trackId,
+                title = third.title,
+                upcomingContext = listOf(later),
+            )
+            compose.mainClock.advanceTimeBy(100)
+            list.performTouchInput {
+                moveTo(Offset(centerX, centerOf("Up next")))
+                up()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+    }
+
+    @OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
+    @Test
+    fun screenReadersCanMoveAndRemoveRowsWithoutSwiping() {
+        val moved = mutableListOf<Pair<String, Boolean>>()
+        val removed = mutableListOf<Set<String>>()
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun queueEntry(entryId: String, atFront: Boolean) { moved += entryId to atFront }
+            override fun removeQueueEntries(entryIds: Set<String>) { removed += entryIds }
+        }
+        compose.setContent {
+            PbmTheme { QueueSheet(current.copy(queued = listOf(request), upcomingContext = listOf(later)), actions) {} }
+        }
+        compose.onNodeWithTag(QUEUE_LIST_TAG).performScrollToNode(hasText(later.title))
+        val row = compose.onNodeWithText(later.title)
+        row.performCustomAccessibilityActionWithLabel("Move to front of Up next")
+        row.performCustomAccessibilityActionWithLabel("Move to end of Up next")
+        row.performCustomAccessibilityActionWithLabel("Remove from queue")
+        compose.mainClock.advanceTimeBy(400)
+        compose.runOnIdle {
+            assertEquals(listOf(later.entryId to true, later.entryId to false), moved)
+            assertEquals(listOf(setOf(later.entryId)), removed)
+        }
+    }
+
+    /** A full-height embedded queue (every row fits, nothing scrolls); returns its list. */
+    private fun embeddedQueue(actions: PlayerActions, state: () -> PlayerUiState): SemanticsNodeInteraction {
+        compose.setContent { PbmTheme { QueueSheet(state(), actions, embedded = true) {} } }
+        return compose.onNodeWithTag(QUEUE_LIST_TAG)
+    }
+
+    private val listTop get() = compose.onNodeWithTag(QUEUE_LIST_TAG).fetchSemanticsNode().boundsInRoot.top
+
+    /** Where a row's drag handle is, in the list's coordinates. */
+    private fun handleCenter(entry: QueueEntry): Offset =
+        compose.onNodeWithTag(queueHandleTag(entry.entryId), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center -
+            Offset(0f, listTop)
+
+    /** The vertical middle of the row or header showing [text], in the list's coordinates. */
+    private fun centerOf(text: String): Float = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.center.y - listTop
 
     private fun dragHandle(from: QueueEntry, to: String) {
         val handle = compose.onNodeWithTag(queueHandleTag(from.entryId), useUnmergedTree = true)

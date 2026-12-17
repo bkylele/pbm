@@ -51,6 +51,23 @@ enum class PlayerGestureAction {
     QueueBack, QueueFront, SeekBackTenSeconds, SeekForwardTenSeconds,
 }
 
+/** The action's name, as the gesture settings list it and screen readers offer it. */
+@Composable
+internal fun PlayerGestureAction.label(): String = when (this) {
+    PlayerGestureAction.None -> "None"
+    PlayerGestureAction.PlayPause -> "Play / pause"
+    PlayerGestureAction.Next -> "Next track"
+    PlayerGestureAction.Previous -> "Previous track"
+    PlayerGestureAction.ShowAlbum -> "Open album"
+    PlayerGestureAction.ShowArtist -> "Open artist"
+    PlayerGestureAction.OpenPlayer -> "Open Now Playing"
+    PlayerGestureAction.ClosePlayer -> "Close Now Playing"
+    PlayerGestureAction.QueueBack -> "Add to end of queue"
+    PlayerGestureAction.QueueFront -> "Play next"
+    PlayerGestureAction.SeekBackTenSeconds -> stringResource(R.string.player_seek_back_ten_seconds)
+    PlayerGestureAction.SeekForwardTenSeconds -> stringResource(R.string.player_seek_forward_ten_seconds)
+}
+
 /**
  * What every gesture on the player screens does, as one plain value so it can later come from a
  * user setting (pass the stored value to the screens' `gestures` parameter).

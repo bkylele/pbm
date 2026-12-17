@@ -34,6 +34,8 @@
     <string name="queue_deselect_song">Deselect song</string>
     <string name="queue_cancel_selection">Cancel selection</string>
     <string name="queue_move_to_end">Move to end</string>
+    <string name="queue_move_to_front_of_up_next">Move to front of Up next</string>
+    <string name="queue_move_to_end_of_up_next">Move to end of Up next</string>
     <string name="queue_remove_selected">Remove</string>
     <plurals name="queue_selected_count">
         <item quantity="one">%d selected</item>

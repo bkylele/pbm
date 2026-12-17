@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
@@ -41,9 +43,12 @@ import com.pbm.player.playback.QueueEntry
 import com.pbm.player.ui.components.playerArtworkRequest
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
+import java.nio.ByteBuffer
+import java.time.Duration
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +56,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 
 /** Gesture wiring of the Now Playing artwork/screen and the mini player, with the default and custom configs. */
 @OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
@@ -61,6 +67,16 @@ class PlayerGesturesTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    /**
+     * Robolectric's native graphics looks up its java.nio buffer classes on first use; if that is
+     * on the thread that frees discarded drawings, the test process aborts. Look them up here
+     * first, on the main thread (see ScreenRenderTest).
+     */
+    @Before
+    fun loadNativeBufferClassesOnTheMainThread() {
+        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
+    }
 
     /** Records every command and callback as a string, in order. */
     private val calls = mutableListOf<String>()
@@ -273,6 +289,105 @@ class PlayerGesturesTest {
         val afterRelease = coverRow()
         assertTrue(Color.GREEN in afterRelease && Color.RED !in afterRelease)
         assertEquals(listOf("previous"), calls)
+    }
+
+    @Test
+    fun aFlickBackTheOtherWayFollowsTheFlickNotTheDistanceDragged() {
+        nowPlaying()
+        artwork.performTouchInput {
+            down(center)
+            // A slow drag to the left, short of a skip...
+            repeat(10) { moveBy(Offset(-width * 0.015f, 0f), delayMillis = 20) }
+            // ...then a quick flick back to the right, let go while still left of the start.
+            moveBy(Offset(width * 0.05f, 0f), delayMillis = 50)
+            moveBy(Offset(width * 0.05f, 0f), delayMillis = 8)
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("previous"), calls)
+    }
+
+    @Test
+    fun aSongChangeDuringADragDoesNotSkipTheSongThatJustStarted() {
+        val queue = coverQueue(Color.RED, Color.GREEN, Color.BLUE)
+        var index by mutableStateOf(0)
+        compose.setContent {
+            PbmTheme {
+                NowPlayingScreen(
+                    state.copy(
+                        currentTrackId = queue[index].trackId,
+                        currentEntryId = queue[index].entryId,
+                        currentArtwork = queue[index].artwork,
+                        next = queue.getOrNull(index + 1),
+                        previous = queue.getOrNull(index - 1),
+                    ),
+                    actions, onCollapse = {},
+                )
+            }
+        }
+        compose.waitUntil(5_000) { Color.RED in coverRow() }
+        // Past the skip distance, toward the next song...
+        artwork.performTouchInput {
+            down(center)
+            moveTo(center - Offset(width * 0.45f, 0f))
+        }
+        compose.waitUntil(5_000) { Color.GREEN in coverRow() }
+        // ...which starts by itself (the last one ended) before the finger lifts.
+        index = 1
+        compose.waitForIdle()
+        artwork.performTouchInput {
+            advanceEventTime(100)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), calls)
+        val settled = coverRow()
+        assertTrue(Color.GREEN in settled && Color.RED !in settled && Color.BLUE !in settled)
+    }
+
+    @Test
+    fun previousCountsThePlaybackSinceThePlayersLastPositionUpdate() {
+        val (previous, current) = coverQueue(Color.RED, Color.GREEN)
+        // The player last reported 2.7 s; it reports about every half second.
+        val shown = state.copy(
+            currentTrackId = current.trackId, currentEntryId = current.entryId,
+            currentArtwork = current.artwork, previous = previous,
+            isPlaying = true, positionMs = 2_700, maxSeekToPreviousPositionMs = 3_000,
+        )
+        compose.setContent { PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}) } }
+        compose.waitUntil(5_000) { Color.GREEN in coverRow() }
+        artwork.performTouchInput {
+            down(center)
+            moveTo(center + Offset(width * 0.45f, 0f))
+        }
+        // The previous cover is loaded, so a slide back to it would show.
+        compose.waitUntil(5_000) { Color.RED in coverRow() }
+        // 0.45 s after that report playback is past 3 s, so Previous restarts the song instead of going back.
+        ShadowSystemClock.advanceBy(Duration.ofMillis(450))
+        compose.mainClock.autoAdvance = false
+        artwork.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(400)
+        val afterRelease = coverRow()
+        assertTrue("The cover stays on the restarted song", Color.GREEN in afterRelease && Color.RED !in afterRelease)
+        assertEquals(listOf("previous"), calls)
+    }
+
+    @Test
+    fun everyArtworkGestureIsAlsoAScreenReaderAction() {
+        nowPlaying()
+        for (label in listOf("Play / pause", "Open album", "Open artist", "Next track", "Previous track")) {
+            artwork.performCustomAccessibilityActionWithLabel(label)
+        }
+        assertEquals(listOf("playPause", "album", "artist", "next", "previous"), calls)
+    }
+
+    @Test
+    fun artworkGesturesSetToNoneAreNotOfferedToScreenReaders() {
+        val none = PlayerGestureAction.None
+        nowPlaying(PlayerGestures(artworkDoubleTap = none, artworkLongPress = none, artworkSwipeRight = PlayerGestureAction.Next))
+        val labels = artwork.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
+        assertEquals(listOf("Play / pause", "Next track"), labels)
     }
 
     @Test

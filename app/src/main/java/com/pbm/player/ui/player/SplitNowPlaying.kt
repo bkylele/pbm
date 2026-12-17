@@ -268,9 +268,15 @@ private fun SplitDivider(state: PlayerSplitState, widthPx: () -> Int) {
         queueOnly -> queueLabel
         else -> bothLabel
     }
+    // Parked at a screen edge, the handle shrinks to a strip along it, so it doesn't take the
+    // touches meant for the pane beside it (a queue row's artwork, say).
+    val touchWidth by animateDpAsState(
+        if ((playerOnly || queueOnly) && !active) DIVIDER_EDGE_TOUCH_WIDTH else DIVIDER_TOUCH_WIDTH,
+        label = "splitTouchWidth",
+    )
     Box(
         modifier = Modifier
-            .size(width = DIVIDER_TOUCH_WIDTH, height = DIVIDER_TOUCH_HEIGHT)
+            .size(width = touchWidth, height = DIVIDER_TOUCH_HEIGHT)
             // At the screen edge, a drag on the handle moves it instead of triggering system Back.
             .systemGestureExclusion()
             .testTag(SPLIT_DIVIDER_TAG)
@@ -328,6 +334,9 @@ private const val STOP_TOLERANCE = 0.01f
 private val SPLIT_FLING_VELOCITY = 800.dp
 private val DIVIDER_TOUCH_WIDTH = 32.dp
 private val DIVIDER_TOUCH_HEIGHT = 160.dp
+
+/** Width of the handle's touch strip while it waits at a screen edge. */
+private val DIVIDER_EDGE_TOUCH_WIDTH = 12.dp
 
 internal const val SPLIT_DIVIDER_TAG = "splitDivider"
 internal const val SPLIT_START_PANE_TAG = "splitPlayerPane"

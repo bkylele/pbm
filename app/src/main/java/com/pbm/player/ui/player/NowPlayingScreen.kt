@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -84,7 +85,9 @@ import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.PreloadPlayerArtwork
 import com.pbm.player.ui.components.playerArtworkRequest
+import com.pbm.player.ui.components.playerArtworkSize
 import com.pbm.player.ui.components.rememberArtworkColor
+import com.pbm.player.ui.components.rememberLivePosition
 import com.pbm.player.ui.theme.PbmTheme
 import kotlin.math.abs
 import kotlinx.coroutines.Job
@@ -392,15 +395,20 @@ internal fun NowPlayingArtwork(
     var pendingSwipe by remember { mutableStateOf<CoverSwipe?>(null) }
     var dragging by remember { mutableStateOf(false) }
     var dragDistance by remember { mutableFloatStateOf(0f) }
+    // The cover a drag started from (counting a skip still waiting for the player).
+    var dragOrigin by remember { mutableIntStateOf(0) }
 
     var viewportWidth by remember { mutableIntStateOf(0) }
+    // Read only in callbacks and as the decode size, so resizing the cover doesn't recompose it.
     var coverSize by remember { mutableStateOf(IntSize.Zero) }
-    val coverWidth = coverSize.width
+    val decodeSize by remember { derivedStateOf { playerArtworkSize(coverSize) } }
     val context = LocalContext.current
     // At rest each neighboring cover's inner edge sits just outside the viewport.
     fun pageWidth(width: Float) = maxOf(width, (viewportWidth + width) / 2f, 1f)
     val flingVelocityPx = with(LocalDensity.current) { 800.dp.toPx() }
+    val livePosition = rememberLivePosition(state.positionMs, state.isPlaying)
     val artworkLabel = stringResource(R.string.player_artwork)
+    val gestureActions = artworkAccessibilityActions(gestures, onAction)
 
     fun settle(targetPage: Int = page) {
         slideJob?.cancel()
@@ -445,7 +453,7 @@ internal fun NowPlayingArtwork(
         dragDistance += delta
         val minimum = if (rightAction == none) page else page - 1
         val maximum = if (leftAction == none) page else page + 1
-        position = (position - delta / pageWidth(coverWidth.toFloat())).coerceIn(
+        position = (position - delta / pageWidth(coverSize.width.toFloat())).coerceIn(
             minOf(position, minimum.toFloat()),
             maxOf(position, maximum.toFloat()),
         )
@@ -454,7 +462,11 @@ internal fun NowPlayingArtwork(
         modifier = modifier
             .onSizeChanged { viewportWidth = it.width }
             .clipToBounds()
-            .semantics { contentDescription = artworkLabel }
+            .semantics {
+                contentDescription = artworkLabel
+                // TalkBack can't swipe or double-tap the artwork; it offers the same actions.
+                if (gestureActions.isNotEmpty()) customActions = gestureActions
+            }
             .draggable(
                 state = dragState,
                 orientation = Orientation.Horizontal,
@@ -463,18 +475,25 @@ internal fun NowPlayingArtwork(
                     slideJob?.cancel()
                     dragging = true
                     dragDistance = 0f
+                    dragOrigin = page + (pendingSwipe?.step ?: 0)
                 },
                 onDragStopped = { velocity ->
                     dragging = false
-                    val swipedLeft = if (dragDistance == 0f) velocity < 0f else dragDistance < 0f
+                    val fling = abs(velocity) > flingVelocityPx
+                    // A quick flick goes its own way, even back past where the drag began.
+                    val swipedLeft = if (fling) velocity < 0f else dragDistance < 0f
                     val action = if (swipedLeft) leftAction else rightAction
-                    val committed = abs(dragDistance) > SWIPE_DRAG_FRACTION * coverWidth ||
-                        abs(velocity) > flingVelocityPx
+                    // If the song changed under the finger (say the last one ended), the drag was
+                    // aimed at covers that have moved on: settle on the new song, don't skip it.
+                    val songChanged = page + (pendingSwipe?.step ?: 0) != dragOrigin
+                    val committed = !songChanged &&
+                        (fling || abs(dragDistance) > SWIPE_DRAG_FRACTION * coverSize.width)
                     if (committed && action != none) {
                         confirmationJob?.cancel()
                         pendingSwipe = null
+                        // The player decides from where playback is now, not its last report.
                         val restartsTrack = action == PlayerGestureAction.Previous &&
-                            state.positionMs > state.maxSeekToPreviousPositionMs
+                            livePosition() > state.maxSeekToPreviousPositionMs
                         val target = if (restartsTrack) null else neighbor(action)
                         if (target != null) {
                             pendingSwipe = CoverSwipe(
@@ -519,8 +538,10 @@ internal fun NowPlayingArtwork(
             }
             covers.forEach { (index, cover) ->
                 key(index, cover.entryId) {
-                    val request = remember(context, cover.artwork) {
-                        cover.artwork?.let { playerArtworkRequest(context, it).build() }
+                    // Before the first layout there is no size yet: the picture is decoded for
+                    // the first measured size, then again only if the size step grows.
+                    val request = remember(context, cover.artwork, decodeSize) {
+                        cover.artwork?.let { playerArtworkRequest(context, it, decodeSize).build() }
                     }
                     Artwork(
                         model = request,
@@ -559,8 +580,24 @@ internal fun NowPlayingArtwork(
     }
 
     val composedArtwork = listOf(latest.current.artwork, latest.left?.artwork, latest.right?.artwork)
-    PreloadPlayerArtwork(state.upcomingArtwork.distinct().filterNot { it in composedArtwork }, coverSize)
+    PreloadPlayerArtwork(state.upcomingArtwork.distinct().filterNot { it in composedArtwork }, decodeSize)
 }
+
+/** The artwork's gestures as screen-reader actions, each named after what it does. */
+@Composable
+private fun artworkAccessibilityActions(
+    gestures: PlayerGestures,
+    onAction: (PlayerGestureAction) -> Unit,
+): List<CustomAccessibilityAction> =
+    listOf(
+        gestures.artworkTap,
+        gestures.artworkDoubleTap,
+        gestures.artworkLongPress,
+        gestures.artworkSwipeLeft,
+        gestures.artworkSwipeRight,
+    ).filter { it != PlayerGestureAction.None }.distinct().map { action ->
+        CustomAccessibilityAction(action.label()) { onAction(action); true }
+    }
 
 private val BADGE_SIZE = 72.dp
 private const val BADGE_MIN_SCALE = 0.6f

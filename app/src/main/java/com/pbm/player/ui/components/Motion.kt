@@ -1,5 +1,6 @@
 package com.pbm.player.ui.components
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -66,4 +67,22 @@ fun rememberSmoothPosition(positionMs: Long, updateIntervalMs: Int = 500): State
         }
     }
     return position.asState()
+}
+
+/**
+ * Where playback is now, for decisions that must agree with the player (e.g. whether "previous"
+ * restarts the song): the player's last report [positionMs] plus, while [isPlaying], the time
+ * since it arrived, at most [updateIntervalMs] (the player reports about that often). Call the
+ * returned function when the answer is needed; reading it doesn't recompose.
+ */
+@Composable
+fun rememberLivePosition(positionMs: Long, isPlaying: Boolean, updateIntervalMs: Int = 500): () -> Long {
+    val reportedAt = remember(positionMs, isPlaying) { SystemClock.elapsedRealtime() }
+    return {
+        if (!isPlaying) {
+            positionMs
+        } else {
+            positionMs + (SystemClock.elapsedRealtime() - reportedAt).coerceIn(0L, updateIntervalMs.toLong())
+        }
+    }
 }
