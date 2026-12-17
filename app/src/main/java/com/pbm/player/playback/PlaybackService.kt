@@ -16,6 +16,7 @@ import androidx.media3.session.MediaSessionService
 import com.pbm.player.MainActivity
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
+import com.pbm.player.ui.settings.SettingsPreferences
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
@@ -106,6 +107,21 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+
+    /**
+     * Called when the user swipes the app away from recent apps. Media3's default keeps the
+     * service alive while playback is ongoing, so by default we stop it (which also pauses the
+     * player and runs [onDestroy] to save the position). The "keep playing" setting restores
+     * the default behavior.
+     */
+    @OptIn(UnstableApi::class)
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (SettingsPreferences(this).read().keepPlayingWhenClosed) {
+            super.onTaskRemoved(rootIntent)
+        } else {
+            pauseAllPlayersAndStopSelf()
+        }
+    }
 
     override fun onDestroy() {
         mediaSession?.run {

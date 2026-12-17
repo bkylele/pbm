@@ -117,6 +117,14 @@ fun PlaybackSettingsScreen(state: SettingsState, onChange: (SettingsState) -> Un
                     onCheckedChange = { onChange(state.copy(relativeSeeking = it)) },
                 )
             }
+            item {
+                ToggleRow(
+                    title = stringResource(R.string.settings_keep_playing_when_closed),
+                    summary = stringResource(R.string.settings_keep_playing_when_closed_summary),
+                    checked = state.keepPlayingWhenClosed,
+                    onCheckedChange = { onChange(state.copy(keepPlayingWhenClosed = it)) },
+                )
+            }
         }
     }
 }

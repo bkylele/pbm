@@ -37,6 +37,7 @@ class SettingsPreferences(context: Context) {
         ),
         clearQueueOnShufflePlay = prefs.getBoolean("clear_queue_on_shuffle_play", true),
         relativeSeeking = prefs.getBoolean("relative_seeking", false),
+        keepPlayingWhenClosed = prefs.getBoolean("keep_playing_when_closed", false),
     )
 
     fun write(state: SettingsState) {
@@ -65,6 +66,7 @@ class SettingsPreferences(context: Context) {
             putBoolean("show_track_details", a.showTrackDetails)
             putBoolean("clear_queue_on_shuffle_play", state.clearQueueOnShufflePlay)
             putBoolean("relative_seeking", state.relativeSeeking)
+            putBoolean("keep_playing_when_closed", state.keepPlayingWhenClosed)
         }
     }
 
@@ -77,6 +79,8 @@ data class SettingsState(
     val appearance: AppearanceSettings = AppearanceSettings(),
     val clearQueueOnShufflePlay: Boolean = true,
     val relativeSeeking: Boolean = false,
+    /** When false, swiping the app away from recent apps stops playback. */
+    val keepPlayingWhenClosed: Boolean = false,
 )
 
 data class AppearanceSettings(
