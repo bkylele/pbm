@@ -62,7 +62,7 @@ data class QueueEntry(
     val artist: String?,
     /** Artwork source for the queue row and the next-track preview. */
     val artwork: ArtworkSource? = null,
-    /** A historical row can seek directly to this occurrence if it is still in the playlist. */
+    /** The player occurrence that produced a historical visit. */
     val originalEntryId: String? = null,
 )
 

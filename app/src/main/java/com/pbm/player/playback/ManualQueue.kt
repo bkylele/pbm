@@ -60,7 +60,7 @@ internal class ManualQueue(
     private var manualIndices: List<Int> = emptyList()
     private var lastItem = player.currentMediaItem
     private var lastIndex = player.currentMediaItemIndex
-    private var rewinding = false
+    private var jumping = false
     private var historyResetEntryId: String? = null
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -72,7 +72,7 @@ internal class ManualQueue(
         if (mediaItem == null || resetsHistory) {
             historyResetEntryId = null
             history.clear()
-        } else if (!rewinding && previous != null &&
+        } else if (!jumping && previous != null &&
             previous.occurrenceId(previousIndex) != mediaItem.occurrenceId(lastIndex)
         ) {
             history.remember(previous, previousIndex)
@@ -159,17 +159,24 @@ internal class ManualQueue(
             return
         }
 
-        // Advancing the queue cursor passes over any requests before the selected row.
-        // Keep the currently playing request in place until its ordinary departure callback.
+        // Snapshot the live play order before removing passed requests or changing the cursor.
+        val passed = mutableListOf(current to currentIndex)
         val passedRequests = mutableListOf<Int>()
         for (index in player.upcomingIndices()) {
             val item = player.getMediaItemAt(index)
             if (item.occurrenceId(index) == id) {
                 val target = index - passedRequests.count { it < index }
-                removeItemsAt(passedRequests)
-                player.seekTo(target, 0L)
+                jumping = true
+                try {
+                    removeItemsAt(passedRequests)
+                    player.seekTo(target, 0L)
+                    history.rememberAll(passed)
+                } finally {
+                    jumping = false
+                }
                 return
             }
+            passed.add(item to index)
             if (item.queueEntryId != null) passedRequests.add(index)
         }
     }
@@ -216,16 +223,20 @@ internal class ManualQueue(
     }
 
     private fun rewind(visits: List<HistoryVisit>, current: MediaItem) {
-        rewinding = true
+        jumping = true
         try {
-            val start = nativeRewindIndex(visits, current)
-            if (start != C.INDEX_UNSET) {
-                player.seekTo(start, 0L)
-                return
+            if (visits.size == 1 && current.queueEntryId == null && pendingIndices().isEmpty()) {
+                val repeat = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+                val previous = player.currentTimeline.getPreviousWindowIndex(
+                    player.currentMediaItemIndex, repeat, player.shuffleModeEnabled,
+                )
+                if (previous != C.INDEX_UNSET && player.getMediaItemAt(previous).occurrenceId(previous) == visits.single().originalEntryId) {
+                    player.seekTo(previous, 0L)
+                    return
+                }
             }
-            // A consumed request or a previous playback context may no longer be in the
-            // playlist. Replay the historical path through the live song, then resume the
-            // existing requests and context. These copies follow the normal one-shot rules.
+            // Every visit after the target becomes a one-shot request, independent of its
+            // original section. Resume through the live song before the pending queue.
             val replay = visits.map { it.track.toMediaItem(it.entryId) }.toMutableList()
             current.toTrack()?.let { replay.add(it.toMediaItem(UUID.randomUUID().toString())) }
             player.addMediaItems(player.currentMediaItemIndex + 1, replay)
@@ -233,24 +244,8 @@ internal class ManualQueue(
             alignPending()
             player.seekTo(player.currentMediaItemIndex + 1, 0L)
         } finally {
-            rewinding = false
+            jumping = false
         }
-    }
-
-    private fun nativeRewindIndex(visits: List<HistoryVisit>, current: MediaItem): Int {
-        // Seeking away consumes a live manual request. Pending requests would also be moved
-        // to follow the historical song. Either case needs the explicit replay path above.
-        if (current.queueEntryId != null || pendingIndices().isNotEmpty()) return C.INDEX_UNSET
-        val timeline = player.currentTimeline
-        val repeat = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
-        var index = player.currentMediaItemIndex
-        for (visit in visits.asReversed()) {
-            index = timeline.getPreviousWindowIndex(index, repeat, player.shuffleModeEnabled)
-            if (index == C.INDEX_UNSET || player.getMediaItemAt(index).occurrenceId(index) != visit.originalEntryId) {
-                return C.INDEX_UNSET
-            }
-        }
-        return index
     }
 
     private fun moveContext(sourceId: String?, destinationId: String?) {

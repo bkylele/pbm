@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class ManualQueueTest {
     @Test
-    fun aHistoryJumpThroughAnUnchangedShuffleKeepsTheNativePlaylist() {
+    fun aHistoryJumpThroughAnUnchangedShuffleReplaysVisitsBeforeTheContext() {
         val app = RuntimeEnvironment.getApplication()
         val player = ExoPlayer.Builder(app).build()
         val history = PlaybackHistory()
@@ -48,14 +48,16 @@ class ManualQueueTest {
                     putString(QueueCommands.ENTRY, id)
                 })
             }
-            tap(history.visits.value.first().entryId)
-            assertEquals(1, player.currentMediaItemIndex)
-            assertEquals(4, player.mediaItemCount)
+            val visits = history.visits.value
+            tap(visits.first().entryId)
+            assertEquals(visits.first().entryId, player.currentMediaItem?.queueEntryId)
             assertEquals(emptyList<HistoryVisit>(), history.visits.value)
-            // A subsequent forward tap records the departure normally after the rewind.
+            assertEquals(listOf("song-2", "song-0"), player.upcomingIndices()
+                .map(player::getMediaItemAt).filter { it.queueEntryId != null }.map { it.mediaId })
+            // A subsequent forward tap absorbs both replay requests in their displayed order.
             tap(items[3].occurrenceId(3))
             assertEquals(3, player.currentMediaItemIndex)
-            assertEquals(listOf("song-1"), history.visits.value.map { it.track.id })
+            assertEquals(listOf("song-1", "song-2", "song-0"), history.visits.value.map { it.track.id })
         } finally {
             session.release()
             player.release()

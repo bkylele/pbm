@@ -433,6 +433,7 @@ class PlayerViewModelTest {
         vm.enqueueAll(tracks.drop(3))
         waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 2 }
         val firstContextId = checkNotNull(vm.state.value.currentEntryId)
+        val requests = vm.state.value.queued
         val (target, nextContext) = vm.state.value.upcomingContext
 
         vm.skipToQueueEntry(target.entryId)
@@ -440,11 +441,56 @@ class PlayerViewModelTest {
         waitUntil {
             vm.state.value.currentEntryId == target.entryId &&
                 vm.state.value.queued.isEmpty() &&
-                vm.state.value.playbackHistory.map { it.originalEntryId } == listOf(firstContextId)
+                vm.state.value.playbackHistory.map { it.originalEntryId } ==
+                    listOf(firstContextId) + requests.map { it.entryId }
         }
         assertEquals(target.trackId, vm.state.value.currentTrackId)
         assertEquals(listOf(nextContext), vm.state.value.upcomingContext)
         assertEquals(nextContext, vm.state.value.next)
+        assertFalse(servicePlayer.playWhenReady)
+    }
+
+    @Test
+    fun tappingDistantShuffledContextRecordsAllSkippedRowsInPlayOrder() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        val library = List(3_201) { index ->
+            val uri = Uri.parse("content://test/jump-library/$index")
+            Track(uri.toString(), uri, "Song $index")
+        }
+        servicePlayer.setMediaItems(library.map { it.toMediaItem() }, 0, 0L)
+        servicePlayer.shuffleModeEnabled = true
+        servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
+        vm.enqueueAll(listOf(tracks[0], tracks[0]))
+        waitUntil { vm.state.value.upcomingContext.size == 3_200 && vm.state.value.queued.size == 2 }
+        val state = vm.state.value
+        val target = state.upcomingContext[75]
+        val expected = listOf(checkNotNull(state.currentEntryId)) +
+            state.queued.map { it.entryId } + state.upcomingContext.take(75).map { it.entryId }
+
+        vm.skipToQueueEntry(target.entryId)
+
+        waitUntil { vm.state.value.currentEntryId == target.entryId }
+        assertEquals(expected, vm.state.value.playbackHistory.map { it.originalEntryId })
+        assertTrue(vm.state.value.queued.isEmpty())
+        assertEquals(state.upcomingContext[76].entryId, vm.state.value.next?.entryId)
+    }
+
+    @Test
+    fun tappingEarlierContextVisitPutsEveryIntermediateSongInUpNext() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+        for (index in 1..3) servicePlayer.seekTo(index, 0L)
+        waitUntil { vm.state.value.playbackHistory.size == 3 && vm.state.value.currentTrackId == tracks[3].id }
+        val target = vm.state.value.playbackHistory.first()
+
+        vm.skipToQueueEntry(target.entryId)
+
+        waitUntil { vm.state.value.currentTrackId == target.trackId }
+        assertEquals(tracks.subList(1, 4).map { it.id }, vm.state.value.queued.map { it.trackId })
+        assertEquals(listOf(tracks[4].id), vm.state.value.upcomingContext.map { it.trackId })
+        assertTrue(vm.state.value.playbackHistory.isEmpty())
         assertFalse(servicePlayer.playWhenReady)
     }
 
@@ -473,6 +519,7 @@ class PlayerViewModelTest {
         vm.enqueueAll(listOf(tracks[3], tracks[3], tracks[4]))
         waitUntil { vm.state.value.queued.size == 3 && vm.state.value.upcomingContext.size == 2 }
         val firstContextId = checkNotNull(vm.state.value.currentEntryId)
+        val skippedRequest = vm.state.value.queued.first()
         val target = vm.state.value.queued[1]
         val remainingRequest = vm.state.value.queued.last()
         val context = vm.state.value.upcomingContext
@@ -480,7 +527,8 @@ class PlayerViewModelTest {
         waitUntil {
             vm.state.value.currentEntryId == target.entryId &&
                 vm.state.value.queued == listOf(remainingRequest) &&
-                vm.state.value.playbackHistory.map { it.originalEntryId } == listOf(firstContextId)
+                vm.state.value.playbackHistory.map { it.originalEntryId } ==
+                    listOf(firstContextId, skippedRequest.entryId)
         }
 
         vm.clearQueue()

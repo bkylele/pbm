@@ -32,6 +32,13 @@ internal class PlaybackHistory {
         )
     }
 
+    fun rememberAll(items: List<Pair<MediaItem, Int>>) {
+        val passed = items.mapNotNull { (item, index) ->
+            item.toTrack()?.let { HistoryVisit("history:${UUID.randomUUID()}", item.occurrenceId(index), it) }
+        }
+        if (passed.isNotEmpty()) _visits.value = HistorySnapshot.of(_visits.value + passed)
+    }
+
     fun rewind(entryId: String): List<HistoryVisit>? {
         val current = _visits.value
         val start = current.indexOfFirst { it.entryId == entryId }
