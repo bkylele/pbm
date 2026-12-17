@@ -23,6 +23,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -43,6 +45,9 @@ import com.pbm.player.testing.FakeDocuments
 import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.swipe
+import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.QUEUE_LIST_TAG
 import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
 import java.io.File
@@ -216,6 +221,53 @@ class AppFlowTest {
 
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithText("PBM").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aSecondBackTapOnAClosingPageDoesNotCloseThePageBelow() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("General").performClick()
+            compose.onNodeWithText("Choose folder").assertIsDisplayed()
+
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(120)
+            // Mid-slide both pages show a back arrow; the closing page's has moved further right.
+            val arrows = compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes()
+            assertEquals(2, arrows.size)
+            val closing = arrows.maxBy { it.boundsInRoot.left }
+            compose.onAllNodesWithContentDescription("Back")[arrows.indexOf(closing)].performClick()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+
+            // Only General closed: the settings hub is showing, not the library (or nothing).
+            compose.onNodeWithText("Appearance").assertIsDisplayed()
+            compose.onAllNodesWithText("2 songs").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun aSongRowSwipeSetToClosePlayerLeavesTheLibraryAlone() {
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString("list_swipe_left", PlayerGestureAction.ClosePlayer.name).commit()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            // Most of the row's width, starting clear of the fast-scroll strip at the right edge.
+            compose.onNodeWithText("Alpha").performTouchInput {
+                swipe(Offset(width - 64.dp.toPx(), centerY), Offset(8.dp.toPx(), centerY), 300)
+            }
+            compose.waitForIdle()
+            // There is no player to close. The library page used to be popped off the back stack,
+            // so later navigation had nothing to come back to.
+            compose.onNodeWithText("2 songs").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("Appearance").assertIsDisplayed()
+            it.onActivity { activity -> activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onNodeWithText("2 songs").assertIsDisplayed()
         }
     }
 

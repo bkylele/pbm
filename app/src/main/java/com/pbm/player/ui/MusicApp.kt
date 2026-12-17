@@ -45,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -196,7 +197,12 @@ fun MusicApp(
     val openAlbum = { album: Album -> navController.navigate(Routes.album(album.id)) }
     val openArtist = { artist: Artist -> navController.navigate(Routes.artist(artist.id)) }
     val openGeneralSettings: () -> Unit = { navController.navigate(Routes.GENERAL_SETTINGS) }
-    val navigateUp: () -> Unit = { navController.popBackStack() }
+    val navigateUp: () -> Unit = { if (navController.previousBackStackEntry != null) navController.popBackStack() }
+    // Back from a page acts only while it is the top page: a second tap on its arrow while it
+    // slides away (or a quick double tap) must not also close the page below, or the library.
+    fun backFrom(entry: NavBackStackEntry): () -> Unit = {
+        if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
+    }
     fun showQueueFeedback(message: String) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         snackbarScope.launch { snackbarHostState.showSnackbar(message) }
@@ -224,7 +230,8 @@ fun MusicApp(
             else -> performPlayerGesture(
                 action, playerViewModel,
                 onOpenPlayer = openNowPlaying,
-                onClosePlayer = navigateUp,
+                // Song rows are never on Now Playing: there is no player to close.
+                onClosePlayer = {},
                 onShowAlbum = { library.library.albumOf(track)?.let(openAlbum) },
                 onShowArtist = { library.library.artistNamed(track.artist)?.let(openArtist) },
             )
@@ -337,7 +344,7 @@ fun MusicApp(
                     album = album,
                     loading = library.isLoading || library.library.tracks.isEmpty(),
                     currentTrackId = currentTrackId,
-                    onBack = navigateUp,
+                    onBack = backFrom(entry),
                     onTrackClick = { index -> albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playTracks(tracks, index) },
                     onShufflePlay = {
                         albumContextName?.let(playerViewModel::setPlaybackContextName)
@@ -362,7 +369,7 @@ fun MusicApp(
                     artist = artist,
                     loading = library.isLoading || library.library.tracks.isEmpty(),
                     currentTrackId = currentTrackId,
-                    onBack = navigateUp,
+                    onBack = backFrom(entry),
                     onAlbumClick = openAlbum,
                     onTrackClick = { index -> artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playTracks(tracks, index) },
                     onShufflePlay = {
@@ -379,11 +386,11 @@ fun MusicApp(
                     contentPadding = listPadding,
                 )
             }
-            composable(Routes.NOW_PLAYING) {
+            composable(Routes.NOW_PLAYING) { entry ->
                 NowPlayingScreen(
                     state = playerState.value,
                     actions = playerViewModel,
-                    onCollapse = { navController.popBackStack() },
+                    onCollapse = backFrom(entry),
                     gestures = activeGestures,
                     buttons = activeButtons,
                     showArtwork = settings.appearance.showArtwork,
@@ -405,30 +412,30 @@ fun MusicApp(
                     },
                 )
             }
-            page(Routes.SETTINGS) {
+            page(Routes.SETTINGS) { entry ->
                 SettingsScreen(
-                    onBack = navigateUp,
+                    onBack = backFrom(entry),
                     onGeneral = openGeneralSettings,
                     onPlayback = { navController.navigate(Routes.PLAYBACK_SETTINGS) },
                     onAppearance = { navController.navigate(Routes.APPEARANCE_SETTINGS) },
                     onGestures = { navController.navigate(Routes.GESTURE_SETTINGS) },
                 )
             }
-            page(Routes.GENERAL_SETTINGS) {
+            page(Routes.GENERAL_SETTINGS) { entry ->
                 GeneralSettingsScreen(
                     folderName = library.folderName,
                     onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
-                    onBack = navigateUp,
+                    onBack = backFrom(entry),
                 )
             }
-            page(Routes.PLAYBACK_SETTINGS) {
-                PlaybackSettingsScreen(settings, ::updateSettings, navigateUp)
+            page(Routes.PLAYBACK_SETTINGS) { entry ->
+                PlaybackSettingsScreen(settings, ::updateSettings, backFrom(entry))
             }
-            page(Routes.APPEARANCE_SETTINGS) {
-                AppearanceSettingsScreen(settings.appearance, { updateSettings(settings.copy(appearance = it)) }, navigateUp)
+            page(Routes.APPEARANCE_SETTINGS) { entry ->
+                AppearanceSettingsScreen(settings.appearance, { updateSettings(settings.copy(appearance = it)) }, backFrom(entry))
             }
-            page(Routes.GESTURE_SETTINGS) {
-                GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, navigateUp)
+            page(Routes.GESTURE_SETTINGS) { entry ->
+                GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, backFrom(entry))
             }
         }
         if (showMiniPlayer) {
