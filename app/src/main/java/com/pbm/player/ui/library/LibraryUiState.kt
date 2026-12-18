@@ -9,10 +9,16 @@ import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
+import com.pbm.player.data.sectionLabel
 
 /**
  * What the library screens render: the scan status plus the library's songs, albums and artists,
- * each already sorted the way the user chose. The library screen filters these lists for search.
+ * each already sorted the way the user chose, with its alphabet rail. The library screen filters
+ * these lists for search.
+ *
+ * The rails default to being worked out from the lists here; the view model passes them in,
+ * worked out with the sorted lists on a background thread. A new list needs its new rail too
+ * ([copy] keeps the old one).
  */
 data class LibraryUiState(
     /** Display name of the chosen music folder; null until the user picks one. */
@@ -36,4 +42,43 @@ data class LibraryUiState(
     val scanProgress: ScanProgress? = null,
     /** Human-readable error from the last scan, if it failed. */
     val errorMessage: String? = null,
+    /** The Songs tab's alphabet rail, for [tracks]. */
+    val songSections: AlphabetSections<Track> = songSections(library, tracks, songSort.key),
+    /** The Albums tab's alphabet rail, for [albums]. */
+    val albumSections: AlphabetSections<Album> = albumSections(library, albums, albumSort.key),
+    /** The Artists tab's alphabet rail, for [artists]. */
+    val artistSections: AlphabetSections<Artist> = artistSections(library, artists, artistSort.key),
 )
+
+/**
+ * The alphabet rail of [items], a list sorted by text: the lazy-list index of the first item of
+ * each letter, by letter ("A" to "Z"; "#" for digits, symbols, other scripts and missing text).
+ * [label] is an item's fast-scroll letter ([sectionLabel]).
+ *
+ * Going through a whole library takes a while (the letter of each item is worked out from its
+ * text), so this is made off the main thread, and only when the list changes.
+ */
+class AlphabetSections<T>(val items: List<T>, private val label: (T) -> String?) {
+    /** Letter → index; each tab has one header row before its items. */
+    val starts: Map<String, Int> = buildMap {
+        items.forEachIndexed { index, item ->
+            val letter = label(item)?.singleOrNull()?.takeIf { it in 'A'..'Z' }
+            putIfAbsent(letter?.toString() ?: "#", index + 1)
+        }
+    }
+
+    /** The rail of [subset] (these [items] filtered, say by a search), with the same letters. */
+    fun of(subset: List<T>): AlphabetSections<T> = if (subset === items) this else AlphabetSections(subset, label)
+}
+
+/** The rail of [tracks] in [key] order, read the way [library] reads tags. */
+internal fun songSections(library: MusicLibrary, tracks: List<Track>, key: SongSortKey) =
+    AlphabetSections(tracks) { sectionLabel(it, key, library.artistNames, library.titleSortPrefixes) }
+
+/** The rail of [albums] in [key] order, read the way [library] reads tags. */
+internal fun albumSections(library: MusicLibrary, albums: List<Album>, key: AlbumSortKey) =
+    AlphabetSections(albums) { sectionLabel(it, key, library.artistNames, library.titleSortPrefixes) }
+
+/** The rail of [artists] in [key] order, read the way [library] reads tags. */
+internal fun artistSections(library: MusicLibrary, artists: List<Artist>, key: ArtistSortKey) =
+    AlphabetSections(artists) { sectionLabel(it, key, library.artistNames) }

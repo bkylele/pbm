@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -32,6 +31,12 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
     private class Folder(val name: String, val parent: Folder?) {
         var cover: String? = null
         var coverPriority = Int.MAX_VALUE
+
+        /**
+         * The artwork of the songs in this folder (see [findCover]). Set once by [scan] when the
+         * whole tree is listed, before anything reads it; one object shared by all those songs.
+         */
+        var coverUri: Uri? = null
     }
 
     private class Entry(
@@ -45,10 +50,12 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         val uri: Uri,
     )
 
+    // Listing is IO; matching the files to [previous] goes through every one of them, thousands
+    // at each launch, and the caller is usually the main thread: it runs on Dispatchers.Default.
     override suspend fun loadTracks(
         previous: List<Track>,
         onProgress: (ScanProgress) -> Unit,
-    ): List<Track> = coroutineScope {
+    ): List<Track> = withContext(Dispatchers.Default) {
         val entries = withContext(Dispatchers.IO) { scan() }
         val known = previous.associateBy { it.id }
         // Unchanged files keep the tags read last time; only new or changed ones are opened.
@@ -87,7 +94,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
      * Returns the same object when nothing changed, so an unchanged library compares cheaply.
      */
     private fun Track.withListing(entry: Entry): Track {
-        val artwork = coverUri(entry.folder)
+        val artwork = entry.folder.coverUri
         return if (path == entry.path && artworkUri == artwork) this else copy(path = entry.path, artworkUri = artwork)
     }
 
@@ -126,6 +133,8 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
                 if (dirId == rootId) throw e
             }
         }
+        // Now that every cover is known (a folder may list its songs before its cover), once per folder.
+        for (folder in found.mapTo(HashSet()) { it.folder }) folder.coverUri = findCover(folder)
         return found.sortedWith(compareBy(PATH_ORDER) { it.path })
     }
 
@@ -223,7 +232,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
             year = year,
             path = entry.path,
             dateAddedMs = entry.lastModifiedMs,
-            artworkUri = coverUri(entry.folder),
+            artworkUri = entry.folder.coverUri,
             // Without the file's time a rescan reads it again: a failed read (say the file was
             // busy) gets another chance instead of keeping the fallback values for good.
             modifiedMs = if (readOk) entry.lastModifiedMs else 0L,
@@ -235,7 +244,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
      * The cover image for songs in [folder]: its own cover, else (for "CD1"-style disc folders
      * only) the parent's. Resolved after the scan, so listing order does not matter.
      */
-    private fun coverUri(folder: Folder): Uri? =
+    private fun findCover(folder: Folder): Uri? =
         (folder.cover ?: folder.parent?.takeIf { isDiscFolderName(folder.name) }?.cover)
             ?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it) }
 

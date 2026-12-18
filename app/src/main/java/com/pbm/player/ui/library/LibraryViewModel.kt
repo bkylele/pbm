@@ -49,8 +49,8 @@ import kotlinx.coroutines.NonCancellable
 
 /**
  * Holds the music folder the user picked, the songs scanned from it, and how the library tabs
- * are sorted. Grouping into albums and artists and sorting run off the main thread, and only
- * when the songs or a sort order change.
+ * are sorted. Grouping into albums and artists, sorting and the alphabet rails run off the main
+ * thread, and only when the songs or a sort order change.
  *
  * Extension points: filters would narrow the lists in [derive]; another [TrackSource] can replace
  * [FolderTrackSource] through [sourceFor].
@@ -102,13 +102,14 @@ class LibraryViewModel(
         ),
     )
 
-    // Results of the expensive steps of [derive], reused while their inputs stay the same.
-    // Only touched from [derive], which runs on the main thread one call at a time. Declared
-    // before [state], which starts deriving as soon as it is initialized.
+    // Results of the expensive steps of [derive], reused while their inputs stay the same; the
+    // sorted lists are kept with their alphabet rails ([AlphabetSections.items]). Only touched
+    // from [derive], which runs on the main thread one call at a time. Declared before [state],
+    // which starts deriving as soon as it is initialized.
     private val libraryMemo = Memo<Triple<List<Track>, ArtistRules, SortPrefixes>, MusicLibrary>()
-    private val songsMemo = Memo<Pair<MusicLibrary, SortOrder<SongSortKey>>, List<Track>>()
-    private val albumsMemo = Memo<Pair<MusicLibrary, SortOrder<AlbumSortKey>>, List<Album>>()
-    private val artistsMemo = Memo<Pair<MusicLibrary, SortOrder<ArtistSortKey>>, List<Artist>>()
+    private val songsMemo = Memo<Pair<MusicLibrary, SortOrder<SongSortKey>>, AlphabetSections<Track>>()
+    private val albumsMemo = Memo<Pair<MusicLibrary, SortOrder<AlbumSortKey>>, AlphabetSections<Album>>()
+    private val artistsMemo = Memo<Pair<MusicLibrary, SortOrder<ArtistSortKey>>, AlphabetSections<Artist>>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<LibraryUiState> = input
@@ -202,18 +203,21 @@ class LibraryViewModel(
             try {
                 val name = source.name() ?: folder.lastPathSegment
                 input.update { it.copy(folderName = name) }
-                // Ids must be unique (they key the list and the queue); a provider can list one
-                // document in several folders (e.g. cloud drives), so keep the first of each.
-                val tracks = source.loadTracks(previousTracks) { progress ->
+                val scanned = source.loadTracks(previousTracks) { progress ->
                     // Reported from worker threads, possibly late or out of order: ignore a
                     // cancelled scan and never move the progress backwards.
                     if (thisScan.isActive) {
                         input.update { it.copy(scanProgress = it.scanProgress.coerceAtLeastDone(progress)) }
                     }
                 }
-                    .distinctBy { it.id }
-                    // Songs seen before keep the date they joined the library.
-                    .withDatesAddedFrom(previous = previousTracks, nowMs = System.currentTimeMillis())
+                // Thousands of songs at each launch: off the main thread.
+                val tracks = withContext(Dispatchers.Default) {
+                    // Ids must be unique (they key the list and the queue); a provider can list one
+                    // document in several folders (e.g. cloud drives), so keep the first of each.
+                    scanned.distinctBy { it.id }
+                        // Songs seen before keep the date they joined the library.
+                        .withDatesAddedFrom(previous = previousTracks, nowMs = System.currentTimeMillis())
+                }
                 input.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
                 // An empty result (e.g. an unmounted SD card) must not replace a good cache, and
                 // an unchanged library needn't be written again. The cache holds the saved folder
@@ -245,18 +249,33 @@ class LibraryViewModel(
         }
     }
 
-    /** The screen state for [input]: groups and sorts the songs on a background thread. */
+    /**
+     * The screen state for [input]: groups and sorts the songs, and works out the alphabet rails,
+     * on a background thread.
+     */
     private suspend fun derive(input: Input): LibraryUiState {
         val library = libraryMemo.get(Triple(input.tracks, input.artistRules, input.titleSortPrefixes)) {
             MusicLibrary(input.tracks, input.artistRules, input.titleSortPrefixes)
         }
         val names = library.artistNames
         val titles = library.titleSortPrefixes
+        val songs = songsMemo.get(library to input.songSort) {
+            songSections(library, sortSongs(library.tracks, input.songSort, names, titles), input.songSort.key)
+        }
+        val albums = albumsMemo.get(library to input.albumSort) {
+            albumSections(library, sortAlbums(library.albums, input.albumSort, names, titles), input.albumSort.key)
+        }
+        val artists = artistsMemo.get(library to input.artistSort) {
+            artistSections(library, sortArtists(library.artists, input.artistSort, names), input.artistSort.key)
+        }
         return derivedWithoutSongs(input).copy(
             library = library,
-            tracks = songsMemo.get(library to input.songSort) { sortSongs(library.tracks, input.songSort, names, titles) },
-            albums = albumsMemo.get(library to input.albumSort) { sortAlbums(library.albums, input.albumSort, names, titles) },
-            artists = artistsMemo.get(library to input.artistSort) { sortArtists(library.artists, input.artistSort, names) },
+            tracks = songs.items,
+            albums = albums.items,
+            artists = artists.items,
+            songSections = songs,
+            albumSections = albums,
+            artistSections = artists,
         )
     }
 

@@ -103,7 +103,6 @@ import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
-import com.pbm.player.data.sectionLabel
 import com.pbm.player.ui.components.AlphabetIndex
 import com.pbm.player.ui.components.FastScrollbar
 import com.pbm.player.ui.components.FastScrollTarget
@@ -490,8 +489,6 @@ private fun SongsTab(
     val listState = rememberLazyListState()
     ScrollToTopOnRequest(topScrollRequest) { listState.animateScrollToItem(0) }
     val sortKey = state.songSort.key
-    val names = state.library.artistNames
-    val prefixes = state.library.titleSortPrefixes
     val layoutDirection = LocalLayoutDirection.current
     val showShuffle = tracks.isNotEmpty() && !selectionMode
     val listPadding = if (showShuffle) PaddingValues(
@@ -504,7 +501,7 @@ private fun SongsTab(
     IndexedLibraryTab(
         entries = tracks,
         preview = scrollPreview(sortKey),
-        alphabetLabel = { sectionLabel(it, sortKey, names, prefixes) },
+        alphabetSections = state.songSections,
         reverseAlphabet = state.songSort.reversed,
         onJump = { listState.scrollToItem(it) },
         target = rememberFastScrollTarget(listState),
@@ -564,13 +561,11 @@ private fun AlbumsTab(
     val gridState = rememberLazyGridState()
     ScrollToTopOnRequest(topScrollRequest) { gridState.animateScrollToItem(0) }
     val sortKey = state.albumSort.key
-    val names = state.library.artistNames
-    val prefixes = state.library.titleSortPrefixes
     val bottomPadding = contentPadding.calculateBottomPadding()
     IndexedLibraryTab(
         entries = albums,
         preview = scrollPreview(sortKey),
-        alphabetLabel = { sectionLabel(it, sortKey, names, prefixes) },
+        alphabetSections = state.albumSections,
         reverseAlphabet = state.albumSort.reversed,
         onJump = { gridState.scrollToItem(it) },
         target = rememberFastScrollTarget(gridState),
@@ -622,11 +617,10 @@ private fun ArtistsTab(
     val listState = rememberLazyListState()
     ScrollToTopOnRequest(topScrollRequest) { listState.animateScrollToItem(0) }
     val sortKey = state.artistSort.key
-    val names = state.library.artistNames
     IndexedLibraryTab(
         entries = artists,
         preview = scrollPreview(sortKey),
-        alphabetLabel = { sectionLabel(it, sortKey, names) },
+        alphabetSections = state.artistSections,
         reverseAlphabet = state.artistSort.reversed,
         onJump = { listState.scrollToItem(it) },
         target = rememberFastScrollTarget(listState),
@@ -672,19 +666,25 @@ private fun ScrollToTopOnRequest(request: Int, scrollToTop: suspend () -> Unit) 
     }
 }
 
-/** All three tabs have one header before the indexed entries. */
-private fun <T> alphabetSections(items: List<T>, label: (T) -> String?): Map<String, Int> = buildMap {
-    items.forEachIndexed { index, item ->
-        val letter = label(item)?.singleOrNull()?.takeIf { it in 'A'..'Z' }
-        putIfAbsent(letter?.toString() ?: "#", index + 1)
+/**
+ * Where the letters of [entries] start: [sections] when they are the rail of [entries] (worked
+ * out with the sorted list, off the main thread); for search results, worked out in the
+ * background, with the rail shown last staying up meanwhile.
+ */
+@Composable
+private fun <T> rememberAlphabetStarts(entries: List<T>, sections: AlphabetSections<T>): Map<String, Int> {
+    val ready = entries === sections.items
+    val latest by produceState(if (ready) sections.starts else emptyMap(), entries, sections) {
+        value = if (ready) sections.starts else withContext(Dispatchers.Default) { sections.of(entries).starts }
     }
+    return if (ready) sections.starts else latest
 }
 
 @Composable
 private fun <T> IndexedLibraryTab(
     entries: List<T>,
     preview: ((T) -> String)?,
-    alphabetLabel: (T) -> String?,
+    alphabetSections: AlphabetSections<T>,
     reverseAlphabet: Boolean,
     onJump: suspend (Int) -> Unit,
     target: FastScrollTarget,
@@ -713,9 +713,8 @@ private fun <T> IndexedLibraryTab(
                 }
             }
             if (preview == null) {
-                val sections = remember(entries, alphabetLabel) { alphabetSections(entries, alphabetLabel) }
                 AlphabetIndex(
-                    sections,
+                    rememberAlphabetStarts(entries, alphabetSections),
                     onJump,
                     Modifier.fillMaxHeight().padding(bottom = alphabetBottomPadding),
                     reversed = reverseAlphabet,

@@ -287,6 +287,14 @@ diagnostics/CrashLog     saves crash / freeze reports (uncaught exceptions,
 PbmApplication           installs the crash log, provides the image loader
 ```
 
+`FolderTrackSource` lists the folder on the IO dispatcher and matches the files
+to the previous scan on Default; the view model dedupes and dates the songs on
+Default too, so a launch rescan of thousands of songs keeps the main thread
+free. `ArtistNames` reads each distinct artist tag of the library once, when
+the library is built. Each sorted list in `LibraryUiState` travels with its
+alphabet rail (`AlphabetSections`), made with the list on a background thread;
+search results get theirs in the background.
+
 Data flows one way: view models expose a `StateFlow` of an immutable UI state;
 screens are stateless composables that receive that state and report events
 through callbacks or `PlayerActions`. The UI never touches Media3 directly; it
@@ -401,6 +409,11 @@ background thread, and only again when the songs or a sort order change.
   provider (subfolders, hidden files, playlists, tags and fallbacks, unreadable
   folders, progress, cover images and disc folders, rescans that skip unchanged
   files and retry unreadable ones).
+- `LargeFolderScanTest`: a 3,000-song, 300-folder rescan never reads the
+  previous songs on the calling thread, and a folder's songs share one cover
+  URI. `ArtistNamesTest`: each tag is read once and reads as the rules say.
+  `LibrarySpeedTest` times building and sorting 3,000 and 10,000 realistic
+  songs (`RealisticLibrary`).
 - `PathOrderTest`: folder-by-folder song order.
 - `FastScrollTouchThroughTest`: taps and swipes under the fast-scroll strip
   reach songs, buttons and album cards (3,000-song album, 3,200-song library),
@@ -414,6 +427,10 @@ background thread, and only again when the songs or a sort order change.
   unchanged cache, and sort orders that apply and are remembered (also while a
   large scan reports progress). After an empty scan, the next rescan starts
   from the cache; a folder whose access can't be kept doesn't replace it.
+  `LibraryBackgroundWorkTest`: the scanned songs are checked off the main
+  thread, and each sorted list comes with its alphabet rail.
+  `AlphabetRailTest`: the screen shows the state's rail as-is, and search
+  results get theirs off the main thread.
 - `AppFlowTest`: the whole app (real activity, view models and playback service)
   with a folder served by an in-memory document provider: the folder is scanned,
   tapping a song shows the mini player, which opens Now Playing and collapses
@@ -566,33 +583,26 @@ Reported on a phone with a 2000+ song library.
 A review of the whole codebase found these; the bugs it found are fixed.
 Each is independent.
 
-- [ ] **Decide: songs queued while nothing plays.** "Add to queue" on an
-  empty player makes one-time requests, so repeat-all and shuffle don't apply
-  to them (the last one repeats forever with repeat-all). Building them as a
-  normal playlist instead would. Start here: `ManualQueue.enqueue`.
-- [ ] **Decide: letting go after the song changed mid-swipe.** If a song ends
-  while you drag the artwork, letting go now just settles on the new song (no
-  skip). The alternative, judging from the cover now under the finger, sent
-  "previous" in the common case of dragging the next cover in. Start here:
-  `NowPlayingArtwork`'s `onDragStopped`.
+- [x] **Songs queued while nothing plays** become the playing list (like
+  any list, repeat and shuffle apply), instead of one-time requests.
+- [x] **Letting go after the song changed mid-swipe** settles on the new song
+  without skipping. Judging from the cover under the finger instead would send
+  "previous" in the common case of dragging the next cover in as a song ends.
 - [ ] **Decide: holding the fast-scroll strip.** A touch on the strip that
   stays still past the long-press time now belongs to the song under it (the
   strip used to swallow every touch, so taps there never reached the list).
   So "hold, then drag" selects the song instead of fast-scrolling; a press
   that starts moving right away still scrolls. Claiming a hold that starts on
   the visible thumb would bring that back. Start here: `FastScrollbar`.
-- [ ] **Decide: cap the play history.** Every song change adds a row, which
-  is saved; nothing trims it, so after weeks it holds thousands of rows and
-  each change rewrites the whole file. A cap (500–1,000 rows) or appending to
-  the file would bound it. Start here: `PlaybackHistory`, `QueueStore`.
-- [ ] **Move the post-listing scan work off the main thread.** After listing
-  the folder, matching 3,000+ files to the cached songs (and building each
-  song's cover URI) runs on the main thread at every launch. Start here:
-  `FolderTrackSource.loadTracks` and the view model's `scan`.
-- [ ] **Read each artist tag once.** `ArtistNames.mainArtist` runs its
-  regexes on every call, thousands of times per sort and in the alphabet
-  rail's composition; a map built from the library's few hundred tags would
-  answer instantly. Start here: `ArtistNames`.
+- [x] **Play history keeps its newest ~1,000 visits**, so saving it on every
+  song change stays quick.
+- [x] **Post-listing scan work runs off the main thread.** Matching 3,000
+  unchanged songs to the cache used 13–19 ms of the calling (main) thread at
+  launch; now under 1 ms. Each folder's cover URI is built once.
+- [x] **Each artist tag is read once.** `ArtistNames` reads the library's
+  distinct tags when it's built, and a song sort keys each distinct artist and
+  album once: building and sorting 3,000 songs by artist went from 50–72 ms to
+  24–36 ms (10,000 songs: 159–194 → 75–87 ms).
 - [ ] **Keep position ticks out of Now Playing and the queue.** The position
   changes twice a second and recomposes both screens; only the seek bar and
   the mini player's progress read it. The seek bar and Material slider also
@@ -600,8 +610,7 @@ Each is independent.
   `SeekBar`.
 - [ ] **Recompose less on library changes.** Each library state emission
   (once per file read during a scan) rebuilds the navigation graph and
-  recomposes the visible rows; the alphabet sections are computed in
-  composition; every song row sets up color and visibility animations only
+  recomposes the visible rows; every song row sets up color and visibility animations only
   the playing row needs. Start here: `MusicApp`, `LibraryScreen`, `TrackRow`.
 - [ ] **Simplify.** Shared row-swipe wiring for `TrackRow`'s three callers;
   one helper for the album and artist pages' play/shuffle/queue callbacks;
