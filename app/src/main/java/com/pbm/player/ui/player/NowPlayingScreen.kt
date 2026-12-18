@@ -63,7 +63,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -83,6 +82,7 @@ import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.Emphasized
 import com.pbm.player.ui.components.PreloadPlayerArtwork
 import com.pbm.player.ui.components.playerArtworkRequest
 import com.pbm.player.ui.components.playerArtworkSize
@@ -101,6 +101,10 @@ import kotlinx.coroutines.launch
  * When the swipe closes the screen its offset is not reset, so the navigation's exit animation
  * continues from where the finger left off.
  *
+ * The playback position comes from [positionMs] (by default [PlayerUiState.positionMs]). Only
+ * the seek bar and the artwork's swipe read it, and only when they need it, so a position update
+ * doesn't recompose the rest of the screen.
+ *
  * Extension points: [topBarActions] (e.g. an overflow menu), [gestures] (for a user
  * setting), and the sub-composables below which can be swapped out individually.
  */
@@ -110,6 +114,7 @@ fun NowPlayingScreen(
     actions: PlayerActions,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
+    positionMs: () -> Long = { state.positionMs },
     gestures: PlayerGestures = PlayerGestures.Default,
     onShowAlbum: () -> Unit = {},
     onShowArtist: () -> Unit = {},
@@ -140,7 +145,7 @@ fun NowPlayingScreen(
     val closes = tabletopFold == null && gestures.nowPlayingSwipeDown == PlayerGestureAction.ClosePlayer
     // Like Spotify and YouTube Music, the screen takes on the artwork's color, fading from one
     // song's color to the next. Read only while drawing, so the fade doesn't recompose the screen.
-    val artworkColor = rememberArtworkColor(state.currentArtwork ?: state.artworkUri)
+    val artworkColor = rememberArtworkColor(state.currentArtwork)
     val tint = animateColorAsState(
         targetValue = artworkColor ?: MaterialTheme.colorScheme.primaryContainer,
         animationSpec = tween(COLOR_FADE_MS),
@@ -169,6 +174,7 @@ fun NowPlayingScreen(
         TabletopNowPlaying(
             fold = tabletopFold,
             state = state,
+            positionMs = positionMs,
             actions = actions,
             gestures = gestures,
             onAction = onAction,
@@ -194,7 +200,7 @@ fun NowPlayingScreen(
             modifier = backgroundModifier,
             start = {
                 NowPlayingPlayer(
-                    state, actions, gestures, buttons, onAction, onCollapse, showQueue, showArtwork,
+                    state, positionMs, actions, gestures, buttons, onAction, onCollapse, showQueue, showArtwork,
                     showTrackDetails, relativeSeeking, topBarActions, Modifier.fillMaxSize().safeDrawingPadding(),
                 )
             },
@@ -230,7 +236,7 @@ fun NowPlayingScreen(
     }
 
     NowPlayingPlayer(
-        state, actions, gestures, buttons, onAction, onCollapse, onOpenQueue, showArtwork,
+        state, positionMs, actions, gestures, buttons, onAction, onCollapse, onOpenQueue, showArtwork,
         showTrackDetails, relativeSeeking, topBarActions, screenModifier,
     )
 }
@@ -239,6 +245,7 @@ fun NowPlayingScreen(
 @Composable
 private fun NowPlayingPlayer(
     state: PlayerUiState,
+    positionMs: () -> Long,
     actions: PlayerActions,
     gestures: PlayerGestures,
     buttons: PlayerButtons,
@@ -272,12 +279,13 @@ private fun NowPlayingPlayer(
                             state, gestures, onAction,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             coverModifier = Modifier.fillMaxHeight().aspectRatio(1f),
+                            positionMs = positionMs,
                         )
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
                         NowPlayingDetails(
-                            state, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking,
+                            state, positionMs, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking,
                             Modifier.verticalScroll(rememberScrollState()),
                         )
                     }
@@ -296,11 +304,12 @@ private fun NowPlayingPlayer(
                             state, gestures, onAction,
                             modifier = Modifier.fillMaxWidth(),
                             coverModifier = Modifier.padding(horizontal = 32.dp).aspectRatio(1f),
+                            positionMs = positionMs,
                         )
                     }
                     if (showArtwork) Spacer(Modifier.size(32.dp))
                     NowPlayingDetails(
-                        state, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking,
+                        state, positionMs, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking,
                         Modifier.padding(horizontal = 24.dp),
                     )
                     Spacer(Modifier.size(48.dp))
@@ -335,7 +344,10 @@ private data class CoverSwipe(val step: Int, val targetEntryId: String?, val dir
 
 private fun QueueEntry.toCover() = Cover(entryId, artwork)
 
-/** Keeps the covers at fixed page positions with one shared scroll offset. */
+/**
+ * Keeps the covers at fixed page positions with one shared scroll offset. [positionMs] is read
+ * only when a swipe ends (does "previous" restart the song?), never while composing.
+ */
 @Composable
 internal fun NowPlayingArtwork(
     state: PlayerUiState,
@@ -343,6 +355,7 @@ internal fun NowPlayingArtwork(
     onAction: (PlayerGestureAction) -> Unit,
     modifier: Modifier,
     coverModifier: Modifier,
+    positionMs: () -> Long = { state.positionMs },
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -352,7 +365,7 @@ internal fun NowPlayingArtwork(
     // All artwork pages share one scale so a swipe keeps the same size when the queue advances.
     val artworkScale by animateFloatAsState(
         targetValue = if (paused) PAUSED_ARTWORK_SCALE else 1f,
-        animationSpec = tween(ARTWORK_PLAY_PAUSE_MS, easing = PlayerEasing),
+        animationSpec = tween(ARTWORK_PLAY_PAUSE_MS, easing = Emphasized),
         label = "artworkPlayPauseScale",
     )
 
@@ -366,7 +379,7 @@ internal fun NowPlayingArtwork(
         if (!paused && !wasPaused) return@LaunchedEffect
 
         wasPaused = paused
-        if (badge.value < 1f) badge.animateTo(1f, tween(BADGE_IN_MS, easing = PlayerEasing))
+        if (badge.value < 1f) badge.animateTo(1f, tween(BADGE_IN_MS, easing = Emphasized))
         if (!paused) {
             delay(BADGE_HOLD_MS)
             badge.animateTo(0f, tween(BADGE_OUT_MS))
@@ -376,7 +389,7 @@ internal fun NowPlayingArtwork(
     val leftAction = gestures.artworkSwipeLeft
     val rightAction = gestures.artworkSwipeRight
     val none = PlayerGestureAction.None
-    val current = Cover(state.currentEntryId ?: state.currentTrackId, state.currentArtwork ?: state.artworkUri)
+    val current = Cover(state.currentEntryId ?: state.currentTrackId, state.currentArtwork)
     val next = state.next?.toCover()
     val previous = state.previous?.toCover()
     fun neighbor(action: PlayerGestureAction) = when (action) {
@@ -405,8 +418,8 @@ internal fun NowPlayingArtwork(
     val context = LocalContext.current
     // At rest each neighboring cover's inner edge sits just outside the viewport.
     fun pageWidth(width: Float) = maxOf(width, (viewportWidth + width) / 2f, 1f)
-    val flingVelocityPx = with(LocalDensity.current) { 800.dp.toPx() }
-    val livePosition = rememberLivePosition(state.positionMs, state.isPlaying)
+    val flingVelocityPx = flingVelocityPx()
+    val livePosition = rememberLivePosition(positionMs, state.isPlaying)
     val artworkLabel = stringResource(R.string.player_artwork)
     val gestureActions = artworkAccessibilityActions(gestures, onAction)
 
@@ -417,7 +430,7 @@ internal fun NowPlayingArtwork(
             return
         }
         slideJob = scope.launch {
-            animate(position, targetPage.toFloat(), animationSpec = tween(ARTWORK_SLIDE_MS, easing = PlayerEasing)) { value, _ ->
+            animate(position, targetPage.toFloat(), animationSpec = tween(ARTWORK_SLIDE_MS, easing = Emphasized)) { value, _ ->
                 position = value
             }
             leaving = emptyMap()
@@ -609,6 +622,7 @@ private const val BADGE_OUT_MS = 350
 @Composable
 private fun NowPlayingDetails(
     state: PlayerUiState,
+    positionMs: () -> Long,
     actions: PlayerActions,
     buttons: PlayerButtons,
     showTrackDetails: Boolean,
@@ -621,16 +635,16 @@ private fun NowPlayingDetails(
             TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
             Spacer(Modifier.size(16.dp))
         }
-        NowPlayingSeekBar(state, actions, relativeSeeking)
+        NowPlayingSeekBar(state, positionMs, actions, relativeSeeking)
         Spacer(Modifier.size(8.dp))
         PlayerControlsRow(state, actions, buttons = buttons, onOpenQueue = onOpenQueue)
     }
 }
 
 @Composable
-internal fun NowPlayingSeekBar(state: PlayerUiState, actions: PlayerActions, relativeSeeking: Boolean) {
+internal fun NowPlayingSeekBar(state: PlayerUiState, positionMs: () -> Long, actions: PlayerActions, relativeSeeking: Boolean) {
     key(state.currentEntryId ?: state.currentTrackId) {
-        SeekBar(state.positionMs, state.durationMs, actions::seekTo, relativeSeeking = relativeSeeking)
+        SeekBar(positionMs, state.durationMs, actions::seekTo, relativeSeeking = relativeSeeking)
     }
 }
 

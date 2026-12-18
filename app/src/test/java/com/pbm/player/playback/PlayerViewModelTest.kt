@@ -16,6 +16,9 @@ import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.performPlayerGesture
 import java.io.File
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -139,6 +142,80 @@ class PlayerViewModelTest {
             // ExoPlayer can place the final seek just shy of the duration.
             seek(PlayerGestureAction.SeekForwardTenSeconds, 29_999L..30_000L)
         } finally {
+            file.delete()
+        }
+    }
+
+    /**
+     * Plays a long silent song until it is really playing. Under Robolectric its position can
+     * jump ahead by as much as the player has buffered, so the song is far longer than any test
+     * waits, and tests only rely on the position moving forward.
+     */
+    private fun startPlaying(name: String): File {
+        val file = File.createTempFile(name, ".wav", app.cacheDir)
+        silentSong(file, durationSeconds = 600)
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItem(Track(name, Uri.fromFile(file), name, durationMs = 600_000).toMediaItem())
+        servicePlayer.prepare()
+        servicePlayer.play()
+        waitUntil { playFor(100); servicePlayer.isPlaying && servicePlayer.currentPosition > 0L }
+        return file
+    }
+
+    /** Lets [ms] of playback pass, giving the player's thread time to keep up with the clock. */
+    private fun playFor(ms: Long) {
+        repeat((ms / 100).toInt()) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            Thread.sleep(50)
+        }
+    }
+
+    @Test
+    fun positionTicksUpdateOnlyThePositionFlow() {
+        val scope = MainScope()
+        val vm = newViewModel()
+        val file = startPlaying("position-ticks")
+        try {
+            val positions = mutableListOf<Long>()
+            val states = mutableListOf<PlayerUiState>()
+            // As the UI does: the ticker runs only while someone collects the position.
+            scope.launch { vm.position.collect { positions += it } }
+            scope.launch { vm.state.collect { states += it } }
+            playFor(500)
+            positions.clear()
+            states.clear()
+
+            playFor(3_000)
+
+            // Three seconds of playback: about six ticks. A refresh (Robolectric's player refreshes
+            // as it buffers) sets both; a tick only reaches the position.
+            val ticks = positions.filter { position -> states.none { it.positionMs == position } }
+            assertTrue("positions $positions, states at ${states.map { it.positionMs }}", ticks.size >= 3)
+
+            vm.seekTo(10_000L)
+            assertEquals(10_000L, vm.position.value)
+            assertEquals(10_000L, vm.state.value.positionMs)
+        } finally {
+            scope.cancel()
+            file.delete()
+        }
+    }
+
+    @Test
+    fun theTickerOnlyRunsWhileThePositionIsCollected() {
+        val scope = MainScope()
+        val vm = newViewModel()
+        val file = startPlaying("position-idle")
+        try {
+            // A screen that collects the state but not the position doesn't start the ticker...
+            val states = mutableListOf<PlayerUiState>()
+            scope.launch { vm.state.collect { states += it } }
+            playFor(2_000)
+            assertTrue(vm.state.value.isPlaying)
+            // ...so only refreshes have set the position, each along with the state's.
+            assertEquals(states.last().positionMs, vm.position.value)
+        } finally {
+            scope.cancel()
             file.delete()
         }
     }

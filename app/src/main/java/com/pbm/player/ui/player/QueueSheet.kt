@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.pbm.player.R
-import com.pbm.player.data.ArtworkSource
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
@@ -461,7 +460,7 @@ fun QueueSheet(
                         trackId = currentTrackId,
                         title = state.title ?: stringResource(R.string.player_unknown_title),
                         artist = state.artist,
-                        artwork = state.currentArtwork ?: state.artworkUri?.let(ArtworkSource::ImageFile),
+                        artwork = state.currentArtwork,
                     )
                     QueueRow(
                         entry = entry,

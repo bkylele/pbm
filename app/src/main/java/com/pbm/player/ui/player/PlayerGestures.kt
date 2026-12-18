@@ -1,28 +1,12 @@
 package com.pbm.player.ui.player
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -39,7 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerActions
-import com.pbm.player.playback.SkipDirection
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -121,64 +104,6 @@ fun performPlayerGesture(
     }
 }
 
-// region Motion
-
-/** Material "emphasized decelerate"-like curve: quick start, long soft landing. */
-internal val PlayerEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-internal const val SKIP_ANIMATION_MS = 350
-
-/** Where a dragged element settles back to: gentle, with a hint of overshoot. */
-internal fun <T> dragSpring() = spring<T>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
-
-/**
- * Slides the old content out and the new content in, [fraction] of the container's width, in
- * [direction] (Forward: new comes from the right), with a crossfade.
- */
-internal fun skipTransform(direction: SkipDirection, fraction: Float = 1f, clip: Boolean = true): ContentTransform {
-    val sign = if (direction == SkipDirection.Forward) 1 else -1
-    return ContentTransform(
-        targetContentEnter = slideInHorizontally(tween(SKIP_ANIMATION_MS, easing = PlayerEasing)) {
-            (it * fraction).toInt() * sign
-        } + fadeIn(tween(SKIP_ANIMATION_MS, easing = PlayerEasing)),
-        initialContentExit = slideOutHorizontally(tween(SKIP_ANIMATION_MS, easing = PlayerEasing)) {
-            -(it * fraction).toInt() * sign
-        } + fadeOut(tween(SKIP_ANIMATION_MS / 2, easing = PlayerEasing)),
-        sizeTransform = SizeTransform(clip = clip),
-    )
-}
-
-/** Play/pause icon that morphs (crossfade + scale) between its two states. */
-@Composable
-internal fun AnimatedPlayPauseIcon(
-    isPlaying: Boolean,
-    modifier: Modifier = Modifier,
-    iconModifier: Modifier = Modifier,
-    contentDescribed: Boolean = true,
-) {
-    AnimatedContent(
-        targetState = isPlaying,
-        modifier = modifier,
-        transitionSpec = {
-            (fadeIn(tween(200, delayMillis = 60)) + scaleIn(tween(250, easing = PlayerEasing), initialScale = 0.6f))
-                .togetherWith(fadeOut(tween(120)) + scaleOut(tween(200), targetScale = 0.6f))
-        },
-        label = "playPauseIcon",
-    ) { playing ->
-        Icon(
-            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = if (contentDescribed) {
-                stringResource(if (playing) R.string.player_pause else R.string.player_play)
-            } else {
-                null
-            },
-            modifier = iconModifier,
-        )
-    }
-}
-
-// endregion
-
 // region Drag helpers
 
 /** A draggable offset in pixels that follows the finger instantly and animates back afterwards. */
@@ -196,10 +121,6 @@ internal class DragOffset(private val scope: CoroutineScope) {
         scope.launch { animatable.animateTo(0f, dragSpring()) }
     }
 
-    fun snapTo(value: Float) {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { animatable.snapTo(value) }
-    }
-
     /**
      * Carries on to [target] (e.g. off the screen) starting at the finger's [velocity], so letting
      * go of a fling doesn't pause before the content leaves.
@@ -215,17 +136,21 @@ internal class DragOffset(private val scope: CoroutineScope) {
     }
 }
 
+/** Where a dragged element settles back to: gentle, with a hint of overshoot. */
+private fun dragSpring() = spring<Float>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
+
 @Composable
 internal fun rememberDragOffset(): DragOffset {
     val scope = rememberCoroutineScope()
     return remember { DragOffset(scope) }
 }
 
-/** Speed (px/s) above which a drag counts as a fling, whatever the distance. */
-@Composable
-private fun flingVelocityPx(): Float = with(LocalDensity.current) { FLING_VELOCITY.toPx() }
+/** Speed (per second) above which a drag counts as a fling, whatever the distance. */
+internal val FLING_VELOCITY = 800.dp
 
-private val FLING_VELOCITY = 800.dp
+/** [FLING_VELOCITY] in px/s. */
+@Composable
+internal fun flingVelocityPx(): Float = with(LocalDensity.current) { FLING_VELOCITY.toPx() }
 
 /**
  * Horizontal drag that moves [offset]. On release, a drag past [thresholdFraction] of the width

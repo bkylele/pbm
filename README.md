@@ -329,6 +329,15 @@ Closing the app from recents calls `PlaybackService.onTaskRemoved`. Unless the
 user turned on **Keep playing after closing the app**, it calls Media3's
 `pauseAllPlayersAndStopSelf()`; otherwise Media3's default keeps playing.
 
+`PlayerViewModel.position` carries the playback position apart from
+`PlayerUiState`: refreshes set both, and the half-second ticker, which runs
+only while the position is collected, sets just the position. `MusicApp`
+passes it to Now Playing and the mini player as a lambda, read only while
+drawing (`rememberSmoothPosition`, `rememberLivePosition`), so a tick
+recomposes nothing. The seek bar's Material slider moves once a second (its
+value is what TalkBack reads); its track and thumb are drawn at the smooth
+position.
+
 `LibraryViewModel` keeps the scanned songs and the sort orders as its input and
 derives everything the screens show from them: grouping and sorting run on a
 background thread, and only again when the songs or a sort order change.
@@ -400,6 +409,12 @@ background thread, and only again when the songs or a sort order change.
   player and queue (portrait or book posture, at least 600 dp), the snap to
   the nearest stop, a fling moving one stop, stepping between the ratios, and
   that **Up Next** only brings a hidden queue back.
+- `PositionTickRecompositionTest` counts composable runs (`RecompositionCounter`)
+  over 5 s of playback: Now Playing, the unfolded queue, the mini player and
+  the seek bar don't recompose per tick or frame, and the seek bar's drawn
+  thumb keeps its gap in the track. `PlayerViewModelTest` checks that ticks
+  reach only the position flow and run only while it is collected;
+  `PlayerGesturesTest` that "previous" reads the live position.
 - `CloseFromRecentsTest`: the real service, playing silent WAV files in the
   foreground. Closing from recents stops playback, unless **Keep playing after
   closing the app** is on. `PlaybackSettingsTest` checks that setting is saved.
@@ -588,12 +603,6 @@ Each is independent.
 - [x] **Letting go after the song changed mid-swipe** settles on the new song
   without skipping. Judging from the cover under the finger instead would send
   "previous" in the common case of dragging the next cover in as a song ends.
-- [ ] **Decide: holding the fast-scroll strip.** A touch on the strip that
-  stays still past the long-press time now belongs to the song under it (the
-  strip used to swallow every touch, so taps there never reached the list).
-  So "hold, then drag" selects the song instead of fast-scrolling; a press
-  that starts moving right away still scrolls. Claiming a hold that starts on
-  the visible thumb would bring that back. Start here: `FastScrollbar`.
 - [x] **Play history keeps its newest ~1,000 visits**, so saving it on every
   song change stays quick.
 - [x] **Post-listing scan work runs off the main thread.** Matching 3,000
@@ -603,20 +612,22 @@ Each is independent.
   distinct tags when it's built, and a song sort keys each distinct artist and
   album once: building and sorting 3,000 songs by artist went from 50–72 ms to
   24–36 ms (10,000 songs: 159–194 → 75–87 ms).
-- [ ] **Keep position ticks out of Now Playing and the queue.** The position
-  changes twice a second and recomposes both screens; only the seek bar and
-  the mini player's progress read it. The seek bar and Material slider also
-  recompose every frame while playing. Start here: `PlayerUiState`,
-  `SeekBar`.
+- [x] **Position ticks stay out of Now Playing and the queue.** The position
+  is its own flow (`PlayerViewModel.position`), read only while drawing. Over
+  5 s of playback, Now Playing went from 8,317 composable runs to 160, the
+  queue and mini player from 2,890 and 520 to none. The seek bar draws every
+  frame of its glide but recomposes once a second (it was 60 times a second).
 - [ ] **Recompose less on library changes.** Each library state emission
   (once per file read during a scan) rebuilds the navigation graph and
   recomposes the visible rows; every song row sets up color and visibility animations only
   the playing row needs. Start here: `MusicApp`, `LibraryScreen`, `TrackRow`.
-- [ ] **Simplify.** Shared row-swipe wiring for `TrackRow`'s three callers;
-  one helper for the album and artist pages' play/shuffle/queue callbacks;
-  drop `PlayerUiState.artworkUri` (always covered by `currentArtwork`);
-  delete unused gesture helpers and share one fling threshold, easing and
-  play/pause icon.
+- [ ] **Simplify.** Shared row-swipe wiring for `TrackRow`'s three callers
+  (and its fling threshold: use `flingVelocityPx()`); one helper for the album
+  and artist pages' play/shuffle/queue callbacks. Done: dropped
+  `PlayerUiState.artworkUri`, deleted unused gesture helpers, and shared one
+  fling threshold, easing (`Emphasized`) and play/pause icon.
+- [ ] **Holding the visible fast-scroll thumb** could fast-scroll again (a
+  hold on the strip now selects the song under it). Start here: `FastScrollbar`.
 
 ### Release
 
@@ -628,7 +639,7 @@ Each is independent.
   adding and rescanning a song (item 9), the queue and gesture changes
   (items 22–24), tabletop posture on a foldable (item 25), closing from
   recents (item 26), the unfolded player and queue (item 27), and the fixes
-  from the code review (items 28–34).
+  from the code review (items 28–35).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears the one remaining lint warning.
   Start here: `app/build.gradle.kts`.
@@ -752,3 +763,8 @@ Each is independent.
 34. On Songs, tap the title, scroll down, switch tabs and come back: the list
     is where you left it. Select songs, rotate (or fold/unfold, or open Now
     Playing and come back): the selection is still there.
+35. While a song plays, the seek bar and the mini player's progress line glide
+    smoothly, and the seek bar's thumb stays centered in its gap. Tap, drag and
+    relative seeking still work, TalkBack reads the seek bar's progress, and
+    the big play/pause button morphs cleanly. Swiping right on the artwork
+    after about 3 s restarts the song.

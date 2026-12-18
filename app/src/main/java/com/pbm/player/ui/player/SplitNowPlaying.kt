@@ -37,7 +37,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -232,7 +231,7 @@ private fun Modifier.paneContent(minWidth: () -> Float, alignEnd: Boolean) = lay
 private fun SplitDivider(state: PlayerSplitState, widthPx: () -> Int) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val flingPx = with(LocalDensity.current) { SPLIT_FLING_VELOCITY.toPx() }
+    val flingPx = flingVelocityPx()
     val dragState = rememberDraggableState { delta ->
         val width = widthPx()
         if (width <= 0) return@rememberDraggableState
@@ -331,7 +330,6 @@ private val NARROWEST_STOP = SPLIT_RATIO_STOPS.first()
 
 private const val DEFAULT_SPLIT_FRACTION = 0.5f
 private const val STOP_TOLERANCE = 0.01f
-private val SPLIT_FLING_VELOCITY = 800.dp
 private val DIVIDER_TOUCH_WIDTH = 32.dp
 private val DIVIDER_TOUCH_HEIGHT = 160.dp
 

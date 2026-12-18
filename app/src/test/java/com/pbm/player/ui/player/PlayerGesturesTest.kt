@@ -374,6 +374,37 @@ class PlayerGesturesTest {
     }
 
     @Test
+    fun previousUsesThePositionFlowNotTheStatesLastRefresh() {
+        val (previous, current) = coverQueue(Color.RED, Color.GREEN)
+        // The state's position is from the last refresh; the position flow has moved on to 2.7 s.
+        val shown = state.copy(
+            currentTrackId = current.trackId, currentEntryId = current.entryId,
+            currentArtwork = current.artwork, previous = previous,
+            isPlaying = true, positionMs = 0, maxSeekToPreviousPositionMs = 3_000,
+        )
+        var position by mutableStateOf(0L)
+        compose.setContent {
+            PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}, positionMs = { position }) }
+        }
+        compose.waitUntil(5_000) { Color.GREEN in coverRow() }
+        position = 2_700
+        compose.waitForIdle()
+        artwork.performTouchInput {
+            down(center)
+            moveTo(center + Offset(width * 0.45f, 0f))
+        }
+        compose.waitUntil(5_000) { Color.RED in coverRow() }
+        // 0.45 s after the 2.7 s report playback is past 3 s: Previous restarts the song.
+        ShadowSystemClock.advanceBy(Duration.ofMillis(450))
+        compose.mainClock.autoAdvance = false
+        artwork.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(400)
+        val afterRelease = coverRow()
+        assertTrue("The cover stays on the restarted song", Color.GREEN in afterRelease && Color.RED !in afterRelease)
+        assertEquals(listOf("previous"), calls)
+    }
+
+    @Test
     fun everyArtworkGestureIsAlsoAScreenReaderAction() {
         nowPlaying()
         for (label in listOf("Play / pause", "Open album", "Open artist", "Next track", "Previous track")) {

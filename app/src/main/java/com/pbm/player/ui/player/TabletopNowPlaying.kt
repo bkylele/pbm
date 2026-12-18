@@ -68,6 +68,7 @@ internal fun tabletopFoldBounds(orientation: Int, features: List<DisplayFeature>
 internal fun TabletopNowPlaying(
     fold: IntRect,
     state: PlayerUiState,
+    positionMs: () -> Long,
     actions: PlayerActions,
     gestures: PlayerGestures,
     onAction: (PlayerGestureAction) -> Unit,
@@ -94,6 +95,7 @@ internal fun TabletopNowPlaying(
                         state, gestures, onAction,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         coverModifier = Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true),
+                        positionMs = positionMs,
                     )
                 }
                 Column(Modifier.weight(1.3f).verticalScroll(rememberScrollState())) {
@@ -113,7 +115,7 @@ internal fun TabletopNowPlaying(
                 if (queue != null) {
                     queue()
                 } else {
-                    TabletopControls(state, actions, onAction, onCollapse, onOpenQueue, relativeSeeking, topBarActions)
+                    TabletopControls(state, positionMs, actions, onAction, onCollapse, onOpenQueue, relativeSeeking, topBarActions)
                 }
             }
         },
@@ -158,6 +160,7 @@ private fun TabletopPanes(
 @Composable
 private fun TabletopControls(
     state: PlayerUiState,
+    positionMs: () -> Long,
     actions: PlayerActions,
     onAction: (PlayerGestureAction) -> Unit,
     onCollapse: () -> Unit,
@@ -170,7 +173,7 @@ private fun TabletopControls(
             .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        NowPlayingSeekBar(state, actions, relativeSeeking)
+        NowPlayingSeekBar(state, positionMs, actions, relativeSeeking)
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -47,7 +47,7 @@ class SeekBarGestureTest {
     @Test
     fun traditionalSeekingJumpsToTheTappedPositionByDefault() {
         val seeks = mutableListOf<Long>()
-        compose.setContent { PbmTheme { SeekBar(30_000L, 120_000L, { seeks += it }) } }
+        compose.setContent { PbmTheme { SeekBar({ 30_000L }, 120_000L, { seeks += it }) } }
 
         slider.performTouchInput { click(center) }
         compose.waitForIdle()
@@ -58,7 +58,7 @@ class SeekBarGestureTest {
     @Test
     fun relativeSeekingClampsThePreviewAndCancelsWithoutSeeking() {
         val seeks = mutableListOf<Long>()
-        compose.setContent { PbmTheme { SeekBar(30_000L, 120_000L, { seeks += it }, relativeSeeking = true) } }
+        compose.setContent { PbmTheme { SeekBar({ 30_000L }, 120_000L, { seeks += it }, relativeSeeking = true) } }
 
         slider.performTouchInput {
             down(Offset(width * 0.9f, centerY))

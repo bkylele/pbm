@@ -1,8 +1,8 @@
 package com.pbm.player.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,6 +57,8 @@ import com.pbm.player.R
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.RepeatMode
+import com.pbm.player.playback.SkipDirection
+import com.pbm.player.ui.components.Emphasized
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.pressScale
 
@@ -62,29 +66,55 @@ import com.pbm.player.ui.components.pressScale
 @Composable
 fun PlayPauseButton(isPlaying: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val description = stringResource(if (isPlaying) R.string.player_pause else R.string.player_play)
     FilledIconButton(
         onClick = onClick,
-        modifier = modifier.size(72.dp).pressScale(interaction).semantics { contentDescription = description },
+        modifier = modifier.size(72.dp).pressScale(interaction),
         interactionSource = interaction,
     ) {
-        // The icon morphs (turns and scales) between play and pause instead of swapping.
-        AnimatedContent(
-            targetState = isPlaying,
-            transitionSpec = {
-                (scaleIn(initialScale = 0.5f) + fadeIn() togetherWith scaleOut(targetScale = 0.5f) + fadeOut())
-                    .using(SizeTransform(clip = false))
-            },
-            label = "playPause",
-        ) { playing ->
-            Icon(
-                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(40.dp),
-            )
-        }
+        AnimatedPlayPauseIcon(isPlaying, iconModifier = Modifier.size(40.dp))
     }
 }
+
+/**
+ * Play/pause icon that morphs (crossfade + scale) between its two states. It is described as the
+ * action a tap does ("Pause" while playing), once, even while both icons show during the morph.
+ */
+@Composable
+internal fun AnimatedPlayPauseIcon(isPlaying: Boolean, modifier: Modifier = Modifier, iconModifier: Modifier = Modifier) {
+    val description = stringResource(if (isPlaying) R.string.player_pause else R.string.player_play)
+    AnimatedContent(
+        targetState = isPlaying,
+        modifier = modifier.semantics { contentDescription = description },
+        transitionSpec = {
+            (fadeIn(tween(200, delayMillis = 60)) + scaleIn(tween(250, easing = Emphasized), initialScale = 0.6f))
+                .togetherWith(fadeOut(tween(120)) + scaleOut(tween(200), targetScale = 0.6f))
+        },
+        label = "playPauseIcon",
+    ) { playing ->
+        Icon(
+            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = iconModifier,
+        )
+    }
+}
+
+/**
+ * Slides the old content out and the new content in, [fraction] of the container's width, in
+ * [direction] (Forward: new comes from the right), with a crossfade.
+ */
+internal fun skipTransform(direction: SkipDirection, fraction: Float): ContentTransform {
+    val sign = if (direction == SkipDirection.Forward) 1 else -1
+    return (
+        slideInHorizontally(tween(SKIP_ANIMATION_MS, easing = Emphasized)) { (it * fraction).toInt() * sign } +
+            fadeIn(tween(SKIP_ANIMATION_MS, easing = Emphasized))
+        ) togetherWith (
+        slideOutHorizontally(tween(SKIP_ANIMATION_MS, easing = Emphasized)) { -(it * fraction).toInt() * sign } +
+            fadeOut(tween(SKIP_ANIMATION_MS / 2, easing = Emphasized))
+        )
+}
+
+private const val SKIP_ANIMATION_MS = 350
 
 @Composable
 fun SkipPreviousButton(onClick: () -> Unit, modifier: Modifier = Modifier) {

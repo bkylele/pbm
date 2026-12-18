@@ -19,12 +19,15 @@ data class PlayerUiState(
     val title: String? = null,
     val artist: String? = null,
     val album: String? = null,
-    /** Image file of the current item, used when its media item has an artwork URI. */
-    val artworkUri: android.net.Uri? = null,
     /** Artwork resolved from the current media item, matching [currentTrackId] exactly. */
     val currentArtwork: ArtworkSource? = null,
     /** True when the play/pause button should show "pause" (playing or about to play). */
     val isPlaying: Boolean = false,
+    /**
+     * Position at the last refresh (a seek, play/pause, song change, ...). It doesn't follow
+     * playback: [PlayerViewModel.position] does, so the screens that take this whole state don't
+     * recompose twice a second while playing.
+     */
     val positionMs: Long = 0L,
     /** Duration of the current item in milliseconds, or 0 when unknown. */
     val durationMs: Long = 0L,

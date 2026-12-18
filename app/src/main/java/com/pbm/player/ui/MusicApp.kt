@@ -154,9 +154,12 @@ fun MusicApp(
         settings = value
         settingsPreferences.write(value)
     }
-    // The player state changes every half second while playing (position). Read it only where the
-    // position is shown, and derive the rest, so the library doesn't recompose on every tick.
+    // Read the player state only where it is shown, and derive the rest, so the library doesn't
+    // recompose on every player change.
     val playerState = playerViewModel.state.collectAsStateWithLifecycle()
+    // Changes twice a second while playing: read only inside the lambdas handed to the screens
+    // (the seek bar and progress line read them while drawing), never while composing here.
+    val playerPosition = playerViewModel.position.collectAsStateWithLifecycle()
     val hasTrack by remember { derivedStateOf { playerState.value.hasTrack } }
     val hasPlayback by remember { derivedStateOf { playerState.value.hasPlayback } }
     val currentTrackId by remember { derivedStateOf { playerState.value.currentTrackId } }
@@ -399,6 +402,7 @@ fun MusicApp(
             composable(Routes.NOW_PLAYING) { entry ->
                 NowPlayingScreen(
                     state = playerState.value,
+                    positionMs = { playerPosition.value },
                     actions = playerViewModel,
                     onCollapse = backFrom(entry),
                     gestures = activeGestures,
@@ -463,6 +467,7 @@ fun MusicApp(
                 ) {
                     MiniPlayer(
                         state = playerState.value,
+                        positionMs = { playerPosition.value },
                         actions = playerViewModel,
                         onClick = openNowPlaying,
                         gestures = activeGestures,

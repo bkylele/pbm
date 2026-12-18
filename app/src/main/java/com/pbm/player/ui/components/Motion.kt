@@ -15,12 +15,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.flow.collectLatest
 
 // Shared motion values, so screens move alike. Extension point: tune the app's feel here.
 
-/** Material 3 "emphasized" easing: quick start, long gentle settle. For things entering. */
+/**
+ * Material 3 "emphasized" easing (its cubic form): a soft start and a long, gentle settle. For
+ * things moving within the screen, such as a cover sliding over to the next song.
+ */
+val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** Material 3 "emphasized decelerate": quick start, long gentle settle. For things entering. */
 val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
 /** Material 3 "emphasized accelerate": for things leaving the screen. */
@@ -54,16 +64,22 @@ fun Modifier.pressScale(interactionSource: InteractionSource, pressedScale: Floa
  * A playback position that moves smoothly between the player's periodic updates (about every
  * half second) instead of jumping: small forward steps are animated linearly over the update
  * interval; seeks, song changes and pauses snap.
+ *
+ * [positionMs] is only called outside composition, and the result is meant to be read while
+ * drawing, so neither a new position nor the animation recomposes the caller.
  */
 @Composable
-fun rememberSmoothPosition(positionMs: Long, updateIntervalMs: Int = 500): State<Float> {
-    val position = remember { Animatable(positionMs.toFloat()) }
-    LaunchedEffect(positionMs) {
-        val step = positionMs - position.targetValue
-        if (step > 0 && step <= updateIntervalMs * 3) {
-            position.animateTo(positionMs.toFloat(), tween(updateIntervalMs, easing = LinearEasing))
-        } else {
-            position.snapTo(positionMs.toFloat())
+fun rememberSmoothPosition(positionMs: () -> Long, updateIntervalMs: Int = 500): State<Float> {
+    val currentPosition by rememberUpdatedState(positionMs)
+    val position = remember { Animatable(Snapshot.withoutReadObservation { positionMs() }.toFloat()) }
+    LaunchedEffect(position) {
+        snapshotFlow { currentPosition() }.collectLatest { target ->
+            val step = target - position.targetValue
+            if (step > 0 && step <= updateIntervalMs * 3) {
+                position.animateTo(target.toFloat(), tween(updateIntervalMs, easing = LinearEasing))
+            } else {
+                position.snapTo(target.toFloat())
+            }
         }
     }
     return position.asState()
@@ -73,16 +89,32 @@ fun rememberSmoothPosition(positionMs: Long, updateIntervalMs: Int = 500): State
  * Where playback is now, for decisions that must agree with the player (e.g. whether "previous"
  * restarts the song): the player's last report [positionMs] plus, while [isPlaying], the time
  * since it arrived, at most [updateIntervalMs] (the player reports about that often). Call the
- * returned function when the answer is needed; reading it doesn't recompose.
+ * returned function when the answer is needed; neither it nor a new report recomposes.
  */
 @Composable
-fun rememberLivePosition(positionMs: Long, isPlaying: Boolean, updateIntervalMs: Int = 500): () -> Long {
-    val reportedAt = remember(positionMs, isPlaying) { SystemClock.elapsedRealtime() }
-    return {
-        if (!isPlaying) {
-            positionMs
-        } else {
-            positionMs + (SystemClock.elapsedRealtime() - reportedAt).coerceIn(0L, updateIntervalMs.toLong())
+fun rememberLivePosition(positionMs: () -> Long, isPlaying: Boolean, updateIntervalMs: Int = 500): () -> Long {
+    val currentPosition by rememberUpdatedState(positionMs)
+    val playing by rememberUpdatedState(isPlaying)
+    val report = remember {
+        Snapshot.withoutReadObservation { PositionReport(positionMs(), isPlaying, SystemClock.elapsedRealtime()) }
+    }
+    LaunchedEffect(report) {
+        snapshotFlow { currentPosition() to playing }.collect { (position, playingNow) ->
+            report.positionMs = position
+            report.isPlaying = playingNow
+            report.receivedAt = SystemClock.elapsedRealtime()
+        }
+    }
+    return remember(report, updateIntervalMs) {
+        {
+            if (!report.isPlaying) {
+                report.positionMs
+            } else {
+                report.positionMs + (SystemClock.elapsedRealtime() - report.receivedAt).coerceIn(0L, updateIntervalMs.toLong())
+            }
         }
     }
 }
+
+/** The player's last position report and when it arrived, on the [SystemClock.elapsedRealtime] clock. */
+private class PositionReport(var positionMs: Long, var isPlaying: Boolean, var receivedAt: Long)

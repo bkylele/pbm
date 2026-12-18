@@ -50,6 +50,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
     private val history = (application as PbmApplication).playbackHistory
 
+    private val _position = MutableStateFlow(0L)
+
+    /**
+     * Playback position in milliseconds: set with [state] and, while playing and collected,
+     * polled every half second. Kept out of [state] so a tick only recomposes what
+     * shows the position (the seek bar, the mini player's progress), not every screen that takes
+     * the whole [PlayerUiState].
+     */
+    val position: StateFlow<Long> = _position.asStateFlow()
+
     /** Mirrors [PlayerUiState.isPlaying]; separate so the position ticker doesn't subscribe to [state]. */
     private val isPlaying = MutableStateFlow(false)
 
@@ -255,7 +265,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun seekTo(positionMs: Long) {
         withController { it.seekTo(positionMs) }
-        _state.update { it.copy(positionMs = positionMs) }
+        showPosition(positionMs)
     }
 
     override fun seekBy(positionOffsetMs: Long) = withController { player ->
@@ -266,7 +276,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val offset = positionOffsetMs.coerceAtMost(maxPosition - current)
         val position = (current + offset).coerceAtLeast(0L)
         player.seekTo(position)
-        _state.update { it.copy(positionMs = position) }
+        showPosition(position)
+    }
+
+    private fun showPosition(positionMs: Long) {
+        _position.value = positionMs
+        _state.update { it.copy(positionMs = positionMs) }
     }
 
     override fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
@@ -309,6 +324,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         if (rebuildQueue) queueOrder = replacementOrder ?: QueueOrder(timeline, player.shuffleModeEnabled)
         updateSkipDirection(player, newQueue, index, entryId)
         isPlaying.value = player.isPlaying
+        val position = player.currentPosition
+        _position.value = position
         val old = _state.value
         val queueChanged = rebuildQueue || moved || repeatMode != old.repeatMode
         val upcoming = if (queueChanged) queueOrder?.after(index, repeatMode == RepeatMode.All) else null
@@ -326,10 +343,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
             album = metadata.albumTitle?.toString(),
-            artworkUri = currentItem?.mediaMetadata?.artworkUri,
             currentArtwork = currentItem?.artworkSource(),
             isPlaying = !Util.shouldShowPlayButton(player),
-            positionMs = player.currentPosition,
+            positionMs = position,
             durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L,
             maxSeekToPreviousPositionMs = player.maxSeekToPreviousPosition,
             shuffleEnabled = player.shuffleModeEnabled,
@@ -395,16 +411,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     /**
      * The controller doesn't push position changes, so poll it — but only while something is
-     * playing and the UI is collecting [state] (it stops collecting when the app is in the
-     * background).
+     * playing and the UI is collecting [position] (it stops collecting when the app is in the
+     * background). Only [position] changes; [state] keeps the position of its last refresh.
      */
     private suspend fun tickPosition() {
-        combine(isPlaying, _state.subscriptionCount) { playing, subscribers -> playing && subscribers > 0 }
+        combine(isPlaying, _position.subscriptionCount) { playing, subscribers -> playing && subscribers > 0 }
             .distinctUntilChanged()
             .collectLatest { active ->
                 while (active) {
                     delay(PROGRESS_INTERVAL_MS)
-                    controller?.let { player -> _state.update { it.copy(positionMs = player.currentPosition) } }
+                    controller?.let { _position.value = it.currentPosition }
                 }
             }
     }

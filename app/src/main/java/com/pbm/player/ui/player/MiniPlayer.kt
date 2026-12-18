@@ -53,6 +53,9 @@ private data class MiniFace(val id: String?, val model: Any?, val title: String?
  * little, then springs back), a swipe up opens Now Playing, and a swipe down dismisses playback.
  * A new song slides in from the side it was skipped towards, and the play/pause icon morphs.
  *
+ * The progress line shows [positionMs] (by default [PlayerUiState.positionMs]); only drawing it
+ * reads the position, so a position update doesn't recompose the card.
+ *
  * Extension point: extra buttons in the Row, [gestures] for a user setting.
  */
 @Composable
@@ -61,6 +64,7 @@ fun MiniPlayer(
     actions: PlayerActions,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    positionMs: () -> Long = { state.positionMs },
     gestures: PlayerGestures = PlayerGestures.Default,
     buttons: PlayerButtons = PlayerButtons.Default,
 ) {
@@ -121,12 +125,7 @@ fun MiniPlayer(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 AnimatedContent(
-                    targetState = MiniFace(
-                        state.currentTrackId,
-                        state.currentArtwork ?: state.artworkUri,
-                        state.title,
-                        state.artist,
-                    ),
+                    targetState = MiniFace(state.currentTrackId, state.currentArtwork, state.title, state.artist),
                     modifier = Modifier.weight(1f),
                     transitionSpec = { skipTransform(state.skipDirection, fraction = 0.4f) },
                     contentKey = { it.id },
@@ -165,7 +164,7 @@ fun MiniPlayer(
                 if (buttons.miniPlayerSkipNext) SkipNextButton(actions::skipToNext)
             }
             // Glides between the player's position updates instead of stepping.
-            val position = rememberSmoothPosition(state.positionMs)
+            val position = rememberSmoothPosition(positionMs)
             val duration = state.durationMs
             LinearProgressIndicator(
                 progress = { if (duration > 0) (position.value / duration).coerceIn(0f, 1f) else 0f },
