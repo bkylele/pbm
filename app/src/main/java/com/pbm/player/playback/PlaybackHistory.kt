@@ -93,10 +93,14 @@ internal class HistorySnapshot(
         override fun get(index: Int) = this@HistorySnapshot[index].row
     }
 
-    fun append(visit: HistoryVisit): HistorySnapshot = if (tail.size == HISTORY_BLOCK_SIZE) {
-        HistorySnapshot(blocks + listOf(tail), listOf(visit))
-    } else {
-        HistorySnapshot(blocks, tail + visit)
+    fun append(visit: HistoryVisit): HistorySnapshot {
+        val next = if (tail.size == HISTORY_BLOCK_SIZE) {
+            HistorySnapshot(blocks + listOf(tail), listOf(visit))
+        } else {
+            HistorySnapshot(blocks, tail + visit)
+        }
+        // Past the cap, the oldest block of visits goes.
+        return if (next.size > MAX_HISTORY_VISITS) HistorySnapshot(next.blocks.drop(1), next.tail) else next
     }
 
     fun takePrefix(size: Int): HistorySnapshot {
@@ -111,10 +115,16 @@ internal class HistorySnapshot(
 
     companion object {
         fun of(visits: List<HistoryVisit>): HistorySnapshot {
-            val chunks = visits.chunked(HISTORY_BLOCK_SIZE)
+            val chunks = visits.takeLast(MAX_HISTORY_VISITS).chunked(HISTORY_BLOCK_SIZE)
             return HistorySnapshot(chunks.dropLast(1), chunks.lastOrNull().orEmpty())
         }
     }
 }
 
 private const val HISTORY_BLOCK_SIZE = 32
+
+/**
+ * The most visits history keeps, the newest ones: hours of listening to scroll back through,
+ * while saving it on every song change stays quick.
+ */
+internal const val MAX_HISTORY_VISITS = 32 * HISTORY_BLOCK_SIZE

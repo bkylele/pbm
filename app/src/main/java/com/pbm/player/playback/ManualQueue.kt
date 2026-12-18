@@ -388,13 +388,15 @@ internal class ManualQueue(
 
     private fun enqueue(tracks: List<Track>, atFront: Boolean) {
         if (tracks.isEmpty()) return
-        val items = tracks.map { it.toMediaItem(UUID.randomUUID().toString()) }
         if (player.mediaItemCount == 0) {
-            player.setMediaItems(items)
+            // Nothing is playing: the songs become the playing list rather than one-time
+            // requests, so repeat and shuffle apply to them like to any list.
+            player.setMediaItems(tracks.map { it.toMediaItem() })
             player.prepare()
             return
         }
 
+        val items = tracks.map { it.toMediaItem(UUID.randomUUID().toString()) }
         val current = player.currentMediaItemIndex
         val after = if (atFront) current else pendingIndices().lastOrNull() ?: current
         val ended = player.playbackState == Player.STATE_ENDED

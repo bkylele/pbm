@@ -67,6 +67,31 @@ class ManualQueueTest {
     }
 
     @Test
+    fun songsQueuedWhileNothingPlaysBecomeThePlayingList() {
+        val app = RuntimeEnvironment.getApplication()
+        val player = ExoPlayer.Builder(app).build()
+        val queue = ManualQueue(player, PlaybackHistory())
+        player.addListener(queue)
+        val session = MediaSession.Builder(app, player).setCallback(queue).build()
+        val controller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+            app.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true,
+        )
+        try {
+            val tracks = List(3) { Track("song-$it", Uri.parse("file:///song-$it.mp3"), "Song $it") }
+            queue.onCustomCommand(session, controller, QueueCommands.addAll, QueueCommands.enqueueAllArgs(tracks))
+            assertEquals(3, player.mediaItemCount)
+            // A list, not one-time requests: repeat-all wraps from the last song to the first.
+            assertEquals(listOf(null, null, null), (0 until 3).map { player.getMediaItemAt(it).queueEntryId })
+            player.repeatMode = Player.REPEAT_MODE_ALL
+            player.seekTo(2, 0L)
+            assertEquals(0, player.nextMediaItemIndex)
+        } finally {
+            session.release()
+            player.release()
+        }
+    }
+
+    @Test
     fun skipsAndSourceUpdatesReuseTheManualEntryIndex() {
         val player = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).build()
         try {
