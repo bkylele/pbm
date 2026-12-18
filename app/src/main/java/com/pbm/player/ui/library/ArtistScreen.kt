@@ -4,7 +4,6 @@ import android.net.Uri
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -70,7 +69,7 @@ fun ArtistScreen(
     onQueueSelected: (List<Track>) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
-    val selection = remember(artist) { DetailTrackSelection(artist?.tracks.orEmpty()) }
+    val selection = rememberDetailTrackSelection(artist?.tracks, loading)
     DetailScaffold(
         title = artist?.let { artistName(it) }.orEmpty(),
         loading = loading,
@@ -124,7 +123,12 @@ private fun ArtistContent(
         artist.albums.flatMap { album -> album.tracks.map { it.id to album } }.toMap()
     }
     val unknownAlbum = stringResource(R.string.library_unknown_album)
-    Box(Modifier.fillMaxSize()) {
+    // No letters here: the songs are in album order, not alphabetical.
+    FastScrollbar(
+        target = rememberFastScrollTarget(listState),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = contentPadding,
+    ) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
             item(key = "artist header", contentType = "artist header") {
                 ArtistHeader(artist)
@@ -186,12 +190,6 @@ private fun ArtistContent(
                 )
             }
         }
-        // No letters here: the songs are in album order, not alphabetical.
-        FastScrollbar(
-            target = rememberFastScrollTarget(listState),
-            modifier = Modifier.matchParentSize(),
-            contentPadding = contentPadding,
-        )
     }
 }
 

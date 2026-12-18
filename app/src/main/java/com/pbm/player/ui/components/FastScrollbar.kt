@@ -19,7 +19,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -54,7 +56,11 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
@@ -182,14 +188,15 @@ private class LazyGridTarget(private val state: LazyGridState) : LazyTarget() {
 }
 
 /**
- * Fast-scroll bar for long lists, drawn on top of the list and filling the same bounds:
- * `Box { LazyColumn(state = listState, ...); FastScrollbar(rememberFastScrollTarget(listState), Modifier.matchParentSize()) }`.
+ * Fast-scroll bar for long lists, drawn on top of [content] (the list) and filling the same bounds:
+ * `FastScrollbar(rememberFastScrollTarget(listState), Modifier.fillMaxSize()) { LazyColumn(state = listState, ...) }`.
  *
- * Only a thin strip at the end edge takes touches, so the list underneath stays fully usable.
+ * A thin strip at the end edge takes vertical drags. It claims a touch only once it has moved past
+ * the touch slop mostly vertically, so taps, long presses and horizontal swipes that start there
+ * still reach [content] (a song row's swipe, an album card, a button's edge) or a parent pager.
  * Dragging along it scrolls to the same proportion of the list. Moving the finger away from the
  * edge slows the scroll down (precision scrolling, like YouTube's seek bar); updates are relative,
- * so changing the distance never makes the list jump. A mostly horizontal swipe is left alone so a
- * parent pager still works from the strip.
+ * so changing the distance never makes the list jump.
  *
  * While dragging, a teardrop bubble with the section label follows the *finger* (not the thumb,
  * which is slower in precision mode) and its tip points at the finger's height. It grows out of
@@ -205,30 +212,136 @@ fun FastScrollbar(
     sectionLabel: (index: Int) -> String? = { null },
     stripWidth: Dp = 24.dp,
     showIdleThumb: Boolean = false,
+    /** False shows [content] alone and leaves every touch to it (e.g. while an alphabet index is shown). */
+    enabled: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     // Everything that changes per scroll frame is read in layout/graphicsLayer lambdas or derived
     // state, so scrolling a 10,000 item list never recomposes the scrollbar (or its parent).
     val canScroll by remember(target) { derivedStateOf { target.canScroll } }
-    if (!canScroll) return
+    val shown = enabled && canScroll
+    // A fresh drag state each time the bar appears, so it never replays an old drag.
+    val drag = remember(target, shown) { FastScrollDrag() }
+    val layoutDirection = LocalLayoutDirection.current
+    // On the parent of both the list and the bar rather than on the strip: a sibling drawn over
+    // the list would end hit testing there and keep every touch in the strip from the list.
+    val gestures = if (shown) {
+        Modifier.pointerInput(target, drag, contentPadding, stripWidth, layoutDirection) {
+            detectFastScroll(target, drag, contentPadding, stripWidth, layoutDirection)
+        }
+    } else {
+        Modifier
+    }
+    Box(modifier.then(gestures)) {
+        content()
+        if (shown) {
+            FastScrollOverlay(target, drag, contentPadding, sectionLabel, stripWidth, showIdleThumb, Modifier.matchParentSize())
+        }
+    }
+}
 
-    var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
+/** What a drag on the strip has set; written by the touch handling, read by the drawing. */
+private class FastScrollDrag {
+    var dragging by mutableStateOf(false)
+    var fraction by mutableFloatStateOf(0f)
     // Bumped per drag so a new drag re-requests its start fraction even if it equals the last one.
-    var dragCount by remember { mutableIntStateOf(0) }
-    var trackHeight by remember { mutableIntStateOf(0) }
+    var count by mutableIntStateOf(0)
     // Finger height inside the track. Kept after release so the bubble shrinks away where it was.
-    var fingerY by remember { mutableFloatStateOf(0f) }
+    var fingerY by mutableFloatStateOf(0f)
     // Direction of the last finger movement, which decides which way the label slides.
-    var movingDown by remember { mutableStateOf(true) }
+    var movingDown by mutableStateOf(true)
     // Thumb offset (as a fraction) still to be eased out after the thumb switches between following
     // the list and following the finger; set together with [dragging] so it never shows a jump.
-    var thumbJump by remember { mutableFloatStateOf(0f) }
+    var thumbJump by mutableFloatStateOf(0f)
+}
+
+/**
+ * Turns vertical drags that start in the strip into [drag] updates. Runs in the Initial pass, which
+ * sees each event before the content underneath, so a drag claimed here (by consuming it) never
+ * also scrolls the list or swipes a row. Until then nothing is consumed and the content handles
+ * the touch as usual.
+ */
+private suspend fun PointerInputScope.detectFastScroll(
+    target: FastScrollTarget,
+    drag: FastScrollDrag,
+    padding: PaddingValues,
+    stripWidth: Dp,
+    layoutDirection: LayoutDirection,
+) {
+    val slop = viewConfiguration.touchSlop
+    val precisionPx = PRECISION_DISTANCE.toPx()
+    val stripPx = stripWidth.toPx()
+    val top = padding.calculateTopPadding().toPx()
+    val endInset = padding.calculateEndPadding(layoutDirection).toPx()
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    // How far [x] is from the track's end edge, toward the content; the strip covers 0..stripPx.
+    fun fromEnd(x: Float) = if (rtl) x - endInset else size.width - endInset - x
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val trackHeight = size.height - top - padding.calculateBottomPadding().toPx()
+        if (trackHeight <= 0f || fromEnd(down.position.x) !in 0f..stripPx || down.position.y !in top..top + trackHeight) {
+            return@awaitEachGesture
+        }
+        // A touch that hasn't moved by the time it would become a long press belongs to the
+        // content (a long press selects the row under it), and so does a horizontal swipe.
+        var change = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            awaitVerticalSlop(down.id, slop)
+        } ?: return@awaitEachGesture
+        drag.fraction = ((change.position.y - top) / trackHeight).coerceIn(0f, 1f)
+        drag.thumbJump = target.scrollFraction - drag.fraction
+        drag.count++
+        drag.dragging = true
+        try {
+            while (true) {
+                val delta = change.positionChange()
+                drag.fingerY = change.position.y - top
+                if (delta.y != 0f) drag.movingDown = delta.y > 0f
+                change.consume()
+                change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val away = max(0f, fromEnd(change.position.x) - stripPx)
+                val factor = 1f / (1f + away / precisionPx)
+                drag.fraction = (drag.fraction + change.positionChange().y * factor / trackHeight).coerceIn(0f, 1f)
+            }
+        } finally {
+            drag.thumbJump = drag.fraction - target.scrollFraction
+            drag.dragging = false
+        }
+    }
+}
+
+/**
+ * Waits in the Initial pass until pointer [id] has moved past [slop]: returns that change if the
+ * movement is mostly vertical, or null if it is mostly horizontal or the pointer lifts first.
+ */
+private suspend fun AwaitPointerEventScope.awaitVerticalSlop(id: PointerId, slop: Float): PointerInputChange? {
+    var moved = Offset.Zero
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == id } ?: return null
+        if (!change.pressed) return null
+        moved += change.positionChange()
+        if (moved.getDistance() >= slop) return change.takeIf { abs(moved.y) >= abs(moved.x) }
+    }
+}
+
+/** The strip (for tests and the track size), the thumb and the preview bubble; takes no touches itself. */
+@Composable
+private fun FastScrollOverlay(
+    target: FastScrollTarget,
+    drag: FastScrollDrag,
+    contentPadding: PaddingValues,
+    sectionLabel: (index: Int) -> String?,
+    stripWidth: Dp,
+    showIdleThumb: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    var trackHeight by remember { mutableIntStateOf(0) }
     val currentLabel by rememberUpdatedState(sectionLabel)
-    val label by remember(target) {
+    val label by remember(target, drag) {
         derivedStateOf {
-            if (!dragging) null else {
+            if (!drag.dragging) null else {
                 // At the end the viewport still contains earlier rows, but the drag targets the last item.
-                val item = if (dragFraction >= SNAP_TO_END) target.totalItems - 1 else target.firstVisibleItem
+                val item = if (drag.fraction >= SNAP_TO_END) target.totalItems - 1 else target.firstVisibleItem
                 currentLabel(item)
             }
         }
@@ -236,15 +349,15 @@ fun FastScrollbar(
 
     // Conflate: only the latest requested fraction matters, so a fast drag never queues up work.
     // Not gated on [dragging], so the final position still arrives if the finger lifts at once.
-    LaunchedEffect(target) {
-        snapshotFlow { dragCount to dragFraction }
+    LaunchedEffect(target, drag) {
+        snapshotFlow { drag.count to drag.fraction }
             .filter { it.first > 0 }
             .collectLatest { target.scrollToFraction(it.second) }
     }
 
     // Visible while scrolling or dragging, and for a moment after.
     var visible by remember { mutableStateOf(false) }
-    val active by remember(target) { derivedStateOf { dragging || target.isScrollInProgress } }
+    val active by remember(target, drag) { derivedStateOf { drag.dragging || target.isScrollInProgress } }
     LaunchedEffect(active) {
         if (active) {
             visible = true
@@ -256,12 +369,12 @@ fun FastScrollbar(
     val idleAlpha = if (showIdleThumb) 0.5f else 0f
     val alpha = animateFloatAsState(if (visible) 1f else idleAlpha, label = "fastScrollAlpha")
     val thumbWidth = animateDpAsState(
-        if (dragging) THUMB_WIDTH_ACTIVE else THUMB_WIDTH,
+        if (drag.dragging) THUMB_WIDTH_ACTIVE else THUMB_WIDTH,
         spring(stiffness = Spring.StiffnessMediumLow),
         label = "fastScrollThumbWidth",
     )
-    LaunchedEffect(dragging) {
-        animate(thumbJump, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ -> thumbJump = value }
+    LaunchedEffect(drag.dragging) {
+        animate(drag.thumbJump, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ -> drag.thumbJump = value }
     }
 
     // The bubble keeps the last label while it shrinks out; it is dropped once fully shrunk.
@@ -297,7 +410,7 @@ fun FastScrollbar(
         }
     }
 
-    val fraction: () -> Float = { (if (dragging) dragFraction else target.scrollFraction) + thumbJump }
+    val fraction: () -> Float = { (if (drag.dragging) drag.fraction else target.scrollFraction) + drag.thumbJump }
 
     Box(modifier.padding(contentPadding)) {
         Box(
@@ -306,44 +419,7 @@ fun FastScrollbar(
                 .fillMaxHeight()
                 .width(stripWidth)
                 .testTag(FAST_SCROLL_STRIP_TAG)
-                .onSizeChanged { trackHeight = it.height }
-                .pointerInput(target) {
-                    val slop = viewConfiguration.touchSlop
-                    val precisionPx = PRECISION_DISTANCE.toPx()
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var moved = Offset.Zero
-                        var started = false
-                        try {
-                            while (true) {
-                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed || change.changedToUp()) break
-                                val delta = change.positionChange()
-                                if (!started) {
-                                    moved += delta
-                                    if (moved.getDistance() < slop) continue
-                                    // Mostly horizontal: leave it to e.g. a pager around the list.
-                                    if (abs(moved.x) > abs(moved.y)) break
-                                    started = true
-                                    dragFraction = (change.position.y / size.height).coerceIn(0f, 1f)
-                                    thumbJump = target.scrollFraction - dragFraction
-                                    dragCount++
-                                    dragging = true
-                                } else {
-                                    val away = max(0f, -change.position.x)
-                                    val factor = 1f / (1f + away / precisionPx)
-                                    dragFraction = (dragFraction + delta.y * factor / size.height).coerceIn(0f, 1f)
-                                }
-                                fingerY = change.position.y
-                                if (delta.y != 0f) movingDown = delta.y > 0f
-                                change.consume()
-                            }
-                        } finally {
-                            if (started) thumbJump = dragFraction - target.scrollFraction
-                            dragging = false
-                        }
-                    }
-                },
+                .onSizeChanged { trackHeight = it.height },
         )
         val thumbColor = MaterialTheme.colorScheme.primary
         val thumbHeightPx = with(LocalDensity.current) { THUMB_HEIGHT.roundToPx() }
@@ -374,9 +450,9 @@ fun FastScrollbar(
                 text,
                 bubbleScale,
                 { pop.value },
-                fingerY = { fingerY },
+                fingerY = { drag.fingerY },
                 trackHeight = { trackHeight },
-                movingDown = { movingDown },
+                movingDown = { drag.movingDown },
                 Modifier.align(Alignment.TopEnd),
             )
         }

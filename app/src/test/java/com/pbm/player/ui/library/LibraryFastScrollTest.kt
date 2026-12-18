@@ -57,20 +57,46 @@ class LibraryFastScrollTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /** 800 songs, albums and artists under each of A, M, Z and the catch-all (digits). */
+    private val railTracks = listOf("Aster", "Mango", "Zebra", "400").flatMap { prefix ->
+        List(800) { index ->
+            val name = "$prefix ${index.toString().padStart(3, '0')}"
+            Track(id = name, uri = Uri.EMPTY, title = "$name Song", album = "$name Album", artist = "$name Artist")
+        }
+    }
+
+    // The pager may keep a sliver of the neighboring tab at the edge of the viewport.
+    private val inCurrentTab = SemanticsMatcher("Fully visible horizontally") {
+        it.boundsInRoot.width > 0 && it.boundsInRoot.width == it.size.width.toFloat()
+    }
+
+    @Test
+    fun catchAllHeadsTheRailInAToZOrderInEveryTab() {
+        showLibrary(railTracks)
+        for ((tab, suffix) in listOf("Songs" to "Song", "Albums" to "Album", "Artists" to "Artist")) {
+            compose.onNodeWithContentDescription(tab).performClick()
+            val index = compose.onAllNodesWithTag(ALPHABET_INDEX_TAG).filterToOne(inCurrentTab)
+            val actions = index.fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            // Digits sort before A, so the catch-all heads the rail, where its items are.
+            assertEquals(listOf("Jump to #", "Jump to A", "Jump to M", "Jump to Z"), actions.map { it.label })
+            if (tab == "Songs") snapshot("library_alphabet_catch_all_first")
+
+            // Top slot "#", bottom slot Z: dragging down the rail only ever moves down the list.
+            index.performTouchInput { down(Offset(centerX, height * 0.5f / 27)) }
+            compose.onAllNodesWithText("400 000 $suffix").filterToOne(inCurrentTab).assertIsDisplayed()
+            index.performTouchInput { moveTo(Offset(centerX, height * 1.5f / 27)) }
+            compose.onAllNodesWithText("Aster 000 $suffix").filterToOne(inCurrentTab).assertIsDisplayed()
+            index.performTouchInput { moveTo(Offset(centerX, height * 26.5f / 27)) }
+            compose.onAllNodesWithText("Zebra 000 $suffix").filterToOne(inCurrentTab).assertIsDisplayed()
+            index.performTouchInput { up() }
+            compose.runOnIdle { assertTrue(actions.first().action()) }
+            compose.onAllNodesWithText("400 000 $suffix").filterToOne(inCurrentTab).assertIsDisplayed()
+        }
+    }
+
     @Test
     fun reversingTextSortUpdatesAlphabetRailInEveryTab() {
-        val tracks = listOf("Aster", "Mango", "Zebra", "400").flatMap { prefix ->
-            List(800) { index ->
-                val name = "$prefix ${index.toString().padStart(3, '0')}"
-                Track(id = name, uri = Uri.EMPTY, title = "$name Song", album = "$name Album", artist = "$name Artist")
-            }
-        }
-        showLibrary(tracks)
-
-        // The pager may keep a sliver of the neighboring tab at the edge of the viewport.
-        val inCurrentTab = SemanticsMatcher("Fully visible horizontally") {
-            it.boundsInRoot.width > 0 && it.boundsInRoot.width == it.size.width.toFloat()
-        }
+        showLibrary(railTracks)
         for ((tab, sortKey, suffix) in listOf(
             Triple("Songs", "Title", "Song"),
             Triple("Albums", "Name", "Album"),
@@ -79,7 +105,7 @@ class LibraryFastScrollTest {
             compose.onNodeWithContentDescription(tab).performClick()
             val index = compose.onAllNodesWithTag(ALPHABET_INDEX_TAG).filterToOne(inCurrentTab)
             val ascending = index.fetchSemanticsNode().config[SemanticsActions.CustomActions]
-            assertEquals(listOf("Jump to A", "Jump to M", "Jump to Z", "Jump to #"), ascending.map { it.label })
+            assertEquals(listOf("Jump to #", "Jump to A", "Jump to M", "Jump to Z"), ascending.map { it.label })
 
             compose.onNodeWithContentDescription("Sort by $sortKey, ascending").performClick()
             compose.onNodeWithText("Reverse order").performClick()

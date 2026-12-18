@@ -38,10 +38,23 @@ import kotlinx.coroutines.flow.receiveAsFlow
 
 const val ALPHABET_INDEX_TAG = "AlphabetIndex"
 
+private const val CATCH_ALL = "#"
 private val letters = ('A'..'Z').map(Char::toString)
-private val ascendingAlphabet = letters + "#"
-// The catch-all includes missing metadata, which the library sorts last in both directions.
-private val descendingAlphabet = letters.asReversed() + "#"
+private val descendingLetters = letters.asReversed()
+
+/**
+ * The rail's labels, top to bottom: the letters in list order, with the catch-all [CATCH_ALL]
+ * (digits, symbols, other scripts, missing metadata) at the end where its first item is. Digits
+ * and symbols sort before A, so in A to Z order it usually heads the rail; reversed, or with only
+ * missing metadata (which the library sorts last in both directions), it is at the bottom.
+ */
+internal fun alphabetRail(sections: Map<String, Int>, reversed: Boolean): List<String> {
+    val letterOrder = if (reversed) descendingLetters else letters
+    val catchAll = sections[CATCH_ALL]
+    val firstLetter = sections.filterKeys { it != CATCH_ALL }.values.minOrNull()
+    val catchAllFirst = catchAll != null && firstLetter != null && catchAll < firstLetter
+    return if (catchAllFirst) listOf(CATCH_ALL) + letterOrder else letterOrder + CATCH_ALL
+}
 
 /** Uses the available height for equally spaced letters and jumps to the mapped lazy item. */
 @Composable
@@ -51,7 +64,7 @@ fun AlphabetIndex(
     modifier: Modifier = Modifier,
     reversed: Boolean = false,
 ) {
-    val alphabet = if (reversed) descendingAlphabet else ascendingAlphabet
+    val alphabet = remember(sections, reversed) { alphabetRail(sections, reversed) }
     val jumps = remember(sections) { Channel<Int>(Channel.CONFLATED) }
     val latestJump by rememberUpdatedState(onJump)
     LaunchedEffect(jumps) {

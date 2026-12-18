@@ -1,10 +1,12 @@
 package com.pbm.player.ui.components
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -17,15 +19,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -59,14 +65,15 @@ class FastScrollbarTest {
                             state = rememberDraggableState { parentDrag += it },
                         ),
                 ) {
-                    LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                        items((0 until count).toList()) { Text("Item $it", Modifier.height(48.dp)) }
-                    }
                     FastScrollbar(
                         rememberFastScrollTarget(listState),
                         Modifier.fillMaxSize(),
                         sectionLabel = { "S${it / 100}" },
-                    )
+                    ) {
+                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                            items((0 until count).toList()) { Text("Item $it", Modifier.height(48.dp)) }
+                        }
+                    }
                 }
             }
         }
@@ -208,6 +215,81 @@ class FastScrollbarTest {
         release()
     }
 
+    private val clicks = mutableListOf<Int>()
+    private val longPresses = mutableListOf<Int>()
+
+    private fun setClickableList(layoutDirection: LayoutDirection = LayoutDirection.Ltr) {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                MaterialTheme {
+                    listState = rememberLazyListState()
+                    FastScrollbar(rememberFastScrollTarget(listState), Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                            items((0 until 1000).toList()) { item ->
+                                Text(
+                                    "Item $item",
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .combinedClickable(onLongClick = { longPresses += item }) { clicks += item },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun tapUnderTheStripReachesTheList() {
+        setClickableList()
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput { click(Offset(centerX, 72.dp.toPx())) }
+        compose.waitForIdle()
+        assertEquals(listOf(1), clicks)
+    }
+
+    @Test
+    fun longPressUnderTheStripBelongsToTheListEvenIfTheFingerThenDrags() {
+        setClickableList()
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(centerX, 24.dp.toPx()))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveTo(Offset(centerX, height * 0.5f))
+            moveTo(Offset(centerX, height * 0.8f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(0), longPresses)
+        assertEquals(emptyList<Int>(), clicks)
+        assertEquals(0, listState.firstVisibleItemIndex)
+    }
+
+    @Test
+    fun rightToLeftStripIsAtTheLeftEdge() {
+        setClickableList(LayoutDirection.Rtl)
+        val strip = compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).getUnclippedBoundsInRoot()
+        assertEquals(0.dp, strip.left)
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(centerX, height * 0.3f))
+            moveTo(Offset(centerX, height * 0.4f))
+            moveTo(Offset(centerX, height * 0.5f))
+        }
+        compose.waitForIdle()
+        assertTrue("at ${listState.firstVisibleItemIndex}", abs(listState.firstVisibleItemIndex - 500) < 50)
+        val start = listState.firstVisibleItemIndex
+        // Away from the edge is to the right here: the scroll slows down the same way.
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            moveTo(Offset(centerX + 200.dp.toPx(), height * 0.5f))
+            moveTo(Offset(centerX + 200.dp.toPx(), height * 0.75f))
+            up()
+        }
+        compose.waitForIdle()
+        val far = listState.firstVisibleItemIndex - start
+        assertTrue("moved $far", far in 1..100)
+        assertEquals(emptyList<Int>(), clicks)
+    }
+
     @Test
     fun noStripWhenListFits() {
         setList(count = 3)
@@ -219,11 +301,10 @@ class FastScrollbarTest {
         compose.setContent {
             MaterialTheme {
                 gridState = rememberLazyGridState()
-                Box(Modifier.fillMaxSize()) {
+                FastScrollbar(rememberFastScrollTarget(gridState), Modifier.fillMaxSize()) {
                     LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), state = gridState) {
                         items((0 until 600).toList()) { Text("Cell $it", Modifier.height(100.dp)) }
                     }
-                    FastScrollbar(rememberFastScrollTarget(gridState), Modifier.fillMaxSize())
                 }
             }
         }

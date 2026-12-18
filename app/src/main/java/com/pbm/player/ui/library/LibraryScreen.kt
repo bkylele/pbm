@@ -77,6 +77,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -148,10 +149,18 @@ fun LibraryScreen(
     onQueueSelected: (List<Track>) -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var topScrollRequest by remember { mutableIntStateOf(0) }
+    // Scroll-to-top requests per tab: a title tap scrolls the tab on screen, a search every tab.
+    // Saved, like the tabs' own record of the last request they handled (see [ScrollToTopOnRequest]).
+    var topScrollRequests by rememberSaveable { mutableStateOf(List(LibraryTab.entries.size) { 0 }) }
+    fun requestTopScroll(tab: LibraryTab?) {
+        topScrollRequests = topScrollRequests.mapIndexed { index, count ->
+            if (tab == null || tab.ordinal == index) count + 1 else count
+        }
+    }
     val focus = LocalFocusManager.current
-    var selectionTab by remember { mutableStateOf<LibraryTab?>(null) }
-    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Saved, so a selection survives rotation, folding, and a trip to Now Playing and back.
+    var selectionTab by rememberSaveable { mutableStateOf<LibraryTab?>(null) }
+    var selectedIds by rememberSaveable(stateSaver = SelectedIdsSaver) { mutableStateOf(emptySet<String>()) }
     val selectedTracks = when (selectionTab) {
         LibraryTab.Songs -> state.tracks.filter { it.id in selectedIds }
         LibraryTab.Albums -> state.albums.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
@@ -170,7 +179,23 @@ fun LibraryScreen(
         selectedIds = updated
     }
     BackHandler(enabled = selectionActive, onBack = ::clearSelection)
-    LaunchedEffect(state.library) { clearSelection() }
+    // After a rescan, drops what the library no longer has. Runs on the first composition too, but
+    // then (a restored selection) finds nothing to drop; nothing is dropped while still loading.
+    LaunchedEffect(state.library, state.isLoading) {
+        val library = state.library
+        if (state.isLoading || selectedIds.isEmpty()) return@LaunchedEffect
+        val inLibrary: (String) -> Boolean = when (selectionTab) {
+            LibraryTab.Songs -> library.tracks.mapTo(HashSet()) { it.id }::contains
+            LibraryTab.Albums -> { id -> library.album(id) != null }
+            LibraryTab.Artists -> { id -> library.artist(id) != null }
+            null -> { _ -> false }
+        }
+        val kept = selectedIds.filterTo(LinkedHashSet(), inLibrary)
+        if (kept.size != selectedIds.size) {
+            selectedIds = kept
+            if (kept.isEmpty()) selectionTab = null
+        }
+    }
     // Side insets (navigation bar or camera cutout in landscape) for everything; the top bar
     // handles the status bar, while the parent keeps the bottom stack outside this viewport.
     Column(modifier = modifier
@@ -180,7 +205,9 @@ fun LibraryScreen(
                 if (selectionActive) LibrarySelectionTitle(selectedIds.size)
                 else Text(
                     stringResource(R.string.app_name),
-                    modifier = Modifier.clickable(onClickLabel = stringResource(R.string.library_scroll_to_top)) { topScrollRequest++ },
+                    modifier = Modifier.clickable(onClickLabel = stringResource(R.string.library_scroll_to_top)) {
+                        requestTopScroll(LibraryTab.entries[pagerState.currentPage])
+                    },
                 )
             },
             actions = {
@@ -252,7 +279,7 @@ fun LibraryScreen(
                         onQueryChange = {
                             query = it
                             clearSelection()
-                            topScrollRequest++
+                            requestTopScroll(null)
                         },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
@@ -278,19 +305,19 @@ fun LibraryScreen(
                                 onShufflePlay = { focus.clearFocus(); onShufflePlay(visible.tracks) },
                                 onSortChange = onSongSortChange,
                                 contentPadding = contentPadding,
-                                topScrollRequest = topScrollRequest,
+                                topScrollRequest = topScrollRequests[LibraryTab.Songs.ordinal],
                                 selectionMode = selectionTab == LibraryTab.Songs,
                                 selectedIds = selectedIds,
                                 onToggleSelection = { toggleSelection(LibraryTab.Songs, it) },
                             )
                             LibraryTab.Albums -> AlbumsTab(
                                 state, visible.albums, { focus.clearFocus(); onAlbumClick(it) }, onAlbumSortChange,
-                                contentPadding, topScrollRequest, selectionTab == LibraryTab.Albums, selectedIds,
+                                contentPadding, topScrollRequests[LibraryTab.Albums.ordinal], selectionTab == LibraryTab.Albums, selectedIds,
                                 { toggleSelection(LibraryTab.Albums, it) },
                             )
                             LibraryTab.Artists -> ArtistsTab(
                                 state, visible.artists, { focus.clearFocus(); onArtistClick(it) }, onArtistSortChange,
-                                contentPadding, topScrollRequest, selectionTab == LibraryTab.Artists, selectedIds,
+                                contentPadding, topScrollRequests[LibraryTab.Artists.ordinal], selectionTab == LibraryTab.Artists, selectedIds,
                                 { toggleSelection(LibraryTab.Artists, it) },
                             )
                         }
@@ -461,7 +488,7 @@ private fun SongsTab(
     onToggleSelection: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) listState.animateScrollToItem(0) }
+    ScrollToTopOnRequest(topScrollRequest) { listState.animateScrollToItem(0) }
     val sortKey = state.songSort.key
     val names = state.library.artistNames
     val prefixes = state.library.titleSortPrefixes
@@ -535,7 +562,7 @@ private fun AlbumsTab(
     onToggleSelection: (String) -> Unit,
 ) {
     val gridState = rememberLazyGridState()
-    LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) gridState.animateScrollToItem(0) }
+    ScrollToTopOnRequest(topScrollRequest) { gridState.animateScrollToItem(0) }
     val sortKey = state.albumSort.key
     val names = state.library.artistNames
     val prefixes = state.library.titleSortPrefixes
@@ -593,7 +620,7 @@ private fun ArtistsTab(
     onToggleSelection: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    LaunchedEffect(topScrollRequest) { if (topScrollRequest > 0) listState.animateScrollToItem(0) }
+    ScrollToTopOnRequest(topScrollRequest) { listState.animateScrollToItem(0) }
     val sortKey = state.artistSort.key
     val names = state.library.artistNames
     IndexedLibraryTab(
@@ -627,6 +654,24 @@ private fun ArtistsTab(
     }
 }
 
+/**
+ * Runs [scrollToTop] for each new [request]. The pager disposes the tabs it doesn't show and
+ * restores them (with their scroll position) on return; the last request handled is saved with
+ * the tab, so coming back doesn't replay an old request, while one made meanwhile (a search)
+ * still applies.
+ */
+@Composable
+private fun ScrollToTopOnRequest(request: Int, scrollToTop: suspend () -> Unit) {
+    var handled by rememberSaveable { mutableIntStateOf(request) }
+    val currentScrollToTop by rememberUpdatedState(scrollToTop)
+    LaunchedEffect(request) {
+        if (request > handled) {
+            handled = request
+            currentScrollToTop()
+        }
+    }
+}
+
 /** All three tabs have one header before the indexed entries. */
 private fun <T> alphabetSections(items: List<T>, label: (T) -> String?): Map<String, Int> = buildMap {
     items.forEachIndexed { index, item ->
@@ -647,7 +692,15 @@ private fun <T> IndexedLibraryTab(
     alphabetBottomPadding: Dp = scrollbarPadding.calculateBottomPadding(),
     content: @Composable () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
+    // Always wrapped, so switching between a text sort and a scrollbar sort keeps the list in place.
+    FastScrollbar(
+        target = target,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = scrollbarPadding,
+        sectionLabel = { index -> preview?.let { entries.getOrNull((index - 1).coerceAtLeast(0))?.let(it) } },
+        showIdleThumb = true,
+        enabled = preview != null && entries.isNotEmpty(),
+    ) {
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 content()
@@ -668,15 +721,6 @@ private fun <T> IndexedLibraryTab(
                     reversed = reverseAlphabet,
                 )
             }
-        }
-        if (preview != null && entries.isNotEmpty()) {
-            FastScrollbar(
-                target = target,
-                modifier = Modifier.matchParentSize(),
-                contentPadding = scrollbarPadding,
-                sectionLabel = { index -> entries.getOrNull((index - 1).coerceAtLeast(0))?.let(preview) },
-                showIdleThumb = true,
-            )
         }
     }
 }
