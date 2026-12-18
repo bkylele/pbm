@@ -34,13 +34,16 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 - **Search** by song, album or artist in any library tab. The query follows you
   between tabs. Tapping a song or using Shuffle starts playback from the song results.
 - **Fast scrolling** in the library. For text sorts, tap or drag the alphabet to
-  jump to a letter. Reverse sort reads Z to A, with `#` at the bottom. When
+  jump to a letter. `#` (titles starting with a digit or symbol) sits where its
+  songs are: first in A to Z, last in Z to A. When
   sorted by date added, year, or artist counts, drag the
   scrollbar to preview the date, year, or count. Album and artist detail pages
   also have a proportional scrollbar.
 - **A clean player**: Standard Now Playing shows only shuffle and repeat (no close arrow,
   play/pause or skip buttons) and the mini player no skip button; the gestures
-  below do their jobs, and screen readers still get them as actions. Each button
+  below do their jobs, and screen readers still get them as actions (the
+  artwork offers each of its gestures, and queue rows offer move to the front
+  or end of Up next and remove). Each button
   can be turned back on in `PlayerButtons`.
 - **Player gestures.** On the Now Playing artwork, tap to play/pause, double-tap to open the album,
   press and hold to open the artist, swipe left/right for the next/previous
@@ -90,7 +93,9 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   select rows across sections and remove them or move them to the back of
   **Up next** in display order. **Clear** forgets played songs and pending
   requests while the selected playlist continues.
-- Pauses when headphones are unplugged; skips files that fail to play.
+- Pauses when headphones are unplugged; skips files that can't be read or
+  decoded, up to 10 in a row (then it stops, instead of racing through a queue
+  whose files are gone), without counting them as played.
 - Swiping the app away from recent apps stops playback. To keep listening
   instead, turn on **Settings → Playback → Keep playing after closing the app**.
 - Remembers the queue, position, shuffle (including the shuffled order) and
@@ -325,31 +330,42 @@ background thread, and only again when the songs or a sort order change.
 - `CurrentFirstShuffleOrderTest`, `AudioFileRuleTest`, `TimeFormatTest`: plain
   JVM unit tests.
 - `TrackCacheTest`, `QueueStoreTest`: Robolectric tests for the saved library
-  and queue (round trips, corrupt files, out-of-range values, older formats).
-- `MusicLibraryTest`, `LibrarySortTest`: album and artist grouping rules, album
-  track order, every sort key in both directions, and a 10,000-song speed check.
+  and queue (round trips, corrupt files, out-of-range values, older formats: an
+  older library cache still shows its songs and keeps their dates added).
+- `MusicLibraryTest`, `LibrarySortTest`: album and artist grouping rules (an
+  album's CD1/CD2 folders make one album), album track order, every sort key in
+  both directions (unknown values last), and a 10,000-song speed check.
 - `DateAddedTest`: songs keep their "date added" across rescans.
 - `ArtistRulesTest`, `SortPrefixesTest`: featuring words, separators (always and
   "only for artists on their own"), names never split, the words and symbols
   skipped when sorting, index letters.
 - `PlayerGesturesTest`: every player gesture and its configuration (including
-  turning one off); `ArtworkColorTest`: a cover's main color.
+  turning one off), a flick back the other way, a song change mid-drag, the
+  live position for "previous", and the screen-reader actions;
+  `ArtworkColorTest`: a cover's main color. `SplitDividerTest`: queue rows
+  beside a parked divider stay tappable. `TabletopSlideTest`: the tabletop
+  panes keep their size while the screen slides.
 - `NowPlayingArtworkTest`: the cover animates on pause and resume, keeps its
   paused size across track changes, and holds the pause badge until playback
-  resumes. `SeekBarGestureTest` exercises both
+  resumes, and decodes the cover again (sharp) when its pane grows.
+  `SeekBarGestureTest` exercises both
   seek modes and checks relative dragging against playback in the real service.
 - `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
   swipes left to the tabs, the letter bubble, grids.
 - `LibraryFastScrollTest`: scrub the date-added sort across 3,200 songs, preview
   the album grid's release years with missing tags, preview artist song counts,
   and reverse the alphabet index and touch targets on all three tabs.
-- `CrashLogTest`, `CrashReportsUiTest`: reports for crashes and Android's
-  freeze (ANR) records, keeping the newest, the share dialog and menu.
+- `CrashLogTest`, `CrashReportsUiTest`, `CrashReportsViewModelTest`: reports
+  for crashes and Android's freeze (ANR) records, keeping the newest, a share
+  text that stays well under the Binder limit, the share dialog and menu, and
+  a dialog that waits for the previous run's freezes to be recorded.
 - `ArtworkLoaderTest`: embedded pictures are read with limited parallelism,
   files without one aren't reopened, and folder images map to their uri.
 - `ShuffleWithExoPlayerTest`, `PlaybackServiceTest`: run a real ExoPlayer and
   the real `PlaybackService` under Robolectric (nothing is played) to check the
-  shuffle order, and that the queue is saved and restored.
+  shuffle order, that the queue is saved and restored (an unchanged restored
+  queue isn't rewritten), and that unreadable files are skipped at most 10 in
+  a row, only for file errors, and never recorded as played.
 - `SystemMediaControlsTest`: the real service and ExoPlayer with silent WAV
   files: opening songs for the first time copies no queue items to the system
   media session, while the notification controller keeps play/pause, skip,
@@ -359,12 +375,16 @@ background thread, and only again when the songs or a sort order change.
   shuffle queue behaviors, occurrence-specific edits in a 3,200-song queue,
   ordered forward jumps and rewinds, 10-second seeks, transfers and duplicates
   in a 3,201-song library with shuffle and repeat, and state mirrored back to
-  the UI).
-- `ManualQueueTest` covers replay order after a history jump in shuffle and
-  reuse of the request index during skips and source updates.
+  the UI). Dropping the last request into an empty, shuffled Playlist keeps it
+  playing next, and queueing 3,000 songs is one playlist edit.
+- `ManualQueueTest` covers replay order after a history jump in shuffle,
+  reuse of the request index during skips and source updates, carrying 100
+  queued requests in one playlist edit, and leaving the shuffle order alone
+  while shuffle is off.
 - `QueueSheetTest` covers reordering, dragging across **Current** and into
   empty sections, edge scrolling in the embedded queue, queue-row swipes
-  and rebinding, removals, and selection across sections.
+  and rebinding, removals, selection across sections, a drag that carries on
+  through a song change, and the rows' screen-reader actions.
 - `GestureSettingsTest` covers separate queue swipe bindings, persistence,
   and both 10-second seek actions. `TabletopFoldTest` checks the landscape,
   horizontal, half-open requirements and fold bounds, including a crease
@@ -382,10 +402,18 @@ background thread, and only again when the songs or a sort order change.
   folders, progress, cover images and disc folders, rescans that skip unchanged
   files and retry unreadable ones).
 - `PathOrderTest`: folder-by-folder song order.
+- `FastScrollTouchThroughTest`: taps and swipes under the fast-scroll strip
+  reach songs, buttons and album cards (3,000-song album, 3,200-song library),
+  while a vertical drag there still fast-scrolls. `AlphabetIndexTest`: where
+  `#` goes on the rail. `LibraryScrollToTopTest`: a tab keeps its place when
+  you come back to it. `SelectionRestorationTest`: a multi-selection survives
+  rotation, folding and a trip to Now Playing, on the library and detail pages.
 - `LibraryViewModelTest`: the library's scan states (first scan with progress,
   cached list while refreshing, rescans, lost access, empty scans) with a fake
   `TrackSource`, rescans that start from the shown songs and don't rewrite an
-  unchanged cache, and sort orders that apply and are remembered.
+  unchanged cache, and sort orders that apply and are remembered (also while a
+  large scan reports progress). After an empty scan, the next rescan starts
+  from the cache; a folder whose access can't be kept doesn't replace it.
 - `AppFlowTest`: the whole app (real activity, view models and playback service)
   with a folder served by an in-memory document provider: the folder is scanned,
   tapping a song shows the mini player, which opens Now Playing and collapses
@@ -395,7 +423,9 @@ background thread, and only again when the songs or a sort order change.
   both settled and still-opening submenus, library visibility during a held
   mini-player drag, mini-player dismissal, playback settings, and queue confirmations.
   On an unfolded-phone-size screen, Now Playing opens with the queue beside it;
-  on a phone it doesn't.
+  on a phone it doesn't. A second Back tap on a closing page doesn't close the
+  page below, a row swipe set to close the player leaves the library alone,
+  and the mini player glides as the library tabs come and go.
 - `MenuTransitionsTest`: captures opening and Back through a real `NavHost`
   and compares the slide and fade frame by frame in reverse order.
 - `ScreenRenderTest` renders the screens with Robolectric and writes images
@@ -531,6 +561,54 @@ Reported on a phone with a 2000+ song library.
   Start here: `MediaSession.Callback.onConnect` in `PlaybackService`; keep the
   system media controls and Bluetooth working.
 
+### From the code review (December 2026)
+
+A review of the whole codebase found these; the bugs it found are fixed.
+Each is independent.
+
+- [ ] **Decide: songs queued while nothing plays.** "Add to queue" on an
+  empty player makes one-time requests, so repeat-all and shuffle don't apply
+  to them (the last one repeats forever with repeat-all). Building them as a
+  normal playlist instead would. Start here: `ManualQueue.enqueue`.
+- [ ] **Decide: letting go after the song changed mid-swipe.** If a song ends
+  while you drag the artwork, letting go now just settles on the new song (no
+  skip). The alternative, judging from the cover now under the finger, sent
+  "previous" in the common case of dragging the next cover in. Start here:
+  `NowPlayingArtwork`'s `onDragStopped`.
+- [ ] **Decide: holding the fast-scroll strip.** A touch on the strip that
+  stays still past the long-press time now belongs to the song under it (the
+  strip used to swallow every touch, so taps there never reached the list).
+  So "hold, then drag" selects the song instead of fast-scrolling; a press
+  that starts moving right away still scrolls. Claiming a hold that starts on
+  the visible thumb would bring that back. Start here: `FastScrollbar`.
+- [ ] **Decide: cap the play history.** Every song change adds a row, which
+  is saved; nothing trims it, so after weeks it holds thousands of rows and
+  each change rewrites the whole file. A cap (500–1,000 rows) or appending to
+  the file would bound it. Start here: `PlaybackHistory`, `QueueStore`.
+- [ ] **Move the post-listing scan work off the main thread.** After listing
+  the folder, matching 3,000+ files to the cached songs (and building each
+  song's cover URI) runs on the main thread at every launch. Start here:
+  `FolderTrackSource.loadTracks` and the view model's `scan`.
+- [ ] **Read each artist tag once.** `ArtistNames.mainArtist` runs its
+  regexes on every call, thousands of times per sort and in the alphabet
+  rail's composition; a map built from the library's few hundred tags would
+  answer instantly. Start here: `ArtistNames`.
+- [ ] **Keep position ticks out of Now Playing and the queue.** The position
+  changes twice a second and recomposes both screens; only the seek bar and
+  the mini player's progress read it. The seek bar and Material slider also
+  recompose every frame while playing. Start here: `PlayerUiState`,
+  `SeekBar`.
+- [ ] **Recompose less on library changes.** Each library state emission
+  (once per file read during a scan) rebuilds the navigation graph and
+  recomposes the visible rows; the alphabet sections are computed in
+  composition; every song row sets up color and visibility animations only
+  the playing row needs. Start here: `MusicApp`, `LibraryScreen`, `TrackRow`.
+- [ ] **Simplify.** Shared row-swipe wiring for `TrackRow`'s three callers;
+  one helper for the album and artist pages' play/shuffle/queue callbacks;
+  drop `PlayerUiState.artworkUri` (always covered by `currentArtwork`);
+  delete unused gesture helpers and share one fling threshold, easing and
+  play/pause icon.
+
 ### Release
 
 - [ ] **Add the release signing key to the repository secrets** (see "Release
@@ -540,7 +618,8 @@ Reported on a phone with a 2000+ song library.
   passed with v0.1.0. Check unplugging headphones while playing (item 7),
   adding and rescanning a song (item 9), the queue and gesture changes
   (items 22–24), tabletop posture on a foldable (item 25), closing from
-  recents (item 26), and the unfolded player and queue (item 27).
+  recents (item 26), the unfolded player and queue (item 27), and the fixes
+  from the code review (items 28–34).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears the one remaining lint warning.
   Start here: `app/build.gradle.kts`.
@@ -571,8 +650,8 @@ Reported on a phone with a 2000+ song library.
 13. Change the sort order and reverse it on each tab; close and reopen the app:
     the orders are kept.
 14. Drag to a letter on the right of Songs, Albums or Artists. The list jumps
-    to that letter. Reverse the sort and check that the rail runs from Z to A
-    with `#` last. Switch to Date added, Year, or an artist count sort and
+    to that letter; `#` is at the top. Reverse the sort and check that the rail
+    runs from Z to A with `#` last. Switch to Date added, Year, or an artist count sort and
     drag the thumb in both directions. The preview follows the sorted entries.
     Search for a song, album or artist and switch tabs to check that each tab
     shows results for the same query.
@@ -647,3 +726,20 @@ Reported on a phone with a 2000+ song library.
     handle to bring both back, and tap **Up Next** when the queue is hidden.
     Swipe the queue's songs, reorder them, and swipe down on the player to
     close it. Fold the phone: the usual player comes back, without the queue.
+    Drag from 1:2 to 2:1: the cover stays sharp. With only the queue showing,
+    tap songs near the left edge: they play (the strip at the very edge
+    brings the player back).
+28. Remove the memory card (or move the music folder) and press Play on a
+    restored queue: playback stops after 10 songs, and **Played** gains no rows.
+29. With 100 songs in Up next, swipe back on the artwork: no stutter. Queue a
+    whole artist at once: it's added in one go.
+30. Hold a queue row while the song ends: the drag carries on. Near 3 s into a
+    song, swipe right on the artwork: the cover doesn't slide away and back.
+31. With TalkBack on, use the artwork's actions and a queue row's actions.
+32. A multi-disc album kept in CD1/CD2 folders without an album artist tag
+    shows as one album, disc 1 then disc 2.
+33. On an album page and on Songs sorted by date, tap and swipe songs at their
+    right edge: they react. Hold a song there: it's selected, no fast scroll.
+34. On Songs, tap the title, scroll down, switch tabs and come back: the list
+    is where you left it. Select songs, rotate (or fold/unfold, or open Now
+    Playing and come back): the selection is still there.
