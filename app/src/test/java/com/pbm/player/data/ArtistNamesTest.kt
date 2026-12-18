@@ -1,0 +1,44 @@
+package com.pbm.player.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ArtistNamesTest {
+
+    /** [ArtistRules.neverSplit] that counts how often the rules check it: once per tag they read. */
+    private class CountingNeverSplit : AbstractList<String>() {
+        var reads = 0
+        override val size get() = 1
+        override fun get(index: Int) = "Never Split"
+        override fun iterator(): Iterator<String> {
+            reads++
+            return super.iterator()
+        }
+    }
+
+    private val tags = listOf("Drake", "Drake & Future", " Drake ", "X feat. Y", "The Beatles", "Simon & Garfunkel", null, "  ")
+
+    @Test
+    fun eachTagOfTheLibraryIsReadOnceHoweverOftenItIsAskedAbout() {
+        val neverSplit = CountingNeverSplit()
+        val names = ArtistNames(ArtistRules(neverSplit = neverSplit), tags)
+        val reads = neverSplit.reads
+        repeat(100) { tags.forEach { names.mainArtist(it); names.sortText(it) } }
+        assertEquals("asking about a tag read it again", reads, neverSplit.reads)
+        // Five distinct tags (" Drake " is "Drake"; null and blank aren't tags).
+        assertEquals(5, reads)
+    }
+
+    @Test
+    fun readsTagsTheWayTheRulesDo() {
+        val names = ArtistNames(ArtistRules.Default, tags)
+        assertEquals(listOf("Drake", "Drake", "Drake", "X", "The Beatles", "Simon & Garfunkel", null, null), tags.map(names::mainArtist))
+        assertEquals(listOf("Drake", "Drake", "Drake", "X", "Beatles", "Simon & Garfunkel", null, null), tags.map(names::sortText))
+        // Tags that aren't in the library are read on the spot, knowing the library's artists.
+        assertEquals("Drake", names.mainArtist("Drake & Rihanna"))
+        assertEquals("Paul & Art", names.mainArtist("Paul & Art"))
+        assertEquals("Who", names.sortText("The Who ft. Someone"))
+        assertNull(names.sortText(" "))
+    }
+}

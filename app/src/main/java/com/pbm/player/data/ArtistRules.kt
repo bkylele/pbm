@@ -51,8 +51,11 @@ data class ArtistRules(
      * [isArtist] says X has songs under just that name (the library knows; without it, such tags
      * stay whole).
      */
-    fun mainArtist(tag: String, isArtist: (String) -> Boolean = { false }): String {
-        val credited = creditedArtist(tag)
+    fun mainArtist(tag: String, isArtist: (String) -> Boolean = { false }): String =
+        mainArtistOfCredit(creditedArtist(tag), isArtist)
+
+    /** [mainArtist] of a tag that [creditedArtist] already read as [credited]. */
+    internal fun mainArtistOfCredit(credited: String, isArtist: (String) -> Boolean): String {
         if (neverSplit.any { it.equals(credited, ignoreCase = true) }) return credited
         val first = cutAtFirst(credited, maybe)
         return if (first != credited && isArtist(first)) first else credited
@@ -90,17 +93,43 @@ data class ArtistRules(
  * library ([tags]: every artist and album artist tag in it), which decides "A & B" splits. The
  * library, the sorting and the fast-scroll letters all read artists through one of these, so they
  * agree.
+ *
+ * Every tag in [tags] is read once, here: grouping, sorting and the fast-scroll letters ask
+ * about each song's tag several times, and a library has only a few hundred distinct tags.
+ * Immutable, so it can be used from any thread.
  */
 class ArtistNames(val rules: ArtistRules, tags: Collection<String?> = emptyList()) {
-    private val known: Set<String> =
-        tags.mapNotNullTo(HashSet()) { tag -> tag.cleaned()?.let(rules::creditedArtist)?.lowercase() }
+    /** What a tag reads as: its [mainArtist], and the [sortText] of that. */
+    private class Reading(val mainArtist: String, val sortText: String)
+
+    /** Credited artists ([ArtistRules.creditedArtist]) of [tags], lowercase. */
+    private val known: Set<String>
+
+    /** The reading of each distinct tag in [tags], by its [cleaned] text. */
+    private val readings: Map<String, Reading>
+
+    init {
+        val credits = HashMap<String, String>()
+        for (tag in tags) tag.cleaned()?.let { cleaned -> credits.getOrPut(cleaned) { rules.creditedArtist(cleaned) } }
+        known = credits.values.mapTo(HashSet()) { it.lowercase() }
+        readings = credits.mapValues { (_, credited) -> reading(rules.mainArtistOfCredit(credited, ::isArtist)) }
+    }
+
+    private fun isArtist(name: String) = name.lowercase() in known
+
+    private fun reading(mainArtist: String) = Reading(mainArtist, rules.sortName(mainArtist))
+
+    /** [tag]'s reading: looked up for the library's tags, worked out for others (an album's shared artist). */
+    private fun read(tag: String?): Reading? {
+        val cleaned = tag.cleaned() ?: return null
+        return readings[cleaned] ?: reading(rules.mainArtist(cleaned, ::isArtist))
+    }
 
     /** The artist a song tagged [tag] counts for, as written; null when missing or blank. */
-    fun mainArtist(tag: String?): String? =
-        tag.cleaned()?.let { rules.mainArtist(it) { name -> name.lowercase() in known } }
+    fun mainArtist(tag: String?): String? = read(tag)?.mainArtist
 
     /** The text the artist tagged [tag] sorts by ("The Beatles" → "Beatles"); null when missing. */
-    fun sortText(tag: String?): String? = mainArtist(tag)?.let(rules::sortName)
+    fun sortText(tag: String?): String? = read(tag)?.sortText
 
     companion object {
         /** Default rules, no library: "A & B" stays whole. */

@@ -42,12 +42,14 @@ fun sortSongs(
     titles: SortPrefixes = SortPrefixes.Default,
 ): List<Track> {
     val collation = Collation()
+    val artistKeys = collation.keysOf(names::sortText)
+    val albumKeys = collation.keysOf(titles::strip)
     val rows = tracks.map { track ->
         SongRow(
             track = track,
             title = collation.key(titles.strip(track.title)),
-            artist = collation.key(names.sortText(track.artist)),
-            album = collation.key(track.album?.let(titles::strip)),
+            artist = artistKeys(track.artist),
+            album = albumKeys(track.album),
             albumKey = albumKey(track),
         )
     }
@@ -170,6 +172,15 @@ private class Collation {
 
     /** The sort key of [text]; null (unknown, sorts last) when missing or blank. */
     fun key(text: String?): CollationKey? = text.cleaned()?.let(collator::getCollationKey)
+
+    /**
+     * The [key] of a tag's [sortText], worked out once per distinct tag: artist and album tags
+     * repeat across a library's songs, and keys are the slow part of a sort.
+     */
+    fun keysOf(sortText: (String) -> String?): (String?) -> CollationKey? {
+        val keys = HashMap<String, CollationKey?>()
+        return { tag -> tag?.let { keys.getOrPut(it) { key(sortText(it)) } } }
+    }
 }
 
 private class SongRow(
