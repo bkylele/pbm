@@ -17,6 +17,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.session.SessionCommand
 import com.pbm.player.PbmApplication
+import com.pbm.player.data.Album
 import com.pbm.player.data.Track
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -166,6 +167,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         if (tracks.isEmpty()) return
         withController { it.shuffleModeEnabled = false }
         playTracks(tracks, 0)
+    }
+
+    override fun shuffleAlbums(albums: List<Album>, clearQueue: Boolean) {
+        val tracks = albumShuffle(albums)
+        if (tracks.isEmpty()) return
+        // The albums are already in a random order; the player's shuffle would mix their songs.
+        withController { it.shuffleModeEnabled = false }
+        startTracks(tracks, 0, clearQueue)
     }
 
     override fun enqueue(track: Track, atFront: Boolean) = withController {
@@ -444,3 +453,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         private const val SOURCE_ORDER_CHECK_DELAY_MS = 300L
     }
 }
+
+/** The songs of [albums], album by album in a random order, each album's songs in album order. */
+internal fun albumShuffle(albums: List<Album>, random: Random = Random): List<Track> =
+    albums.shuffled(random).flatMap { it.tracks }

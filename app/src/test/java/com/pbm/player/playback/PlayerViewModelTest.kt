@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.data.ArtworkSource
 import com.pbm.player.testing.silentSong
@@ -300,6 +301,31 @@ class PlayerViewModelTest {
         waitUntil { service.get().sessions.isNotEmpty() && servicePlayer.mediaItemCount == tracks.size }
         assertTrue(servicePlayer.shuffleModeEnabled)
         waitUntil { vm.state.value.shuffleEnabled }
+    }
+
+    @Test
+    fun shuffleAlbumsPlaysAlbumByAlbumWithTheSongShuffleOff() {
+        val vm = newViewModel()
+        // Song shuffle is on beforehand; it would mix the albums' songs.
+        vm.toggleShuffle()
+        val songs = (0 until 4).flatMap { album ->
+            (1..3).map { n ->
+                val uri = Uri.parse("content://test/albums/$album/$n")
+                Track(uri.toString(), uri, "Song $album.$n", "Artist", "Album $album", 180_000, trackNumber = n)
+            }
+        }
+        val albums = MusicLibrary(songs).albums
+
+        vm.shuffleAlbums(albums)
+
+        waitUntil { service.get().sessions.isNotEmpty() && servicePlayer.mediaItemCount == songs.size }
+        waitUntil { !vm.state.value.shuffleEnabled }
+        assertFalse(servicePlayer.shuffleModeEnabled)
+        // With shuffle off the player plays its list in order: album by album, each in track order.
+        val playing = (0 until servicePlayer.mediaItemCount).map { servicePlayer.getMediaItemAt(it).mediaId }
+        val albumOrder = playing.chunked(3).map { chunk -> albums.single { album -> album.tracks.first().id == chunk.first() } }
+        assertEquals(albumOrder.flatMap { album -> album.tracks.map { it.id } }, playing)
+        assertEquals(albums.toSet(), albumOrder.toSet())
     }
 
     @Test

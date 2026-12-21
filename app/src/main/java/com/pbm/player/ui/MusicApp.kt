@@ -144,6 +144,7 @@ fun MusicApp(
     val queuedArtistMessage = stringResource(R.string.queue_artist_added)
     val queuedSelectionMessage = stringResource(R.string.queue_selection_added)
     val songsContextName = stringResource(R.string.library_tab_songs)
+    val albumsContextName = stringResource(R.string.library_tab_albums)
     val selectionContextName = stringResource(R.string.library_selection_context)
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by remember { mutableStateOf(false) }
@@ -329,6 +330,10 @@ fun MusicApp(
                     onShufflePlay = { tracks ->
                         playerViewModel.setPlaybackContextName(songsContextName)
                         playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
+                    },
+                    onShuffleAlbums = { albums ->
+                        playerViewModel.setPlaybackContextName(albumsContextName)
+                        playerViewModel.shuffleAlbums(albums, clearQueue = settings.clearQueueOnShufflePlay)
                     },
                     onAlbumClick = openAlbum,
                     onArtistClick = openArtist,

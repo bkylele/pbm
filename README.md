@@ -32,7 +32,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   Titles and names sort without a leading "The" or "A", ellipsis or double
   quote ("The Wall" under W, "...Baby One More Time" under B, `"Heroes"` under H).
 - **Search** by song, album or artist in any library tab. The query follows you
-  between tabs. Tapping a song or using Shuffle starts playback from the song results.
+  between tabs. Tapping a song or using Shuffle starts playback from the song results;
+  the Albums tab's Shuffle shuffles the album results.
 - **Fast scrolling** in the library. For text sorts, tap or drag the alphabet to
   jump to a letter. `#` (titles starting with a digit or symbol) sits where its
   songs are: first in A to Z, last in Z to A. When
@@ -120,7 +121,10 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   runs, and folding the phone returns to the usual player.
 
 On the Songs tab, tap the first song to start the list or use **Shuffle**.
-Tapping a song keeps the current shuffle setting. The **Play** button on album
+Tapping a song keeps the current shuffle setting. The Albums tab has the same
+**Shuffle** button: it plays the albums in a random order, each album's songs
+in order, so it turns the player's song shuffle off (like **Clear queue on
+shuffle play** for the Songs tab, it follows that setting too). The **Play** button on album
 and artist pages starts playback from the first track in order.
 
 "Date added" is when the app first saw a song; songs found by the very first
@@ -415,6 +419,11 @@ background thread, and only again when the songs or a sort order change.
   thumb keeps its gap in the track. `PlayerViewModelTest` checks that ticks
   reach only the position flow and run only while it is collected;
   `PlayerGesturesTest` that "previous" reads the live position.
+- `AlbumShuffleTest`, `AlbumShuffleButtonTest`: the Albums tab's **Shuffle**
+  sits where the Songs tab's does, shuffles the albums a search leaves, keeps
+  the last albums clear of it and hides while selecting; albums come in a
+  random order, each whole and in order. `PlayerViewModelTest` checks with the
+  real service that it plays album by album with the song shuffle off.
 - `CloseFromRecentsTest`: the real service, playing silent WAV files in the
   foreground. Closing from recents stops playback, unless **Keep playing after
   closing the app** is on. `PlaybackSettingsTest` checks that setting is saved.
@@ -768,3 +777,6 @@ Each is independent.
     relative seeking still work, TalkBack reads the seek bar's progress, and
     the big play/pause button morphs cleanly. Swiping right on the artwork
     after about 3 s restarts the song.
+36. On the Albums tab, tap **Shuffle**: a random album plays from its first
+    song, Up next lists the rest of that album and then other albums, and the
+    player's shuffle button is off. Search first: only the albums found play.

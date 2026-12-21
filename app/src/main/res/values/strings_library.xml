@@ -18,6 +18,8 @@
     <string name="library_no_tracks">No audio files found in this folder</string>
     <string name="library_choose_another_folder">Choose another folder</string>
     <string name="library_shuffle">Shuffle</string>
+    <!-- The Albums tab's shuffle button, for screen readers: albums in a random order, each played in order. -->
+    <string name="library_shuffle_albums">Shuffle albums</string>
     <string name="library_play">Play</string>
     <plurals name="library_song_count">
         <item quantity="one">%d song</item>

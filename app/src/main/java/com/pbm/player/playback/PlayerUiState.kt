@@ -1,6 +1,7 @@
 package com.pbm.player.playback
 
 import androidx.media3.common.C
+import com.pbm.player.data.Album
 import com.pbm.player.data.Track
 import com.pbm.player.data.ArtworkSource
 
@@ -94,6 +95,13 @@ interface PlayerActions {
 
     /** Selects [tracks] as the playback context, turns shuffle off and plays them in order. */
     fun playAll(tracks: List<Track>)
+
+    /**
+     * Plays [albums] in a random order, each album's songs in album order, so the player's own
+     * shuffle (which mixes songs) is turned off. Discards pending requests and history when
+     * [clearQueue] is true, like [shufflePlay].
+     */
+    fun shuffleAlbums(albums: List<Album>, clearQueue: Boolean = true) {}
 
     fun enqueue(track: Track, atFront: Boolean) {}
     /** Adds a group of tracks as one ordered block at the end of the manual queue. */

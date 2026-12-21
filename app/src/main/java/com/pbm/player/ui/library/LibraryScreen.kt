@@ -131,6 +131,7 @@ fun LibraryScreen(
     onTrackClick: (tracks: List<Track>, index: Int) -> Unit,
     onShufflePlay: (List<Track>) -> Unit,
     modifier: Modifier = Modifier,
+    onShuffleAlbums: (List<Album>) -> Unit = {},
     onAlbumClick: (Album) -> Unit = {},
     onArtistClick: (Artist) -> Unit = {},
     onSongSortChange: (SortOrder<SongSortKey>) -> Unit = {},
@@ -310,7 +311,8 @@ fun LibraryScreen(
                                 onToggleSelection = { toggleSelection(LibraryTab.Songs, it) },
                             )
                             LibraryTab.Albums -> AlbumsTab(
-                                state, visible.albums, { focus.clearFocus(); onAlbumClick(it) }, onAlbumSortChange,
+                                state, visible.albums, { focus.clearFocus(); onAlbumClick(it) },
+                                { focus.clearFocus(); onShuffleAlbums(visible.albums) }, onAlbumSortChange,
                                 contentPadding, topScrollRequests[LibraryTab.Albums.ordinal], selectionTab == LibraryTab.Albums, selectedIds,
                                 { toggleSelection(LibraryTab.Albums, it) },
                             )
@@ -551,6 +553,7 @@ private fun AlbumsTab(
     state: LibraryUiState,
     albums: List<Album>,
     onAlbumClick: (Album) -> Unit,
+    onShuffleAlbums: () -> Unit,
     onSortChange: (SortOrder<AlbumSortKey>) -> Unit,
     contentPadding: PaddingValues,
     topScrollRequest: Int,
@@ -561,7 +564,9 @@ private fun AlbumsTab(
     val gridState = rememberLazyGridState()
     ScrollToTopOnRequest(topScrollRequest) { gridState.animateScrollToItem(0) }
     val sortKey = state.albumSort.key
-    val bottomPadding = contentPadding.calculateBottomPadding()
+    val showShuffle = albums.isNotEmpty() && !selectionMode
+    // Like the Songs tab: room below the last row for the shuffle button.
+    val bottomPadding = contentPadding.calculateBottomPadding() + if (showShuffle) 64.dp else 0.dp
     IndexedLibraryTab(
         entries = albums,
         preview = scrollPreview(sortKey),
@@ -570,32 +575,42 @@ private fun AlbumsTab(
         onJump = { gridState.scrollToItem(it) },
         target = rememberFastScrollTarget(gridState),
         scrollbarPadding = PaddingValues(bottom = bottomPadding),
+        alphabetBottomPadding = contentPadding.calculateBottomPadding(),
     ) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 150.dp),
-            state = gridState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 8.dp,
-                end = 8.dp,
-                bottom = bottomPadding,
-            ),
-        ) {
-            item(key = "header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) {
-                CountAndSortRow(
-                    count = pluralStringResource(R.plurals.library_album_count, albums.size, albums.size),
-                    modifier = Modifier.padding(start = 8.dp),
-                ) {
-                    SortButton(state.albumSort, AlbumSortKey.entries, { sortLabel(it) }, onSortChange)
+        Box(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 150.dp),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 8.dp,
+                    end = 8.dp,
+                    bottom = bottomPadding,
+                ),
+            ) {
+                item(key = "header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) {
+                    CountAndSortRow(
+                        count = pluralStringResource(R.plurals.library_album_count, albums.size, albums.size),
+                        modifier = Modifier.padding(start = 8.dp),
+                    ) {
+                        SortButton(state.albumSort, AlbumSortKey.entries, { sortLabel(it) }, onSortChange)
+                    }
+                }
+                items(albums, key = { it.id }, contentType = { "album" }) { album ->
+                    AlbumCard(
+                        album = album,
+                        selected = album.id in selectedIds,
+                        onLongClick = { onToggleSelection(album.id) },
+                        onClick = { if (selectionMode) onToggleSelection(album.id) else onAlbumClick(album) },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
-            items(albums, key = { it.id }, contentType = { "album" }) { album ->
-                AlbumCard(
-                    album = album,
-                    selected = album.id in selectedIds,
-                    onLongClick = { onToggleSelection(album.id) },
-                    onClick = { if (selectionMode) onToggleSelection(album.id) else onAlbumClick(album) },
-                    modifier = Modifier.animateItem(),
+            if (showShuffle) {
+                ShufflePlayButton(
+                    onShuffleAlbums,
+                    Modifier.align(Alignment.BottomEnd).padding(contentPadding).padding(end = 12.dp, bottom = 8.dp),
+                    description = stringResource(R.string.library_shuffle_albums),
                 )
             }
         }
@@ -760,7 +775,11 @@ fun LibraryHeader(
 }
 
 @Composable
-private fun ShufflePlayButton(onShufflePlay: () -> Unit, modifier: Modifier = Modifier) {
+private fun ShufflePlayButton(
+    onShufflePlay: () -> Unit,
+    modifier: Modifier = Modifier,
+    description: String = stringResource(R.string.library_shuffle),
+) {
     IconButton(
         onClick = onShufflePlay,
         modifier = modifier
@@ -770,7 +789,7 @@ private fun ShufflePlayButton(onShufflePlay: () -> Unit, modifier: Modifier = Mo
     ) {
         Icon(
             Icons.Rounded.Shuffle,
-            contentDescription = stringResource(R.string.library_shuffle),
+            contentDescription = description,
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
     }
