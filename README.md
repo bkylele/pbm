@@ -387,6 +387,9 @@ background thread, and only again when the songs or a sort order change.
   shuffle order, that the queue is saved and restored (an unchanged restored
   queue isn't rewritten), and that unreadable files are skipped at most 10 in
   a row, only for file errors, and never recorded as played.
+- `LaunchTest`: the whole app opens when the next song in the saved queue was
+  deleted, the memory card is gone, the preload cache is damaged, or every saved
+  file is empty, zero-filled or cut short (as after the battery died).
 - `SystemMediaControlsTest`: the real service and ExoPlayer with silent WAV
   files: opening songs for the first time copies no queue items to the system
   media session, while the notification controller keeps play/pause, skip,
@@ -495,6 +498,10 @@ Reported on a phone with a 2000+ song library.
   share one image, and at most four files are opened at once. Check on the
   device. Next step if still slow: a disk cache of small thumbnails for embedded
   pictures. Start here: `ArtworkLoader`.
+- [x] **The app crashed at every launch** after the phone's battery died. It
+  crashed whenever one of the next three songs in the saved queue couldn't be
+  found: opening a missing file through a picked folder throws
+  `IllegalArgumentException`, which `PlaybackPreloadCache` didn't expect.
 - [x] **Now Playing sits too low.** The controls are too close to the bottom
   edge, and there is a noticeable gap between the "Now playing" label and the
   top of the artwork. Start here: the portrait layout in `NowPlayingScreen`
@@ -648,7 +655,8 @@ Each is independent.
   adding and rescanning a song (item 9), the queue and gesture changes
   (items 22–24), tabletop posture on a foldable (item 25), closing from
   recents (item 26), the unfolded player and queue (item 27), and the fixes
-  from the code review (items 28–35).
+  from the code review (items 28–35), and opening the app with a song
+  missing (item 37).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears the one remaining lint warning.
   Start here: `app/build.gradle.kts`.
@@ -780,3 +788,7 @@ Each is independent.
 36. On the Albums tab, tap **Shuffle**: a random album plays from its first
     song, Up next lists the rest of that album and then other albums, and the
     player's shuffle button is off. Search first: only the albums found play.
+37. Play an album, pause during a song and swipe the app away. In a file
+    manager, rename the album's next song, then open the app: it opens with
+    the queue, and playing past the renamed song skips it. If the music is on
+    a memory card, repeat with the card taken out.

@@ -10,6 +10,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
+import java.io.File
 import java.io.FileNotFoundException
 import org.robolectric.Robolectric
 
@@ -24,6 +25,8 @@ class FakeDocuments : DocumentsProvider() {
         private val lastModified = mutableMapOf<String, Long>()
 
         private val sizes = mutableMapOf<String, Long>()
+        private val contents = mutableMapOf<String, File>()
+        private val gone = mutableSetOf<String>()
 
         /** Gives the document [id] a last-modified time; others report none. */
         fun modified(id: String, ms: Long) {
@@ -35,10 +38,25 @@ class FakeDocuments : DocumentsProvider() {
             sizes[id] = bytes
         }
 
+        /** Opening the document [id] reads [file]; others can't be opened. */
+        fun content(id: String, file: File) {
+            contents[id] = file
+        }
+
+        /**
+         * The file behind the document [id] no longer exists, or its volume isn't mounted. Any
+         * use of its uri then throws what Android's storage provider throws: see [isChildDocument].
+         */
+        fun remove(id: String) {
+            gone += id
+        }
+
         fun reset() {
             docs.clear()
             lastModified.clear()
             sizes.clear()
+            contents.clear()
+            gone.clear()
             failing.clear()
         }
 
@@ -83,10 +101,22 @@ class FakeDocuments : DocumentsProvider() {
         return cursor(projection, docs.getValue(parentDocumentId).children)
     }
 
-    override fun isChildDocument(parentDocumentId: String, documentId: String) = documentId.startsWith("$parentDocumentId/")
+    /**
+     * Android checks this before every access through a picked folder. For a missing file its
+     * storage provider (FileSystemProvider) doesn't answer false or throw FileNotFoundException:
+     * it throws this IllegalArgumentException, which reaches the app as is.
+     */
+    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean {
+        require(documentId !in gone) {
+            "Failed to determine if $documentId is child of $parentDocumentId: java.io.FileNotFoundException: Missing file for $documentId"
+        }
+        return documentId.startsWith("$parentDocumentId/")
+    }
 
-    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
-        throw FileNotFoundException(documentId)
+    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
+        val file = contents[documentId] ?: throw FileNotFoundException(documentId)
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 
     private fun cursor(projection: Array<out String>?, ids: List<String>): Cursor {
         val columns = projection ?: arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)

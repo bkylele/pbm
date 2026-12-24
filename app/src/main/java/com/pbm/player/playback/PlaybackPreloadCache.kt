@@ -18,7 +18,7 @@ import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -66,10 +66,15 @@ internal class PlaybackPreloadCache(context: Context) {
                 for (target in targets) {
                     try {
                         warmPrefix(target, buffer)
-                    } catch (error: IOException) {
-                        Log.d(TAG, "Could not warm an upcoming audio file", error)
-                    } catch (error: SecurityException) {
-                        Log.d(TAG, "Could not access an upcoming audio file", error)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        // Only a head start for the player, which reports files it can't open
+                        // itself, so nothing here may end the app. Not just IOException: for a
+                        // missing file or an unmounted memory card, Android's storage provider
+                        // throws IllegalArgumentException. Uncaught, that crashed the app at
+                        // every launch while the saved queue had such a song coming up.
+                        Log.w(TAG, "Could not preload ${target.uri}", error)
                     }
                 }
             }
