@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import com.pbm.player.data.Track
+import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.theme.PbmTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,14 +45,14 @@ class TrackRowGestureTest {
                         track = Track("1", Uri.EMPTY, "Song", "Artist", "Album", 1000),
                         isCurrent = false,
                         onClick = {},
-                        onSwipeRight = {},
+                        onSwipe = {},
                     )
                     TrackRow(
                         track = Track("2", Uri.EMPTY, "Selected song", "Artist", "Album", 1000),
                         isCurrent = false,
                         onClick = {},
                         selected = true,
-                        onSwipeRight = {},
+                        onSwipe = {},
                     )
                 }
             }
@@ -76,15 +77,16 @@ class TrackRowGestureTest {
 
     @Test
     fun horizontalSwipesInvokeTheirActions() {
-        val calls = mutableListOf<String>()
+        val calls = mutableListOf<PlayerGestureAction>()
         compose.setContent {
             PbmTheme {
                 TrackRow(
                     track = Track("1", Uri.EMPTY, "Song", "Artist", "Album", 1000),
                     isCurrent = false,
                     onClick = {},
-                    onSwipeLeft = { calls += "left" },
-                    onSwipeRight = { calls += "right" },
+                    onSwipe = { calls += it },
+                    swipeLeftAction = PlayerGestureAction.QueueBack,
+                    swipeRightAction = PlayerGestureAction.QueueFront,
                 )
             }
         }
@@ -93,6 +95,6 @@ class TrackRowGestureTest {
         row.performTouchInput { swipeRight() }
         compose.waitForIdle()
 
-        assertEquals(listOf("left", "right"), calls)
+        assertEquals(listOf(PlayerGestureAction.QueueBack, PlayerGestureAction.QueueFront), calls)
     }
 }

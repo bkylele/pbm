@@ -64,7 +64,7 @@ class AlbumShuffleButtonTest {
     }
 
     private fun show() = compose.setContent {
-        PbmTheme { LibraryScreen(state, null, {}, {}, { _, _ -> }, {}, onShuffleAlbums = { shuffled += it }) }
+        PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}, onShuffleAlbums = { shuffled += it }) }
     }
 
     @Test

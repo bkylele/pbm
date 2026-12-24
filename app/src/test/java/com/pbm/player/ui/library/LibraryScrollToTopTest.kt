@@ -51,7 +51,7 @@ class LibraryScrollToTopTest {
 
     @Test
     fun aTabKeepsItsPlaceWhenItComesBackAfterAScrollToTop() {
-        compose.setContent { PbmTheme { LibraryScreen(state, null, {}, {}, { _, _ -> }, {}) } }
+        compose.setContent { PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}) } }
 
         // The header is item 0, so a song's index in the list is one more than in the library.
         compose.onNode(tabList).performScrollToIndex(1_501)
@@ -75,7 +75,7 @@ class LibraryScrollToTopTest {
 
     @Test
     fun aSearchMadeWhileATabWasAwayStillTakesItToTheTop() {
-        compose.setContent { PbmTheme { LibraryScreen(state, null, {}, {}, { _, _ -> }, {}) } }
+        compose.setContent { PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}) } }
         compose.onNodeWithContentDescription("Albums").performClick()
         compose.onNode(tabList).performScrollToIndex(1_001)
         compose.onNodeWithText("Album 0000").assertDoesNotExist()

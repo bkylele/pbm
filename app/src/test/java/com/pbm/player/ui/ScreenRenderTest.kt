@@ -175,8 +175,8 @@ class ScreenRenderTest {
         val state = libraryState()
         render("library", darkTheme = false, waitForImages = true) {
             LibraryScreen(
-                state = state,
-                currentTrackId = state.tracks[1].id,
+                state = { state },
+                currentTrackId = { state.tracks[1].id },
                 onChooseFolder = {},
                 onRescan = {},
                 onTrackClick = { tracks, index ->
@@ -197,11 +197,12 @@ class ScreenRenderTest {
 
     @Test
     fun sortMenu() {
+        val state = libraryState()
         var order: SortOrder<SongSortKey>? = null
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(libraryState(), null, {}, {}, { _, _ -> }, {}, onSongSortChange = { order = it })
+                    LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}, onSongSortChange = { order = it })
                 }
             }
         }
@@ -230,7 +231,7 @@ class ScreenRenderTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(state, null, {}, {}, { _, _ -> }, {})
+                    LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {})
                 }
             }
         }
@@ -256,7 +257,7 @@ class ScreenRenderTest {
             PbmTheme(darkTheme = true, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
                     LibraryScreen(
-                        state, null, {}, {}, { _, _ -> }, {},
+                        { state }, { null }, {}, {}, { _, _ -> }, {},
                         onAlbumClick = { album = it },
                         onArtistClick = { artist = it },
                     )
@@ -283,7 +284,7 @@ class ScreenRenderTest {
         var position = -1
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
-                LibraryScreen(state, null, {}, {}, { tracks, index ->
+                LibraryScreen({ state }, { null }, {}, {}, { tracks, index ->
                     played = tracks
                     position = index
                 }, {})
@@ -383,8 +384,8 @@ class ScreenRenderTest {
         var choseFolder = false
         render("library_empty", darkTheme = false) {
             LibraryScreen(
-                state = LibraryUiState(),
-                currentTrackId = null,
+                state = { LibraryUiState() },
+                currentTrackId = { null },
                 onChooseFolder = { choseFolder = true },
                 onRescan = {},
                 onTrackClick = { _, _ -> },
@@ -403,7 +404,7 @@ class ScreenRenderTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    LibraryScreen(state, null, {}, { retried = true }, { _, _ -> }, {})
+                    LibraryScreen({ state }, { null }, {}, { retried = true }, { _, _ -> }, {})
                 }
             }
         }

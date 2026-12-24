@@ -31,6 +31,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -72,6 +73,7 @@ import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryTab
 import com.pbm.player.ui.library.LibraryTabRow
+import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.library.albumTitle
 import com.pbm.player.ui.library.artistName
@@ -121,6 +123,11 @@ private const val ARG_ID = "id"
 /**
  * Root of the UI: wires view models to the stateless screens, hosts navigation and shows the
  * mini player above the library and its detail pages.
+ *
+ * The library state changes once per file read during a scan, and the player state with every
+ * song; both are read through states inside the destinations (or derived), never by the app shell
+ * itself. So neither recomposes this function, and the navigation graph's builder captures only
+ * states and remembered callbacks: it stays the same instance, and the graph is built once.
  */
 @Composable
 fun MusicApp(
@@ -148,10 +155,15 @@ fun MusicApp(
     val selectionContextName = stringResource(R.string.library_selection_context)
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by remember { mutableStateOf(false) }
-    val library by libraryViewModel.state.collectAsStateWithLifecycle()
-    val activeGestures = playerGestures ?: settings.gestures
-    val activeButtons = playerButtons ?: settings.appearance.toPlayerButtons()
-    fun updateSettings(value: SettingsState) {
+    val libraryState = libraryViewModel.state.collectAsStateWithLifecycle()
+    // What the app shell and the album and artist pages need from the library state; they change
+    // when the songs do, not with each step of a scan.
+    val libraryHasSongs by remember { derivedStateOf { libraryState.value.hasSongs() } }
+    val musicLibrary by remember { derivedStateOf { libraryState.value.library } }
+    val libraryLoading by remember { derivedStateOf { libraryState.value.run { isLoading || library.tracks.isEmpty() } } }
+    val activeGestures by remember(playerGestures) { derivedStateOf { playerGestures ?: settings.gestures } }
+    val activeButtons by remember(playerButtons) { derivedStateOf { playerButtons ?: settings.appearance.toPlayerButtons() } }
+    val updateSettings: (SettingsState) -> Unit = { value ->
         settings = value
         settingsPreferences.write(value)
     }
@@ -182,10 +194,12 @@ fun MusicApp(
     val inSettings = route == Routes.SETTINGS || route?.startsWith("${Routes.SETTINGS}/") == true
     val showMiniPlayer = hasPlayback && route != Routes.NOW_PLAYING && !inSettings
     val libraryPagerState = rememberPagerState { LibraryTab.entries.size }
-    val showLibraryTabs = route == Routes.LIBRARY &&
-        library.folderName != null && !library.isLoading && library.errorMessage == null && library.tracks.isNotEmpty()
+    val showLibraryTabs = route == Routes.LIBRARY && libraryHasSongs
     val miniPlayerClearance = if (showMiniPlayer) MINI_PLAYER_HEIGHT + MiniPlayerSpacing else 0.dp
-    val listPadding = PaddingValues(bottom = miniPlayerClearance)
+    // The navigation graph reads these through states, so it isn't rebuilt when they change.
+    val listPadding by rememberUpdatedState(PaddingValues(bottom = miniPlayerClearance))
+    val nowPlayingFold by rememberUpdatedState(tabletopFold)
+    val nowPlayingSplit by rememberUpdatedState(splitPlayer)
 
     // After Android recreates the app, the back stack can reopen on Now Playing before the saved
     // queue is back, or with none at all: return to the library if no song shows up soon.
@@ -208,18 +222,33 @@ fun MusicApp(
     val navigateUp: () -> Unit = { if (navController.previousBackStackEntry != null) navController.popBackStack() }
     // Back from a page acts only while it is the top page: a second tap on its arrow while it
     // slides away (or a quick double tap) must not also close the page below, or the library.
-    fun backFrom(entry: NavBackStackEntry): () -> Unit = {
+    val closePage: (NavBackStackEntry) -> Unit = { entry ->
         if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
     }
-    fun showQueueFeedback(message: String) {
+    val showQueueFeedback: (String) -> Unit = { message ->
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         snackbarScope.launch { snackbarHostState.showSnackbar(message) }
     }
-    fun queueCollection(tracks: List<Track>, message: String) {
-        if (tracks.isEmpty()) return
-        playerViewModel.enqueueAll(tracks)
-        showQueueFeedback(message)
+    val queueCollection: (List<Track>, String) -> Unit = { tracks, message ->
+        if (tracks.isNotEmpty()) {
+            playerViewModel.enqueueAll(tracks)
+            showQueueFeedback(message)
+        }
     }
+    // An album or artist page plays its songs under the page's name, and queues them all.
+    val pagePlayback: (contextName: String?, tracks: List<Track>, queuedMessage: String) -> PagePlayback =
+        { contextName, tracks, queuedMessage ->
+            fun named(play: () -> Unit) {
+                contextName?.let(playerViewModel::setPlaybackContextName)
+                play()
+            }
+            PagePlayback(
+                playFrom = { index -> named { playerViewModel.playTracks(tracks, index) } },
+                shuffle = { named { playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay) } },
+                playAll = { named { playerViewModel.playAll(tracks) } },
+                queue = { queueCollection(tracks, queuedMessage) },
+            )
+        }
     val playSelection: (List<Track>) -> Unit = { tracks ->
         playerViewModel.setPlaybackContextName(selectionContextName)
         playerViewModel.playAll(tracks)
@@ -240,8 +269,8 @@ fun MusicApp(
                 onOpenPlayer = openNowPlaying,
                 // Song rows are never on Now Playing: there is no player to close.
                 onClosePlayer = {},
-                onShowAlbum = { library.library.albumOf(track)?.let(openAlbum) },
-                onShowArtist = { library.library.artistNamed(track.artist)?.let(openArtist) },
+                onShowAlbum = { libraryState.value.library.albumOf(track)?.let(openAlbum) },
+                onShowArtist = { libraryState.value.library.artistNamed(track.artist)?.let(openArtist) },
             )
         }
     }
@@ -259,16 +288,16 @@ fun MusicApp(
             },
             onClosePlayer = {
                 queueOpen = false
-                if (route == Routes.NOW_PLAYING) navigateUp()
+                if (navController.currentDestination?.route == Routes.NOW_PLAYING) navigateUp()
             },
             onShowAlbum = {
-                library.library.albumOf(entry.trackId)?.let {
+                libraryState.value.library.albumOf(entry.trackId)?.let {
                     queueOpen = false
                     replacePlayerWith(Routes.album(it.id))
                 }
             },
             onShowArtist = {
-                library.library.artistNamed(entry.artist)?.let {
+                libraryState.value.library.artistNamed(entry.artist)?.let {
                     queueOpen = false
                     replacePlayerWith(Routes.artist(it.id))
                 }
@@ -319,8 +348,8 @@ fun MusicApp(
         ) {
             page(Routes.LIBRARY) {
                 LibraryScreen(
-                    state = library,
-                    currentTrackId = currentTrackId,
+                    state = { libraryState.value },
+                    currentTrackId = { currentTrackId },
                     onChooseFolder = openGeneralSettings,
                     onRescan = libraryViewModel::rescan,
                     onTrackClick = { tracks, index ->
@@ -354,48 +383,47 @@ fun MusicApp(
                 CrashReportDialog(crashReportsViewModel)
             }
             page(Routes.ALBUM) { entry ->
-                val album = entry.arguments?.getString(ARG_ID)?.let(library.library::album)
-                val albumContextName = album?.let { albumTitle(it) }
-                val artist = album?.takeUnless { it.hasVariousArtists }?.let { library.library.artistNamed(it.artist) }
-                val tracks = album?.tracks.orEmpty()
+                val id = entry.arguments?.getString(ARG_ID)
+                val album by remember(id) { derivedStateOf { id?.let(musicLibrary::album) } }
+                val artist by remember(id) {
+                    derivedStateOf { album?.takeUnless { it.hasVariousArtists }?.let { musicLibrary.artistNamed(it.artist) } }
+                }
+                val contextName = album?.let { albumTitle(it) }
+                val playback = remember(contextName, album) { pagePlayback(contextName, album?.tracks.orEmpty(), queuedAlbumMessage) }
                 AlbumScreen(
                     album = album,
-                    loading = library.isLoading || library.library.tracks.isEmpty(),
+                    loading = libraryLoading,
                     currentTrackId = currentTrackId,
-                    onBack = backFrom(entry),
-                    onTrackClick = { index -> albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playTracks(tracks, index) },
-                    onShufflePlay = {
-                        albumContextName?.let(playerViewModel::setPlaybackContextName)
-                        playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
-                    },
-                    onPlayAll = { albumContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playAll(tracks) },
+                    onBack = { closePage(entry) },
+                    onTrackClick = playback.playFrom,
+                    onShufflePlay = playback.shuffle,
+                    onPlayAll = playback.playAll,
                     onArtistClick = artist?.let { { openArtist(it) } },
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
-                    onQueueAlbum = { queueCollection(tracks, queuedAlbumMessage) },
+                    onQueueAlbum = playback.queue,
                     onPlaySelected = playSelection,
                     onQueueSelected = queueSelection,
                     contentPadding = listPadding,
                 )
             }
             page(Routes.ARTIST) { entry ->
-                val artist = entry.arguments?.getString(ARG_ID)?.let(library.library::artist)
-                val artistContextName = artist?.let { artistName(it) }
-                val tracks = artist?.tracks.orEmpty()
+                val id = entry.arguments?.getString(ARG_ID)
+                val artist by remember(id) { derivedStateOf { id?.let(musicLibrary::artist) } }
+                val contextName = artist?.let { artistName(it) }
+                val playback = remember(contextName, artist) { pagePlayback(contextName, artist?.tracks.orEmpty(), queuedArtistMessage) }
                 ArtistScreen(
                     artist = artist,
-                    loading = library.isLoading || library.library.tracks.isEmpty(),
+                    loading = libraryLoading,
                     currentTrackId = currentTrackId,
-                    onBack = backFrom(entry),
+                    onBack = { closePage(entry) },
                     onAlbumClick = openAlbum,
-                    onTrackClick = { index -> artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playTracks(tracks, index) },
-                    onShufflePlay = {
-                        artistContextName?.let(playerViewModel::setPlaybackContextName)
-                        playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
-                    },
-                    onPlayAll = { artistContextName?.let(playerViewModel::setPlaybackContextName); playerViewModel.playAll(tracks) },
-                    onQueueArtist = { queueCollection(tracks, queuedArtistMessage) },
+                    onTrackClick = playback.playFrom,
+                    onShufflePlay = playback.shuffle,
+                    onPlayAll = playback.playAll,
+                    library = musicLibrary,
+                    onQueueArtist = playback.queue,
                     onPlaySelected = playSelection,
                     onQueueSelected = queueSelection,
                     onTrackSwipe = trackSwipe,
@@ -405,35 +433,36 @@ fun MusicApp(
                 )
             }
             composable(Routes.NOW_PLAYING) { entry ->
+                val fold = nowPlayingFold
                 NowPlayingScreen(
                     state = playerState.value,
                     positionMs = { playerPosition.value },
                     actions = playerViewModel,
-                    onCollapse = backFrom(entry),
+                    onCollapse = { closePage(entry) },
                     gestures = activeGestures,
                     buttons = activeButtons,
                     showArtwork = settings.appearance.showArtwork,
                     showTrackDetails = settings.appearance.showTrackDetails,
                     relativeSeeking = settings.relativeSeeking,
                     onOpenQueue = { queueOpen = true },
-                    tabletopFold = tabletopFold,
-                    tabletopQueue = if (queueOpen && tabletopFold != null) { { queue(true) } } else null,
-                    splitQueue = if (splitPlayer) queuePane else null,
+                    tabletopFold = fold,
+                    tabletopQueue = if (queueOpen && fold != null) { { queue(true) } } else null,
+                    splitQueue = if (nowPlayingSplit) queuePane else null,
                     splitState = playerSplit,
                     // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
                     onShowAlbum = {
-                        playerState.value.currentTrackId?.let(library.library::albumOf)
+                        playerState.value.currentTrackId?.let(libraryState.value.library::albumOf)
                             ?.let { replacePlayerWith(Routes.album(it.id)) }
                     },
                     onShowArtist = {
-                        library.library.artistNamed(playerState.value.artist)
+                        libraryState.value.library.artistNamed(playerState.value.artist)
                             ?.let { replacePlayerWith(Routes.artist(it.id)) }
                     },
                 )
             }
             page(Routes.SETTINGS) { entry ->
                 SettingsScreen(
-                    onBack = backFrom(entry),
+                    onBack = { closePage(entry) },
                     onGeneral = openGeneralSettings,
                     onPlayback = { navController.navigate(Routes.PLAYBACK_SETTINGS) },
                     onAppearance = { navController.navigate(Routes.APPEARANCE_SETTINGS) },
@@ -441,20 +470,21 @@ fun MusicApp(
                 )
             }
             page(Routes.GENERAL_SETTINGS) { entry ->
+                val folderName by remember { derivedStateOf { libraryState.value.folderName } }
                 GeneralSettingsScreen(
-                    folderName = library.folderName,
+                    folderName = folderName,
                     onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
-                    onBack = backFrom(entry),
+                    onBack = { closePage(entry) },
                 )
             }
             page(Routes.PLAYBACK_SETTINGS) { entry ->
-                PlaybackSettingsScreen(settings, ::updateSettings, backFrom(entry))
+                PlaybackSettingsScreen(settings, updateSettings, { closePage(entry) })
             }
             page(Routes.APPEARANCE_SETTINGS) { entry ->
-                AppearanceSettingsScreen(settings.appearance, { updateSettings(settings.copy(appearance = it)) }, backFrom(entry))
+                AppearanceSettingsScreen(settings.appearance, { updateSettings(settings.copy(appearance = it)) }, { closePage(entry) })
             }
             page(Routes.GESTURE_SETTINGS) { entry ->
-                GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, backFrom(entry))
+                GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, { closePage(entry) })
             }
         }
         if (showMiniPlayer) {
@@ -485,6 +515,18 @@ fun MusicApp(
         if (queueOpen && route == Routes.NOW_PLAYING && tabletopFold == null && !splitPlayer) queue(false)
     }
 }
+
+/** Whether the library is ready and has songs: the library tabs are shown. */
+private fun LibraryUiState.hasSongs() = folderName != null && !isLoading && errorMessage == null && tracks.isNotEmpty()
+
+/** What an album or artist page's buttons and song rows do with the page's songs; see `pagePlayback` in [MusicApp]. */
+private class PagePlayback(
+    val playFrom: (index: Int) -> Unit,
+    val shuffle: () -> Unit,
+    val playAll: () -> Unit,
+    /** Adds every song to the queue, with a confirmation. */
+    val queue: () -> Unit,
+)
 
 private const val EMPTY_NOW_PLAYING_GRACE_MS = 1_500L
 private val MiniPlayerSpacing = 8.dp

@@ -59,7 +59,7 @@ class SelectionRestorationTest {
         var state by mutableStateOf(libraryState(tracks))
         var queued = emptyList<Track>()
         tester.setContent {
-            PbmTheme { LibraryScreen(state, null, {}, {}, { _, _ -> }, {}, onQueueSelected = { queued = it }) }
+            PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}, onQueueSelected = { queued = it }) }
         }
         compose.onNodeWithText("Song 1").performTouchInput { longClick() }
         compose.onNodeWithText("Song 4").performClick()
@@ -86,7 +86,7 @@ class SelectionRestorationTest {
         val state = libraryState(tracks)
         var played = emptyList<Track>()
         tester.setContent {
-            PbmTheme { LibraryScreen(state, null, {}, {}, { _, _ -> }, {}, onPlaySelected = { played = it }) }
+            PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}, onPlaySelected = { played = it }) }
         }
         compose.onNodeWithContentDescription("Albums").performClick()
         compose.onNodeWithText("Album 1").performTouchInput { longClick() }

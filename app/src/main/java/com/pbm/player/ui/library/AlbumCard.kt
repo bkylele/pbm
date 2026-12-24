@@ -9,19 +9,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.ListRow
 
 /**
  * An album as a square cover with its title and artist below, for grids and rows of albums.
@@ -40,6 +41,7 @@ fun AlbumCard(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(8.dp),
     ) {
@@ -73,18 +75,13 @@ fun ArtistRow(
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
 ) {
-    ListItem(
+    ListRow(
+        title = artistName(artist),
+        subtitle = artistCounts(artist),
         onClick = onClick,
         onLongClick = onLongClick,
+        selected = selected,
         modifier = modifier,
-        colors = ListItemDefaults.colors(containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),
-        leadingContent = {
-            Artwork(model = artist.artwork, modifier = Modifier.size(48.dp).clip(CircleShape))
-        },
-        supportingContent = {
-            Text(artistCounts(artist), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-    ) {
-        Text(artistName(artist), maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+        leading = { Artwork(model = artist.artwork, modifier = Modifier.size(48.dp).clip(CircleShape)) },
+    )
 }

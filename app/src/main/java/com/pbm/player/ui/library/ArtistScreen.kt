@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -60,6 +59,8 @@ fun ArtistScreen(
     onShufflePlay: () -> Unit,
     onPlayAll: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The library [artist] belongs to; its songs show their album's artwork from it. */
+    library: MusicLibrary = MusicLibrary.EMPTY,
     contentPadding: PaddingValues = PaddingValues(),
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
     trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
@@ -83,6 +84,7 @@ fun ArtistScreen(
             {
                 ArtistContent(
                     artist = artist,
+                    library = library,
                     currentTrackId = currentTrackId,
                     onAlbumClick = onAlbumClick,
                     onTrackClick = onTrackClick,
@@ -105,6 +107,7 @@ fun ArtistScreen(
 @OptIn(ExperimentalFoundationApi::class)
 private fun ArtistContent(
     artist: Artist,
+    library: MusicLibrary,
     currentTrackId: String?,
     onAlbumClick: (Album) -> Unit,
     onTrackClick: (Int) -> Unit,
@@ -118,10 +121,6 @@ private fun ArtistContent(
     listState: LazyListState,
     selection: DetailTrackSelection,
 ) {
-    // Each song shows its album's artwork, shared with the album covers above.
-    val albumOf = remember(artist) {
-        artist.albums.flatMap { album -> album.tracks.map { it.id to album } }.toMap()
-    }
     val unknownAlbum = stringResource(R.string.library_unknown_album)
     // No letters here: the songs are in album order, not alphabetical.
     FastScrollbar(
@@ -178,14 +177,14 @@ private fun ArtistContent(
                     isCurrent = track.id == currentTrackId,
                     onClick = { if (selection.isActive) selection.toggle(track.id) else onTrackClick(index) },
                     onLongClick = { selection.toggle(track.id) },
-                    onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
-                    onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
-                    selected = track.id in selection.selectedIds,
-                    selectionMode = selection.isActive,
+                    onSwipe = { action -> onTrackSwipe(track, action) },
                     swipeLeftAction = trackSwipeLeftAction,
                     swipeRightAction = trackSwipeRightAction,
+                    selected = track.id in selection.selectedIds,
+                    selectionMode = selection.isActive,
                     subtitle = track.album ?: unknownAlbum,
-                    artwork = albumOf[track.id]?.artwork ?: track.artwork,
+                    // Each song shows its album's artwork, shared with the album covers above.
+                    artwork = library.albumOf(track)?.artwork ?: track.artwork,
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -227,7 +226,8 @@ private fun ArtistScreenPreview() {
         Track("1", Uri.EMPTY, "Opening", "Sample Artist", "First Album", 200_000, year = 2001, path = "a/1.mp3"),
         Track("2", Uri.EMPTY, "Later", "Sample Artist", "Second Album", 245_000, year = 2008, path = "b/1.mp3"),
     )
+    val library = MusicLibrary(tracks)
     PbmTheme {
-        ArtistScreen(MusicLibrary(tracks).artists.first(), false, null, {}, {}, {}, {}, {})
+        ArtistScreen(library.artists.first(), false, null, {}, {}, {}, {}, {}, library = library)
     }
 }

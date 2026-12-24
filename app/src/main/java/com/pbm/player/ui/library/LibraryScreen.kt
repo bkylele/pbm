@@ -70,6 +70,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -80,6 +81,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,6 +113,7 @@ import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -118,14 +121,18 @@ import kotlinx.coroutines.withContext
  * Library screen: top bar, then either a status (no folder, scanning, error, no songs) or the
  * Songs / Albums / Artists tabs, which share a search field and keep their own scroll states.
  *
+ * [state] and [currentTrackId] are read where they are shown: a scan updates the state up to
+ * once per frame, and only the progress bar recomposes for that; the tabs recompose when what
+ * they list changes, and a song change recomposes the rows that show it.
+ *
  * Extension points: top bar actions, [LibraryTab] (new tabs such as Folders or Genres), each
  * tab's header row, and the row composables ([TrackRow], [AlbumCard], [ArtistRow]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
-    state: LibraryUiState,
-    currentTrackId: String?,
+    state: () -> LibraryUiState,
+    currentTrackId: () -> String?,
     onChooseFolder: () -> Unit,
     onRescan: () -> Unit,
     onTrackClick: (tracks: List<Track>, index: Int) -> Unit,
@@ -148,6 +155,13 @@ fun LibraryScreen(
     onPlaySelected: (List<Track>) -> Unit = {},
     onQueueSelected: (List<Track>) -> Unit = {},
 ) {
+    val currentState by rememberUpdatedState(state)
+    // The parts of the state that each part of the screen shows, so each recomposes only when
+    // its part changes.
+    val body by remember { derivedStateOf { currentState().body() } }
+    val isRefreshing by remember { derivedStateOf { currentState().isRefreshing } }
+    val errorMessage by remember { derivedStateOf { currentState().errorMessage.orEmpty() } }
+    val content by remember { derivedStateOf { LibraryContent(currentState()) } }
     var query by rememberSaveable { mutableStateOf("") }
     // Scroll-to-top requests per tab: a title tap scrolls the tab on screen, a search every tab.
     // Saved, like the tabs' own record of the last request they handled (see [ScrollToTopOnRequest]).
@@ -157,14 +171,14 @@ fun LibraryScreen(
             if (tab == null || tab.ordinal == index) count + 1 else count
         }
     }
-    val focus = LocalFocusManager.current
     // Saved, so a selection survives rotation, folding, and a trip to Now Playing and back.
     var selectionTab by rememberSaveable { mutableStateOf<LibraryTab?>(null) }
     var selectedIds by rememberSaveable(stateSaver = SelectedIdsSaver) { mutableStateOf(emptySet<String>()) }
-    val selectedTracks = when (selectionTab) {
-        LibraryTab.Songs -> state.tracks.filter { it.id in selectedIds }
-        LibraryTab.Albums -> state.albums.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
-        LibraryTab.Artists -> state.artists.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
+    // Looked up when an action needs them, rather than on every recomposition.
+    fun selectedTracks(): List<Track> = when (selectionTab) {
+        LibraryTab.Songs -> content.tracks.filter { it.id in selectedIds }
+        LibraryTab.Albums -> content.albums.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
+        LibraryTab.Artists -> content.artists.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
         null -> emptyList()
     }
     val selectionActive = selectedIds.isNotEmpty()
@@ -179,21 +193,22 @@ fun LibraryScreen(
         selectedIds = updated
     }
     BackHandler(enabled = selectionActive, onBack = ::clearSelection)
-    // After a rescan, drops what the library no longer has. Runs on the first composition too, but
+    // After a rescan, drops what the library no longer has. Runs for the first library too, but
     // then (a restored selection) finds nothing to drop; nothing is dropped while still loading.
-    LaunchedEffect(state.library, state.isLoading) {
-        val library = state.library
-        if (state.isLoading || selectedIds.isEmpty()) return@LaunchedEffect
-        val inLibrary: (String) -> Boolean = when (selectionTab) {
-            LibraryTab.Songs -> library.tracks.mapTo(HashSet()) { it.id }::contains
-            LibraryTab.Albums -> { id -> library.album(id) != null }
-            LibraryTab.Artists -> { id -> library.artist(id) != null }
-            null -> { _ -> false }
-        }
-        val kept = selectedIds.filterTo(LinkedHashSet(), inLibrary)
-        if (kept.size != selectedIds.size) {
-            selectedIds = kept
-            if (kept.isEmpty()) selectionTab = null
+    LaunchedEffect(Unit) {
+        snapshotFlow { currentState().takeUnless { it.isLoading }?.library }.filterNotNull().collect { library ->
+            if (selectedIds.isEmpty()) return@collect
+            val inLibrary: (String) -> Boolean = when (selectionTab) {
+                LibraryTab.Songs -> library.tracks.mapTo(HashSet()) { it.id }::contains
+                LibraryTab.Albums -> { id -> library.album(id) != null }
+                LibraryTab.Artists -> { id -> library.artist(id) != null }
+                null -> { _ -> false }
+            }
+            val kept = selectedIds.filterTo(LinkedHashSet(), inLibrary)
+            if (kept.size != selectedIds.size) {
+                selectedIds = kept
+                if (kept.isEmpty()) selectionTab = null
+            }
         }
     }
     // Side insets (navigation bar or camera cutout in landscape) for everything; the top bar
@@ -213,8 +228,8 @@ fun LibraryScreen(
             actions = {
                 if (selectionActive) {
                     LibrarySelectionActions(
-                        onQueue = { onQueueSelected(selectedTracks); clearSelection() },
-                        onPlay = { onPlaySelected(selectedTracks); clearSelection() },
+                        onQueue = { onQueueSelected(selectedTracks()); clearSelection() },
+                        onPlay = { onPlaySelected(selectedTracks()); clearSelection() },
                         onClear = ::clearSelection,
                     )
                 } else {
@@ -227,24 +242,11 @@ fun LibraryScreen(
         )
         // A rescan's progress bar slides in under the top bar and away again when done.
         AnimatedVisibility(
-            visible = state.isRefreshing,
+            visible = isRefreshing,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            val progress = state.scanProgress?.fraction()
-            if (progress != null) {
-                val shown by animateFloatAsState(progress, label = "refreshProgress")
-                LinearProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-        }
-        val body = when {
-            state.folderName == null && !state.isLoading -> LibraryBody.NoFolder
-            state.isLoading -> LibraryBody.Loading
-            state.errorMessage != null -> LibraryBody.Error
-            state.tracks.isEmpty() -> LibraryBody.NoTracks
-            else -> LibraryBody.Tabs
+            RefreshProgress { currentState().scanProgress }
         }
         // Switching between "loading", the tabs, errors... fades instead of cutting.
         AnimatedContent(
@@ -256,76 +258,178 @@ fun LibraryScreen(
             val fill = Modifier.fillMaxSize()
             when (shownBody) {
                 LibraryBody.NoFolder -> EmptyFolderState(onChooseFolder, fill, contentPadding)
-                LibraryBody.Loading -> LoadingState(state.scanProgress, fill, contentPadding)
-                LibraryBody.Error ->
-                    ErrorState(state.errorMessage.orEmpty(), onRescan, onChooseFolder, fill, contentPadding)
+                LibraryBody.Loading -> LoadingState({ currentState().scanProgress }, fill, contentPadding)
+                LibraryBody.Error -> ErrorState(errorMessage, onRescan, onChooseFolder, fill, contentPadding)
                 LibraryBody.NoTracks -> NoTracksState(onChooseFolder, fill, contentPadding)
-                LibraryBody.Tabs -> Column(fill) {
-                    val entries = remember(state.tracks, state.albums, state.artists) {
-                        LibraryEntries(state.tracks, state.albums, state.artists)
-                    }
-                    val searchTerm = query.trim()
-                    val filtered by produceState(entries, entries, searchTerm) {
-                        value = if (searchTerm.isEmpty()) entries else withContext(Dispatchers.Default) {
-                            entries.search(searchTerm)
-                        }
-                    }
-                    val visible = if (searchTerm.isEmpty()) entries else filtered
-                    LaunchedEffect(pagerState.currentPage) {
-                        if (selectionTab != null && LibraryTab.entries[pagerState.currentPage] != selectionTab) clearSelection()
-                    }
-                    LibrarySearchField(
-                        query = query,
-                        onQueryChange = {
-                            query = it
-                            clearSelection()
-                            requestTopScroll(null)
-                        },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    )
-                    if (!tabsAtBottom) LibraryTabRow(pagerState)
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        key = { LibraryTab.entries[it].name },
-                    ) { page ->
-                        when (LibraryTab.entries[page]) {
-                            LibraryTab.Songs -> SongsTab(
-                                state = state,
-                                tracks = visible.tracks,
-                                currentTrackId = currentTrackId,
-                                onRescan = onRescan,
-                                onTrackClick = { index ->
-                                    focus.clearFocus()
-                                    onTrackClick(visible.tracks, index)
-                                },
-                                onTrackSwipe = onTrackSwipe,
-                                trackSwipeLeftAction = trackSwipeLeftAction,
-                                trackSwipeRightAction = trackSwipeRightAction,
-                                onShufflePlay = { focus.clearFocus(); onShufflePlay(visible.tracks) },
-                                onSortChange = onSongSortChange,
-                                contentPadding = contentPadding,
-                                topScrollRequest = topScrollRequests[LibraryTab.Songs.ordinal],
-                                selectionMode = selectionTab == LibraryTab.Songs,
-                                selectedIds = selectedIds,
-                                onToggleSelection = { toggleSelection(LibraryTab.Songs, it) },
-                            )
-                            LibraryTab.Albums -> AlbumsTab(
-                                state, visible.albums, { focus.clearFocus(); onAlbumClick(it) },
-                                { focus.clearFocus(); onShuffleAlbums(visible.albums) }, onAlbumSortChange,
-                                contentPadding, topScrollRequests[LibraryTab.Albums.ordinal], selectionTab == LibraryTab.Albums, selectedIds,
-                                { toggleSelection(LibraryTab.Albums, it) },
-                            )
-                            LibraryTab.Artists -> ArtistsTab(
-                                state, visible.artists, { focus.clearFocus(); onArtistClick(it) }, onArtistSortChange,
-                                contentPadding, topScrollRequests[LibraryTab.Artists.ordinal], selectionTab == LibraryTab.Artists, selectedIds,
-                                { toggleSelection(LibraryTab.Artists, it) },
-                            )
-                        }
-                    }
-                }
+                LibraryBody.Tabs -> LibraryTabs(
+                    content = content,
+                    isRefreshing = isRefreshing,
+                    currentTrackId = currentTrackId,
+                    query = query,
+                    onQueryChange = {
+                        query = it
+                        clearSelection()
+                        requestTopScroll(null)
+                    },
+                    pagerState = pagerState,
+                    tabsAtBottom = tabsAtBottom,
+                    topScrollRequests = topScrollRequests,
+                    selectionTab = selectionTab,
+                    selectedIds = selectedIds,
+                    onToggleSelection = ::toggleSelection,
+                    onClearSelection = ::clearSelection,
+                    onRescan = onRescan,
+                    onTrackClick = onTrackClick,
+                    onShufflePlay = onShufflePlay,
+                    onShuffleAlbums = onShuffleAlbums,
+                    onAlbumClick = onAlbumClick,
+                    onArtistClick = onArtistClick,
+                    onSongSortChange = onSongSortChange,
+                    onAlbumSortChange = onAlbumSortChange,
+                    onArtistSortChange = onArtistSortChange,
+                    onTrackSwipe = onTrackSwipe,
+                    trackSwipeLeftAction = trackSwipeLeftAction,
+                    trackSwipeRightAction = trackSwipeRightAction,
+                    contentPadding = contentPadding,
+                    modifier = fill,
+                )
             }
         }
+    }
+}
+
+/** What the tabs list: everything in [LibraryUiState] but the scan's status and progress. */
+private data class LibraryContent(
+    val library: MusicLibrary,
+    val tracks: List<Track>,
+    val albums: List<Album>,
+    val artists: List<Artist>,
+    val songSort: SortOrder<SongSortKey>,
+    val albumSort: SortOrder<AlbumSortKey>,
+    val artistSort: SortOrder<ArtistSortKey>,
+    val songSections: AlphabetSections<Track>,
+    val albumSections: AlphabetSections<Album>,
+    val artistSections: AlphabetSections<Artist>,
+) {
+    constructor(state: LibraryUiState) : this(
+        state.library, state.tracks, state.albums, state.artists, state.songSort, state.albumSort, state.artistSort,
+        state.songSections, state.albumSections, state.artistSections,
+    )
+}
+
+private fun LibraryUiState.body() = when {
+    folderName == null && !isLoading -> LibraryBody.NoFolder
+    isLoading -> LibraryBody.Loading
+    errorMessage != null -> LibraryBody.Error
+    tracks.isEmpty() -> LibraryBody.NoTracks
+    else -> LibraryBody.Tabs
+}
+
+/** The search field, the tabs and their pages. */
+@Composable
+private fun LibraryTabs(
+    content: LibraryContent,
+    isRefreshing: Boolean,
+    currentTrackId: () -> String?,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    pagerState: PagerState,
+    tabsAtBottom: Boolean,
+    topScrollRequests: List<Int>,
+    selectionTab: LibraryTab?,
+    selectedIds: Set<String>,
+    onToggleSelection: (LibraryTab, String) -> Unit,
+    onClearSelection: () -> Unit,
+    onRescan: () -> Unit,
+    onTrackClick: (tracks: List<Track>, index: Int) -> Unit,
+    onShufflePlay: (List<Track>) -> Unit,
+    onShuffleAlbums: (List<Album>) -> Unit,
+    onAlbumClick: (Album) -> Unit,
+    onArtistClick: (Artist) -> Unit,
+    onSongSortChange: (SortOrder<SongSortKey>) -> Unit,
+    onAlbumSortChange: (SortOrder<AlbumSortKey>) -> Unit,
+    onArtistSortChange: (SortOrder<ArtistSortKey>) -> Unit,
+    onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
+    trackSwipeLeftAction: PlayerGestureAction,
+    trackSwipeRightAction: PlayerGestureAction,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val focus = LocalFocusManager.current
+    Column(modifier) {
+        val entries = remember(content.tracks, content.albums, content.artists) {
+            LibraryEntries(content.tracks, content.albums, content.artists)
+        }
+        val searchTerm = query.trim()
+        val filtered by produceState(entries, entries, searchTerm) {
+            value = if (searchTerm.isEmpty()) entries else withContext(Dispatchers.Default) {
+                entries.search(searchTerm)
+            }
+        }
+        val visible = if (searchTerm.isEmpty()) entries else filtered
+        LaunchedEffect(pagerState.currentPage) {
+            if (selectionTab != null && LibraryTab.entries[pagerState.currentPage] != selectionTab) onClearSelection()
+        }
+        LibrarySearchField(
+            query = query,
+            onQueryChange = onQueryChange,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        if (!tabsAtBottom) LibraryTabRow(pagerState)
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            key = { LibraryTab.entries[it].name },
+        ) { page ->
+            when (LibraryTab.entries[page]) {
+                LibraryTab.Songs -> SongsTab(
+                    tracks = visible.tracks,
+                    library = content.library,
+                    sections = content.songSections,
+                    sort = content.songSort,
+                    isRefreshing = isRefreshing,
+                    currentTrackId = currentTrackId,
+                    onRescan = onRescan,
+                    onTrackClick = { index ->
+                        focus.clearFocus()
+                        onTrackClick(visible.tracks, index)
+                    },
+                    onTrackSwipe = onTrackSwipe,
+                    trackSwipeLeftAction = trackSwipeLeftAction,
+                    trackSwipeRightAction = trackSwipeRightAction,
+                    onShufflePlay = { focus.clearFocus(); onShufflePlay(visible.tracks) },
+                    onSortChange = onSongSortChange,
+                    contentPadding = contentPadding,
+                    topScrollRequest = topScrollRequests[LibraryTab.Songs.ordinal],
+                    selectionMode = selectionTab == LibraryTab.Songs,
+                    selectedIds = selectedIds,
+                    onToggleSelection = { onToggleSelection(LibraryTab.Songs, it) },
+                )
+                LibraryTab.Albums -> AlbumsTab(
+                    visible.albums, content.albumSections, content.albumSort, { focus.clearFocus(); onAlbumClick(it) },
+                    { focus.clearFocus(); onShuffleAlbums(visible.albums) }, onAlbumSortChange,
+                    contentPadding, topScrollRequests[LibraryTab.Albums.ordinal], selectionTab == LibraryTab.Albums, selectedIds,
+                    { onToggleSelection(LibraryTab.Albums, it) },
+                )
+                LibraryTab.Artists -> ArtistsTab(
+                    visible.artists, content.artistSections, content.artistSort, { focus.clearFocus(); onArtistClick(it) }, onArtistSortChange,
+                    contentPadding, topScrollRequests[LibraryTab.Artists.ordinal], selectionTab == LibraryTab.Artists, selectedIds,
+                    { onToggleSelection(LibraryTab.Artists, it) },
+                )
+            }
+        }
+    }
+}
+
+/** The determinate progress of a rescan once its size is known; the only part a scan's progress recomposes. */
+@Composable
+private fun RefreshProgress(progress: () -> ScanProgress?) {
+    val fraction = progress()?.fraction()
+    if (fraction != null) {
+        val shown by animateFloatAsState(fraction, label = "refreshProgress")
+        LinearProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth())
+    } else {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -375,11 +479,12 @@ private fun EmptyFolderState(
 
 @Composable
 private fun LoadingState(
-    progress: ScanProgress?,
+    scanProgress: () -> ScanProgress?,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     CenteredMessage(modifier, contentPadding) {
+        val progress = scanProgress()
         val fraction = progress?.fraction()
         if (fraction != null) {
             val shown by animateFloatAsState(fraction, label = "scanProgress")
@@ -472,9 +577,14 @@ fun LibraryTabRow(pagerState: PagerState, modifier: Modifier = Modifier) {
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 private fun SongsTab(
-    state: LibraryUiState,
     tracks: List<Track>,
-    currentTrackId: String?,
+    library: MusicLibrary,
+    /** The alphabet rail of the whole library's songs, in [sort] order. */
+    sections: AlphabetSections<Track>,
+    sort: SortOrder<SongSortKey>,
+    isRefreshing: Boolean,
+    /** Read by each row, so a song change recomposes only the rows, not the tab. */
+    currentTrackId: () -> String?,
     onRescan: () -> Unit,
     onTrackClick: (Int) -> Unit,
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
@@ -490,7 +600,7 @@ private fun SongsTab(
 ) {
     val listState = rememberLazyListState()
     ScrollToTopOnRequest(topScrollRequest) { listState.animateScrollToItem(0) }
-    val sortKey = state.songSort.key
+    val sortKey = sort.key
     val layoutDirection = LocalLayoutDirection.current
     val showShuffle = tracks.isNotEmpty() && !selectionMode
     val listPadding = if (showShuffle) PaddingValues(
@@ -503,34 +613,33 @@ private fun SongsTab(
     IndexedLibraryTab(
         entries = tracks,
         preview = scrollPreview(sortKey),
-        alphabetSections = state.songSections,
-        reverseAlphabet = state.songSort.reversed,
+        alphabetSections = sections,
+        reverseAlphabet = sort.reversed,
         onJump = { listState.scrollToItem(it) },
         target = rememberFastScrollTarget(listState),
         scrollbarPadding = listPadding,
         alphabetBottomPadding = contentPadding.calculateBottomPadding(),
     ) {
-        PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRescan, modifier = Modifier.fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRescan, modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listPadding) {
                 item(key = "header", contentType = "header") {
                     LibraryHeader(trackCount = tracks.size) {
-                        SortButton(state.songSort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
+                        SortButton(sort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
                     }
                 }
                 itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
                     Column(Modifier.animateItem()) {
                         TrackRow(
                             track = track,
-                            isCurrent = track.id == currentTrackId,
+                            isCurrent = track.id == currentTrackId(),
                             onClick = { if (selectionMode) onToggleSelection(track.id) else onTrackClick(index) },
                             onLongClick = { onToggleSelection(track.id) },
-                            onSwipeLeft = trackSwipeLeftAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
-                            onSwipeRight = trackSwipeRightAction.takeUnless { it == PlayerGestureAction.None }?.let { action -> { onTrackSwipe(track, action) } },
-                            selected = track.id in selectedIds,
-                            selectionMode = selectionMode,
+                            onSwipe = { action -> onTrackSwipe(track, action) },
                             swipeLeftAction = trackSwipeLeftAction,
                             swipeRightAction = trackSwipeRightAction,
-                            artwork = state.library.albumOf(track)?.artwork ?: track.artwork,
+                            selected = track.id in selectedIds,
+                            selectionMode = selectionMode,
+                            artwork = library.albumOf(track)?.artwork ?: track.artwork,
                         )
                         if (index < tracks.lastIndex) {
                             HorizontalDivider(Modifier.padding(start = 72.dp), thickness = 0.5.dp)
@@ -550,8 +659,10 @@ private fun SongsTab(
 
 @Composable
 private fun AlbumsTab(
-    state: LibraryUiState,
     albums: List<Album>,
+    /** The alphabet rail of the whole library's albums, in [sort] order. */
+    sections: AlphabetSections<Album>,
+    sort: SortOrder<AlbumSortKey>,
     onAlbumClick: (Album) -> Unit,
     onShuffleAlbums: () -> Unit,
     onSortChange: (SortOrder<AlbumSortKey>) -> Unit,
@@ -563,15 +674,15 @@ private fun AlbumsTab(
 ) {
     val gridState = rememberLazyGridState()
     ScrollToTopOnRequest(topScrollRequest) { gridState.animateScrollToItem(0) }
-    val sortKey = state.albumSort.key
+    val sortKey = sort.key
     val showShuffle = albums.isNotEmpty() && !selectionMode
     // Like the Songs tab: room below the last row for the shuffle button.
     val bottomPadding = contentPadding.calculateBottomPadding() + if (showShuffle) 64.dp else 0.dp
     IndexedLibraryTab(
         entries = albums,
         preview = scrollPreview(sortKey),
-        alphabetSections = state.albumSections,
-        reverseAlphabet = state.albumSort.reversed,
+        alphabetSections = sections,
+        reverseAlphabet = sort.reversed,
         onJump = { gridState.scrollToItem(it) },
         target = rememberFastScrollTarget(gridState),
         scrollbarPadding = PaddingValues(bottom = bottomPadding),
@@ -593,7 +704,7 @@ private fun AlbumsTab(
                         count = pluralStringResource(R.plurals.library_album_count, albums.size, albums.size),
                         modifier = Modifier.padding(start = 8.dp),
                     ) {
-                        SortButton(state.albumSort, AlbumSortKey.entries, { sortLabel(it) }, onSortChange)
+                        SortButton(sort, AlbumSortKey.entries, { sortLabel(it) }, onSortChange)
                     }
                 }
                 items(albums, key = { it.id }, contentType = { "album" }) { album ->
@@ -619,8 +730,10 @@ private fun AlbumsTab(
 
 @Composable
 private fun ArtistsTab(
-    state: LibraryUiState,
     artists: List<Artist>,
+    /** The alphabet rail of the whole library's artists, in [sort] order. */
+    sections: AlphabetSections<Artist>,
+    sort: SortOrder<ArtistSortKey>,
     onArtistClick: (Artist) -> Unit,
     onSortChange: (SortOrder<ArtistSortKey>) -> Unit,
     contentPadding: PaddingValues,
@@ -631,12 +744,12 @@ private fun ArtistsTab(
 ) {
     val listState = rememberLazyListState()
     ScrollToTopOnRequest(topScrollRequest) { listState.animateScrollToItem(0) }
-    val sortKey = state.artistSort.key
+    val sortKey = sort.key
     IndexedLibraryTab(
         entries = artists,
         preview = scrollPreview(sortKey),
-        alphabetSections = state.artistSections,
-        reverseAlphabet = state.artistSort.reversed,
+        alphabetSections = sections,
+        reverseAlphabet = sort.reversed,
         onJump = { listState.scrollToItem(it) },
         target = rememberFastScrollTarget(listState),
         scrollbarPadding = contentPadding,
@@ -647,7 +760,7 @@ private fun ArtistsTab(
                     count = pluralStringResource(R.plurals.library_artist_count, artists.size, artists.size),
                     modifier = Modifier.padding(start = 16.dp),
                 ) {
-                    SortButton(state.artistSort, ArtistSortKey.entries, { sortLabel(it) }, onSortChange)
+                    SortButton(sort, ArtistSortKey.entries, { sortLabel(it) }, onSortChange)
                 }
             }
             items(artists, key = { it.id }, contentType = { "artist" }) { artist ->
@@ -834,7 +947,7 @@ private val previewState = MusicLibrary(previewTracks).let { library ->
 @Composable
 private fun PreviewLibrary(state: LibraryUiState) {
     PbmTheme {
-        LibraryScreen(state, "2", {}, {}, { _, _ -> }, {}, Modifier.fillMaxSize())
+        LibraryScreen({ state }, { "2" }, {}, {}, { _, _ -> }, {}, Modifier.fillMaxSize())
     }
 }
 

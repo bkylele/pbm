@@ -285,6 +285,7 @@ ui/
                          ArtworkLoader (Coil setup for ArtworkSource, small
                          copies of embedded pictures on disk),
                          FastScrollbar (for any LazyColumn / LazyVerticalGrid),
+                         ListRow (a plain list row, for long lists),
                          ArtworkColor (a cover's main color), Motion (shared
                          easings, press feedback, smooth playback position),
                          formatDuration
@@ -360,6 +361,13 @@ position.
 `LibraryViewModel` keeps the scanned songs and the sort orders as its input and
 derives everything the screens show from them: grouping and sorting run on a
 background thread, and only again when the songs or a sort order change.
+
+That state changes with every file a scan reads, so `MusicApp` never reads it
+directly: it passes lambdas (`LibraryScreen(state = { … })`) or values derived
+from it, and the navigation graph captures only states and remembered callbacks.
+Pass new library or player values the same way, or every scan step recomposes
+the app and rebuilds the graph. List rows use `ListRow` instead of Material's
+clickable `ListItem`, which sets up eight animations per row.
 
 ## Tests
 
@@ -444,6 +452,11 @@ background thread, and only again when the songs or a sort order change.
   thumb keeps its gap in the track. `PlayerViewModelTest` checks that ticks
   reach only the position flow and run only while it is collected;
   `PlayerGesturesTest` that "previous" reads the live position.
+- `MusicAppRecompositionTest` counts composable runs (`CompositionCounter`) in the
+  whole app: scan progress runs only the progress line, a song change only the
+  rows it touches, and changing a setting doesn't rebuild the navigation graph.
+  `TrackRowCostTest` scrolls through 3,000 songs: a row runs at most 36
+  composable functions, and only the playing row animates.
 - `AlbumShuffleTest`, `AlbumShuffleButtonTest`: the Albums tab's **Shuffle**
   sits where the Songs tab's does, shuffles the albums a search leaves, keeps
   the last albums clear of it and hides while selecting; albums come in a
@@ -511,10 +524,12 @@ code to change.
 
 Reported on a phone with a 2000+ song library.
 
-- [ ] **Scrolling the song list lags badly with 2000+ songs.**
-  Measure on a release (minified) build first: debug builds of Compose apps
-  are much slower than what users get. Start here: `LibraryScreen`'s
-  `SongsTab` and `TrackRow`.
+- [x] **Scrolling the song list lags badly with 2000+ songs.** Every row set up
+  Material's eight `ListItem` animations and two of our own. Rows are now plain
+  (`ListRow`), and only the playing row animates: scrolling through 3,000 songs
+  runs 30 composable functions per row instead of 66, allocates 196 KB instead
+  of 382 KB, and takes 1.8 ms instead of 2.4 ms (JVM, debug). Check on the
+  device with a release build (item 39).
 - [x] **Album art loads slowly at this scale.** Art is loaded and cached by
   Coil, folder images are used when present, songs of one album share one
   image, and at most four files are opened at once. Small copies (640 px) of
@@ -656,15 +671,16 @@ Each is independent.
   5 s of playback, Now Playing went from 8,317 composable runs to 160, the
   queue and mini player from 2,890 and 520 to none. The seek bar draws every
   frame of its glide but recomposes once a second (it was 60 times a second).
-- [ ] **Recompose less on library changes.** Each library state emission
-  (once per file read during a scan) rebuilds the navigation graph and
-  recomposes the visible rows; every song row sets up color and visibility animations only
-  the playing row needs. Start here: `MusicApp`, `LibraryScreen`, `TrackRow`.
-- [ ] **Simplify.** Shared row-swipe wiring for `TrackRow`'s three callers
-  (and its fling threshold: use `flingVelocityPx()`); one helper for the album
-  and artist pages' play/shuffle/queue callbacks. Done: dropped
-  `PlayerUiState.artworkUri`, deleted unused gesture helpers, and shared one
-  fling threshold, easing (`Emphasized`) and play/pause icon.
+- [x] **Recompose less on library changes.** Each file read during a scan
+  rebuilt the navigation graph and recomposed the visible rows. Over 30 progress
+  updates, the graph, the library screen and the song list went from 30 runs
+  each to none, and song rows from 300 to none. A song change no longer runs the
+  library screen, and a setting no longer rebuilds the graph.
+- [x] **Simplify.** One row-swipe callback for `TrackRow`'s three callers and
+  one helper for the album and artist pages' play/shuffle/queue callbacks;
+  before that, dropped `PlayerUiState.artworkUri`, deleted unused gesture
+  helpers, and shared one fling threshold, easing (`Emphasized`) and play/pause
+  icon.
 - [x] **Holding the visible fast-scroll thumb** fast-scrolls. A hold on the
   strip beside the thumb still selects the song under it.
 
@@ -679,7 +695,7 @@ Each is independent.
   (items 22–24), tabletop posture on a foldable (item 25), closing from
   recents (item 26), the unfolded player and queue (item 27), and the fixes
   from the code review (items 28–35), and opening the app with a song
-  missing (item 37).
+  missing (item 37), covers after a restart (item 38) and scrolling (item 39).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears the one remaining lint warning.
   Start here: `app/build.gradle.kts`.
@@ -821,3 +837,6 @@ Each is independent.
     close the app from recents, reopen it and scroll again: the covers now
     appear at once. Change a song's embedded cover on a computer and refresh:
     the new cover shows. Covers on Now Playing stay sharp.
+39. On a release build with 2,000+ songs, fling through Songs, also while a
+    refresh runs: it stays smooth. The playing song's title is colored and
+    marked, and the mark moves to the next song when you skip.

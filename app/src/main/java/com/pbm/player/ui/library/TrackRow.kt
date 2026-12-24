@@ -2,7 +2,9 @@ package com.pbm.player.ui.library
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,9 +33,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,20 +49,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import com.pbm.player.R
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.ListRow
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.formatDuration
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
+import com.pbm.player.ui.player.flingVelocityPx
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -87,11 +85,14 @@ fun TrackRow(
     subtitle: String = defaultSubtitle(track),
     /** What [Artwork] shows. Lists pass the album's artwork so one album's songs share one image. */
     artwork: Any? = track.artwork,
-    onSwipeLeft: (() -> Unit)? = null,
-    onSwipeRight: (() -> Unit)? = null,
-    selected: Boolean = false,
+    /**
+     * Does what a swipe asks: [swipeLeftAction] or [swipeRightAction]. Null turns both swipes
+     * off, and an action of [PlayerGestureAction.None] turns off its swipe.
+     */
+    onSwipe: ((PlayerGestureAction) -> Unit)? = null,
     swipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
     swipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
+    selected: Boolean = false,
     selectionMode: Boolean = false,
     leadingContent: @Composable () -> Unit = {
         Artwork(
@@ -99,60 +100,104 @@ fun TrackRow(
             modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
         )
     },
-    trailingContent: @Composable () -> Unit = {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            // The "now playing" mark grows in and out rather than popping.
-            AnimatedVisibility(
-                visible = isCurrent,
-                enter = scaleIn() + fadeIn(),
-                exit = scaleOut() + fadeOut(),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = stringResource(R.string.library_now_playing),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            if (track.durationMs > 0) {
-                Text(
-                    text = formatDuration(track.durationMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    },
+    /** What follows the text; null shows the "now playing" mark and the duration. */
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
-    val titleColor by animateColorAsState(
-        targetValue = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        animationSpec = tween(MOTION_MEDIUM),
-        label = "titleColor",
-    )
+    val nowPlaying = rememberNowPlayingStates(track.id, isCurrent)
     key(track.id) {
         SwipeableTrackRow(
             modifier = modifier,
-            onSwipeLeft = onSwipeLeft,
-            onSwipeRight = onSwipeRight,
+            onSwipeLeft = onSwipe?.takeIf { swipeLeftAction != PlayerGestureAction.None }?.let { swipe -> { swipe(swipeLeftAction) } },
+            onSwipeRight = onSwipe?.takeIf { swipeRightAction != PlayerGestureAction.None }?.let { swipe -> { swipe(swipeRightAction) } },
             swipeLeftAction = swipeLeftAction,
             swipeRightAction = swipeRightAction,
             selectionMode = selectionMode,
         ) { swipeModifier ->
-            ListItem(
+            ListRow(
+                title = track.title,
+                subtitle = subtitle,
                 onClick = onClick,
                 onLongClick = onLongClick,
-                shapes = TrackRowShapes,
-                colors = ListItemDefaults.colors(
-                    containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                ),
+                selected = selected,
+                titleColor = titleColor(nowPlaying?.title),
                 modifier = swipeModifier,
-                leadingContent = leadingContent,
-                supportingContent = { Text(text = subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingContent = trailingContent,
-            ) { Text(text = track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = titleColor) }
+                trailing = trailingContent ?: { NowPlayingMarkAndDuration(track, nowPlaying?.mark) },
+                leading = leadingContent,
+            )
+        }
+    }
+}
+
+/**
+ * The "now playing" look of a row, its title color and mark, each as a transition from not
+ * current (false) to current (true). Only rows that are or have been the current song have one,
+ * so only the playing row and the one that stopped animate; the thousands of other rows a fling
+ * composes get plain values instead of an animation each.
+ */
+private class NowPlayingStates(initiallyCurrent: Boolean) {
+    val title = MutableTransitionState(initiallyCurrent)
+    val mark = MutableTransitionState(initiallyCurrent)
+
+    fun aimAt(isCurrent: Boolean) {
+        title.targetState = isCurrent
+        mark.targetState = isCurrent
+    }
+}
+
+/** Per row: its [NowPlayingStates], made the first time the row is the current song. */
+private class RowMemory {
+    private var composed = false
+    private var states: NowPlayingStates? = null
+
+    /** The states aimed at [isCurrent], or null while the row has never been current. */
+    fun nowPlaying(isCurrent: Boolean): NowPlayingStates? {
+        // A row that is current from its first composition shows so at once; one that becomes
+        // current later animates in.
+        if (states == null && isCurrent) states = NowPlayingStates(initiallyCurrent = !composed)
+        composed = true
+        return states?.apply { aimAt(isCurrent) }
+    }
+}
+
+@Composable
+private fun rememberNowPlayingStates(trackId: String, isCurrent: Boolean): NowPlayingStates? =
+    remember(trackId) { RowMemory() }.nowPlaying(isCurrent)
+
+/** The title's color: animated between the two looks while [nowPlaying] is given, else the plain one. */
+@Composable
+private fun titleColor(nowPlaying: MutableTransitionState<Boolean>?): Color {
+    val plain = MaterialTheme.colorScheme.onSurface
+    if (nowPlaying == null) return plain
+    val color by rememberTransition(nowPlaying, label = "titleColor")
+        .animateColor({ tween(MOTION_MEDIUM) }, label = "titleColor") { current -> if (current) MaterialTheme.colorScheme.primary else plain }
+    return color
+}
+
+/** The "now playing" mark, which grows in and out rather than popping, and the song's duration. */
+@Composable
+private fun NowPlayingMarkAndDuration(track: Track, nowPlaying: MutableTransitionState<Boolean>?) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (nowPlaying != null) AnimatedVisibility(
+            visibleState = nowPlaying,
+            enter = scaleIn() + fadeIn(),
+            exit = scaleOut() + fadeOut(),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.GraphicEq,
+                contentDescription = stringResource(R.string.library_now_playing),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        if (track.durationMs > 0) {
+            Text(
+                text = formatDuration(track.durationMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -178,7 +223,7 @@ internal fun SwipeableTrackRow(
     val scope = rememberCoroutineScope()
     var widthPx by remember { mutableIntStateOf(0) }
     val swipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
-    val flingThreshold = with(LocalDensity.current) { 800.dp.toPx() }
+    val flingThreshold = flingVelocityPx()
     val leftEnabled = !selectionMode && onSwipeLeft != null
     val rightEnabled = !selectionMode && onSwipeRight != null
     val canSwipe = leftEnabled || rightEnabled
@@ -227,15 +272,6 @@ internal fun SwipeableTrackRow(
         )
     }
 }
-
-private val TrackRowShapes = ListItemShapes(
-    shape = RectangleShape,
-    selectedShape = RectangleShape,
-    pressedShape = RectangleShape,
-    focusedShape = RectangleShape,
-    hoveredShape = RectangleShape,
-    draggedShape = RectangleShape,
-)
 
 @Composable
 private fun SwipeActionReveal(action: PlayerGestureAction, activated: Boolean, alignEnd: Boolean = false) {

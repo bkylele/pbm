@@ -123,7 +123,7 @@ class FastScrollTouchThroughTest {
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 LibraryScreen(
-                    state, null, {}, {}, { _, index -> played = index }, {},
+                    { state }, { null }, {}, {}, { _, index -> played = index }, {},
                     onAlbumClick = { openedAlbum = it },
                     onTrackSwipe = { track, action -> swipes += track.id to action },
                 )

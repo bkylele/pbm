@@ -226,7 +226,7 @@ class LibraryFastScrollTest {
                 val pagerState = rememberPagerState { LibraryTab.entries.size }
                 Column {
                     LibraryScreen(
-                        state, null, {}, {}, { _, _ -> }, {},
+                        { state }, { null }, {}, {}, { _, _ -> }, {},
                         modifier = Modifier.weight(1f),
                         onSongSortChange = { songOrder = it },
                         onAlbumSortChange = { albumOrder = it },

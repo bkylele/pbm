@@ -66,7 +66,7 @@ class AlphabetRailTest {
             artists = library.artists,
             songSections = songSections,
         )
-        compose.setContent { PbmTheme { LibraryScreen(state, null, {}, {}, { _, _ -> }, {}) } }
+        compose.setContent { PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}) } }
     }
 
     private fun railActions() = compose.onAllNodesWithTag(ALPHABET_INDEX_TAG).filterToOne(inCurrentTab)
