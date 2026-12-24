@@ -24,3 +24,17 @@ known bugs are in the README's TODO section.
 - **Is a baseline profile worth it?** It could make the first launch and first
   scroll after an install or update smoother. Making and measuring one needs a
   phone or emulator.
+- **Which player styles, and which is the default?** The request left it open, so
+  there are ten cover shapes, nine skip animations, seven seek bars and four
+  backgrounds, all chosen separately. The player looks and moves as before
+  until something else is picked. Ready-made combinations ("Turntable",
+  "Card table") would be a small addition if picking four things is too much.
+- **Should the mini player follow the style too?** It keeps its square cover and
+  straight progress line: at that size most of the styles can't be made out.
+- **Is it all right that some shapes crop the cover?** A cassette's label shows
+  a bit more than half of its height, and round shapes cut the corners, so a
+  title printed there can be cut off. That is how the real things look; showing
+  the whole cover would leave a small square on a big label.
+- **How much battery do the moving styles use?** They draw only while music
+  plays and the player is on screen, but how much that costs can only be
+  measured on a phone (step 44 of the README's checklist).

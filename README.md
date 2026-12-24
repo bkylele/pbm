@@ -6,7 +6,10 @@ Functionality comes first; the code is split so every part of the UI and the
 player can be extended or replaced on its own.
 
 Design references: Booming Music (Material You colors), Spotify (floating mini
-player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
+player, now playing layout), YouTube Music (shuffle/play header), RiPlay. Player
+styles: Booming Music and Retro Music Player (themes, squiggly and waveform seek
+bars, carousel), Vinylage (turntable), Apple's Cover Flow, SoundCloud (waveform)
+and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
 
 ## Features
 
@@ -63,6 +66,22 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   buttons give under the finger; the seek bar glides; the fast-scroll bubble grows
   out of the edge and follows the finger. The artwork shows a pause badge until
   playback resumes, then briefly shows a play badge.
+- **Player styles.** **Settings → Appearance → Player style** changes how Now
+  Playing looks and moves. A live preview with your own covers sits on top:
+  swipe it, tap it, or pick a skip animation to see it play. Everything
+  follows the finger, can be interrupted, and stands still when the music is
+  paused or Android's animations are turned off.
+  - *Album cover*: rounded, square, circle, turntable (a spinning record with a
+    tonearm that travels inwards with the song), record sleeve, CD, cassette
+    (the tape moves from one reel to the other), wavy square, cookie,
+    shapeshifter (one shape flowing into the next).
+  - *Skip animation*: slide, card deck (the top card goes to the back), carousel,
+    cover flow, jukebox (discs roll in on a wheel), record crate, flip, cube,
+    vortex.
+  - *Seek bar*: standard, squiggle, waveform (the song's own loudness; it flows
+    from one song's shape into the next), slim, dots, liquid, guitar string.
+  - *Background*: gradient, blurred cover, aurora (drifting lights in the
+    cover's colors), plain.
 - **Crash reports**: if the app crashes or freezes, the next launch offers to
   share a report (error, device details and recent log lines); also under ⋮ in
   the library. If it keeps crashing right after opening, it offers the report
@@ -159,6 +178,11 @@ generated covers (placeholder artwork where a song has none).
 |---|---|---|
 | <img src="docs/screenshots/now_playing.png" width="240"> | <img src="docs/screenshots/now_playing_paused.png" width="240"> | <img src="docs/screenshots/settings_playback.png" width="240"> |
 
+[Player styles](docs/screenshots/player_styles.png): cover shapes, seek bars and
+backgrounds. [Choosing one](docs/screenshots/player_style_settings.png), with the
+live preview on top. [The card deck](docs/screenshots/player_style_card_deck.png),
+frame by frame.
+
 | Queue | Queue selection |
 | --- | --- |
 | <img src="docs/screenshots/queue.png" width="240"> | <img src="docs/screenshots/queue_selection.png" width="240"> |
@@ -249,6 +273,8 @@ data/        where songs come from, and how they are organized
   ArtistRules            how artist tags are read: featuring words, sort prefixes
                          (one value, ready to become settings)
   ArtworkSource          where a picture comes from: an image file or a song's tags
+  Waveform               a song's loudness over time, decoded at a few hundred moments
+                         and kept in the cache folder (waveform seek bar)
   DateAdded              keeps each song's "date added" across rescans
   TrackCache             last scan, for an instant library on launch
   LibraryPreferences     persisted library settings (folder, sort orders)
@@ -280,7 +306,12 @@ ui/
                          SplitNowPlaying (unfolded player | queue panes),
                          QueueSheet, PlayerControls, SeekBar,
                          PlayerGestures (which gesture does what, swipe helpers)
-  settings/              settings screens and persisted player preferences
+  player/style/          how Now Playing looks: PlayerStyle (the four choices),
+                         SkipAnimation (cover poses), CoverLayer, StyledCover and
+                         CoverOutlines (cover shapes), SeekTrack, PlayerBackdrop,
+                         PlayClock (motion while music plays)
+  settings/              settings screens, the player style page with its live
+                         preview, and persisted player preferences
   components/            Artwork (any image model -> picture or placeholder),
                          ArtworkLoader (Coil setup for ArtworkSource, small
                          copies of embedded pictures on disk),
@@ -357,6 +388,31 @@ drawing (`rememberSmoothPosition`, `rememberLivePosition`), so a tick
 recomposes nothing. The seek bar's Material slider moves once a second (its
 value is what TalkBack reads); its track and thumb are drawn at the smooth
 position.
+
+Player styles are drawn, not composed. A `SkipAnimation` is a function from one
+number, a cover's distance from the page being shown, to its `CoverPose` (place,
+turn, size, shade, depth). The finger, a spring or a fling moves that number, so
+one description covers swipes, buttons, "previous" and a change of mind halfway,
+and a spring takes over the finger's speed. Poses are applied while placing the
+cover's layer (`Modifier.coverPlace`). Motion that goes with the music (records,
+waves, lights) reads a `PlayClock` while drawing: it asks for frames only while
+music plays, winds down like a turntable, and stands still when Android's
+animator duration scale is 0 (also when that changes meanwhile) or a full-screen
+queue covers the player. So neither recomposes anything. To add an option, add
+an enum entry and its branch; the settings page lists the entries and draws
+their thumbnails with the same code.
+
+The waveform uses Android's `MediaExtractor` and `MediaCodec`: Media3's own
+extractor for this lives in a separate library, and one more dependency isn't
+worth it for a seek bar. It decodes 320 short moments, about a minute of audio
+at most, instead of the whole song. The decoder is told times that run on
+without gaps (`Moments`): Android's MP3 decoder counts samples from the first
+time it is given and ignores the rest, so with the real times every sound would
+land near the song's start. If a song can't be read, the bar stays a row of
+dots, still seeks, and doesn't try again until the app restarts.
+
+Over the moving backgrounds lies a veil of the surface color, just strong enough
+for text to keep a contrast of 4.5:1 on that cover (`veilFor`).
 
 `LibraryViewModel` keeps the scanned songs and the sort orders as its input and
 derives everything the screens show from them: grouping and sorting run on a
@@ -446,6 +502,32 @@ clickable `ListItem`, which sets up eight animations per row.
   player and queue (portrait or book posture, at least 600 dp), the snap to
   the nearest stop, a fling moving one stop, stepping between the ratios, and
   that **Up Next** only brings a hidden queue back.
+- `SkipAnimationTest`: in every skip animation the current cover rests straight,
+  no cover jumps, covers change places in depth only where they don't overlap,
+  and none is see-through in front of another. `StyledPlayerTest`: swipes skip
+  and spring back in every animation, covers beside the current one show even
+  with swipes turned off, and neither five seconds of playback nor dragging
+  recomposes the moving parts. `PlayClockTest`: motion starts and stops gently,
+  then asks for no frames, and stands still with animations turned off.
+- `SongChangeTest`: when the song changes, the turntable's arm, a cassette's tape,
+  the seek bar's waves and the blurred background go on from where they were, frame
+  by frame; the text's veil is where the text is, also from right to left; and
+  nothing moves behind a full-screen queue.
+- `StyleDrawingTest`: moving outlines stay inside their place and never jump, a
+  waveform flows into the next song's, and text keeps a contrast of 4.5:1 over
+  the moving backgrounds, whatever the cover. `WaveformTest`: levels from
+  samples in every format, sounds in their right place with decoders that count
+  time themselves, songs that can't be read, the cache and its limits
+  (Robolectric can't decode audio, so real files are on the checklist below).
+  `SeekBarGestureTest` seeks in every seek bar style.
+- `PlayerStyleSettingsTest`: styles are saved and restored, an unknown one falls
+  back to the plain player, every option can be reached and picked, and the
+  preview can be swiped and seeked and rests while the app is out of sight.
+  `AppFlowTest` picks a style in the app and finds it on the player, also after
+  a restart.
+- `PlayerStyleRenderTest` and `SkipAnimationRenderTest` draw film strips and
+  contact sheets of every style, light and dark and in every layout, to
+  `app/build/screenshots/styles/`. Look at them after changing a style.
 - `PositionTickRecompositionTest` counts composable runs (`RecompositionCounter`)
   over 5 s of playback: Now Playing, the unfolded queue, the mini player and
   the seek bar don't recompose per tick or frame, and the seek bar's drawn
@@ -611,6 +693,8 @@ Reported on a phone with a 2000+ song library.
 
 - [x] **Gesture settings.** Choose what each configurable gesture does,
   including queue-row swipes and 10-second seek actions.
+- [x] **Player styles.** Cover shapes, skip animations, seek bars and
+  backgrounds for Now Playing, with a live preview in the settings.
 - [ ] **Button settings.** Let the user show Now Playing's close arrow,
   play/pause and skip buttons, and the mini player's skip button again. Start
   here: `PlayerButtons` (`MusicApp`'s `playerButtons`; `PlayerButtons.All` shows
@@ -843,3 +927,23 @@ Each is independent.
 39. On a release build with 2,000+ songs, fling through Songs, also while a
     refresh runs: it stays smooth. The playing song's title is colored and
     marked, and the mark moves to the next song when you skip.
+40. Settings → Appearance → Player style: the preview shows your covers. Try
+    every album cover, skip animation, seek bar and background, then open Now
+    Playing: it looks like the preview. Swipe slowly, let go halfway, flick, and
+    flick again before the last skip has finished: covers follow the finger and
+    never jump or flicker, and it stays smooth. Close and reopen the app: the
+    style is still there. **Reset player style** brings the plain player back.
+41. With the **Turntable** cover, pause and play: the record slows down and spins
+    up, and the arm lifts and returns. Skip near a song's end: the arm lifts off
+    from there and comes down at the start of the next record.
+42. With the **Waveform** seek bar, play an MP3, FLAC, M4A and OGG or Opus song
+    of a few minutes each: within a few seconds the bar shows the song's quiet
+    and loud parts in the right places (a quiet start or a break is easy to
+    check), and at once when you play it again. Check that a very long file (a
+    mix) still seeks.
+43. With **Aurora** or **Blurred cover**, check very light and very dark covers in
+    light and dark theme: all text stays easy to read.
+44. While music plays, turn on **Remove animations** in Android's accessibility
+    settings and return: skips are instant and nothing moves by itself. Turn it
+    off, leave a moving style playing with the screen on for half an hour, and
+    compare Android's battery use with the plain style.
