@@ -60,5 +60,5 @@ data class Track(
 
     /** Where this song's artwork comes from: the folder's image file, else the file's own tags. */
     val artwork: ArtworkSource
-        get() = artworkUri?.let(ArtworkSource::ImageFile) ?: ArtworkSource.Embedded(uri)
+        get() = artworkUri?.let(ArtworkSource::ImageFile) ?: ArtworkSource.Embedded(uri, modifiedMs)
 }

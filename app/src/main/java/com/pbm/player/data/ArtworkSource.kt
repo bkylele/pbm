@@ -13,6 +13,10 @@ sealed interface ArtworkSource {
     /** An image file, such as the cover.jpg next to an album's songs. */
     data class ImageFile(val uri: Uri) : ArtworkSource
 
-    /** The picture stored inside the tags of the audio file at [audioUri], if it has one. */
-    data class Embedded(val audioUri: Uri) : ArtworkSource
+    /**
+     * The picture stored inside the tags of the audio file at [audioUri], if it has one.
+     * [modifiedMs] is the file's last-modified time, or 0 when unknown: with it, a small copy of
+     * the picture is kept on disk until the file changes.
+     */
+    data class Embedded(val audioUri: Uri, val modifiedMs: Long = 0L) : ArtworkSource
 }

@@ -70,7 +70,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
 - **Album art** everywhere, from the folder's `cover.jpg` (also `folder`,
   `front`, `album`, `albumart`; `.jpg`, `.png` or `.webp`; disc folders like
   `CD1` use the album folder's) or else the picture embedded in the file. Loaded
-  in the background and cached (Coil).
+  in the background and cached (Coil). Small copies of embedded pictures are
+  kept on disk, so lists show covers without opening each audio file again.
 - The last scan is cached, so the library appears instantly on launch while the
   folder is rescanned in the background; first scans show their progress.
   Rescans only open files that are new or changed (by size and modified time),
@@ -280,7 +281,8 @@ ui/
                          PlayerGestures (which gesture does what, swipe helpers)
   settings/              settings screens and persisted player preferences
   components/            Artwork (any image model -> picture or placeholder),
-                         ArtworkLoader (Coil setup for ArtworkSource),
+                         ArtworkLoader (Coil setup for ArtworkSource, small
+                         copies of embedded pictures on disk),
                          FastScrollbar (for any LazyColumn / LazyVerticalGrid),
                          ArtworkColor (a cover's main color), Motion (shared
                          easings, press feedback, smooth playback position),
@@ -302,6 +304,14 @@ free. `ArtistNames` reads each distinct artist tag of the library once, when
 the library is built. Each sorted list in `LibraryUiState` travels with its
 alphabet rail (`AlphabetSections`), made with the list on a background thread;
 search results get theirs in the background.
+
+Finding the picture inside an audio file is slow on a phone (storage provider,
+then media service), so `EmbeddedArtworkFetcher` keeps a 640 px copy in Coil's
+disk cache (100 MB in the cache folder) for requests up to that size. The key
+holds the file's last-modified time from the scan, so an edited file gets a new
+copy; sources without one (the player's queue) always read the file. Each copy
+ends with a checksum, because files written just before a power loss can come
+back empty or zero-filled.
 
 Data flows one way: view models expose a `StateFlow` of an immutable UI state;
 screens are stateless composables that receive that state and report events
@@ -387,7 +397,10 @@ background thread, and only again when the songs or a sort order change.
   shown even when the phone's clock went back, and only repeated crashes soon
   after the start count as crashing at launch.
 - `ArtworkLoaderTest`: embedded pictures are read with limited parallelism,
-  files without one aren't reopened, and folder images map to their uri.
+  files without one aren't reopened, and folder images map to their uri. After
+  a restart, list covers come from the small copies on disk without opening an
+  audio file; an edited file or a damaged copy is read again, and a large cover
+  never comes from a small copy.
 - `ShuffleWithExoPlayerTest`, `PlaybackServiceTest`: run a real ExoPlayer and
   the real `PlaybackService` under Robolectric (nothing is played) to check the
   shuffle order, that the queue is saved and restored (an unchanged restored
@@ -500,11 +513,12 @@ Reported on a phone with a 2000+ song library.
   Measure on a release (minified) build first: debug builds of Compose apps
   are much slower than what users get. Start here: `LibraryScreen`'s
   `SongsTab` and `TrackRow`.
-- [ ] **Album art loads slowly at this scale.** Reworked since: art is loaded
-  and cached by Coil, folder images are used when present, songs of one album
-  share one image, and at most four files are opened at once. Check on the
-  device. Next step if still slow: a disk cache of small thumbnails for embedded
-  pictures. Start here: `ArtworkLoader`.
+- [x] **Album art loads slowly at this scale.** Art is loaded and cached by
+  Coil, folder images are used when present, songs of one album share one
+  image, and at most four files are opened at once. Small copies (640 px) of
+  embedded pictures are now kept on disk: after a restart, 40 covers open no
+  audio files (it was 40) and decode in 2.5 ms each instead of 6 ms (JVM, 160 px
+  rows). Check on the device (item 38).
 - [x] **The app crashed at every launch** after the phone's battery died. It
   crashed whenever one of the next three songs in the saved queue couldn't be
   found: opening a missing file through a picked folder throws
@@ -799,3 +813,7 @@ Each is independent.
     manager, rename the album's next song, then open the app: it opens with
     the queue, and playing past the renamed song skips it. If the music is on
     a memory card, repeat with the card taken out.
+38. With albums whose covers are embedded in the files, scroll through Albums,
+    close the app from recents, reopen it and scroll again: the covers now
+    appear at once. Change a song's embedded cover on a computer and refresh:
+    the new cover shows. Covers on Now Playing stay sharp.

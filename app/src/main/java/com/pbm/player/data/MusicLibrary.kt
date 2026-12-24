@@ -170,7 +170,7 @@ private fun buildAlbums(tracks: List<Track>, names: ArtistNames): List<Album> {
             dateAddedMs = songs.maxOf { it.dateAddedMs },
             tracks = songs,
             artwork = songs.firstNotNullOfOrNull { it.artworkUri }?.let(ArtworkSource::ImageFile)
-                ?: ArtworkSource.Embedded(songs.first().uri),
+                ?: songs.first().artwork,
         )
     }
 }
