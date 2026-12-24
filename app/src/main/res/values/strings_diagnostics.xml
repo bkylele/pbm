@@ -4,6 +4,9 @@
     <string name="diagnostics_dialog_body">A report was saved. Share it with the developer to help fix the problem.</string>
     <string name="diagnostics_dialog_share">Share report</string>
     <string name="diagnostics_dialog_dismiss">Not now</string>
+    <string name="diagnostics_launch_title">PBM keeps stopping</string>
+    <string name="diagnostics_launch_body">It stopped right after opening, more than once. Share the report with the developer to help fix the problem, or try opening it again.</string>
+    <string name="diagnostics_launch_open">Open PBM</string>
     <string name="diagnostics_more_options">More options</string>
     <string name="diagnostics_share_reports">Share crash reports</string>
     <string name="diagnostics_delete_reports">Delete crash reports</string>

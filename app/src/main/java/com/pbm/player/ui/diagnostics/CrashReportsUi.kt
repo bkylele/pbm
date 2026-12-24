@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pbm.player.R
 import kotlinx.coroutines.launch
 
@@ -71,6 +72,33 @@ fun CrashReportDialog(viewModel: CrashReportsViewModel) {
         },
         dismissButton = {
             TextButton(onClick = viewModel::dismissDialog) { Text(stringResource(R.string.diagnostics_dialog_dismiss)) }
+        },
+    )
+}
+
+/**
+ * Shown instead of the app when it keeps crashing right after opening: there, [CrashReportDialog]
+ * would be gone before it could be used. Stays up after sharing; [onOpen] tries the app again.
+ */
+@Composable
+fun LaunchCrashDialog(onOpen: () -> Unit) {
+    val viewModel: CrashReportsViewModel = viewModel(factory = CrashReportsViewModel.Factory)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = {}, // Only the buttons: a stray tap would start the next crash.
+        title = { Text(stringResource(R.string.diagnostics_launch_title)) },
+        text = { Text(stringResource(R.string.diagnostics_launch_body)) },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    shareReports(context, viewModel.shareText())
+                    viewModel.dismissDialog() // Not offered again inside the app.
+                }
+            }) { Text(stringResource(R.string.diagnostics_dialog_share)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onOpen) { Text(stringResource(R.string.diagnostics_launch_open)) }
         },
     )
 }

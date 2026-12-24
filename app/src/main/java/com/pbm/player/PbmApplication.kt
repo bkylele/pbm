@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
  * Application class: starts crash logging and provides the app-wide artwork image loader to Coil.
  */
 class PbmApplication : Application(), SingletonImageLoader.Factory {
+    internal val crashLog by lazy { CrashLog(this) }
     internal val playbackCache by lazy { PlaybackPreloadCache(this) }
     internal val playbackHistory = PlaybackHistory()
     /** Completed once the previous run's exit reasons are on disk, so the crash dialog can't miss them. */
@@ -26,7 +27,6 @@ class PbmApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         // First, so that a crash in anything below is captured too.
-        val crashLog = CrashLog(this)
         crashLog.install()
         // File I/O (and reading the exit history): keep it off the main thread, and never fatal.
         Thread({

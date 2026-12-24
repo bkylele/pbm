@@ -29,10 +29,11 @@ class CrashLogTest {
     private val PREFS = "crash_log_test"
     private val dir = File(context.filesDir, "test_crash_reports")
     private var now = 1_700_000_000_000L
+    private var uptime = 5_000L
     private val originalHandler = Thread.getDefaultUncaughtExceptionHandler()
 
     private fun newLog(log: String? = "line 1\nline 2\n") =
-        CrashLog(context, dir, clock = { now }, zone = ZoneOffset.UTC, recentLog = { log }, prefsName = PREFS)
+        CrashLog(context, dir, clock = { now }, zone = ZoneOffset.UTC, recentLog = { log }, prefsName = PREFS, uptime = { uptime })
 
     @Before
     fun setUp() {
@@ -138,6 +139,47 @@ class CrashLogTest {
         log.clear()
         assertTrue(log.reports().isEmpty())
         assertEquals("", log.shareText())
+    }
+
+    /** A phone whose battery ran out can start with its clock set years back. */
+    @Test
+    fun aCrashIsShownEvenWhenTheClockWentBack() {
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
+        val log = newLog()
+        log.install()
+        repeat(CrashLog.MAX_REPORTS) {
+            now += 1_000
+            crash(log, "old crash")
+        }
+        log.markAllSeen()
+
+        now = 1_600_000_000_000L
+        crash(log, "crash with a wrong clock")
+
+        assertEquals(1, log.unseenCount())
+        assertEquals(CrashLog.MAX_REPORTS, log.reports().size)
+        val newest = log.reports().first().readText()
+        assertTrue(newest, "crash with a wrong clock" in newest)
+        assertTrue(newest, "Time: 2020-09-13T" in newest)
+    }
+
+    @Test
+    fun onlyRepeatedCrashesSoonAfterTheStartCountAsCrashingAtLaunch() {
+        fun runUntilCrash(afterMs: Long) {
+            Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
+            val log = newLog()
+            log.install()
+            uptime += afterMs
+            crash(log)
+        }
+        runUntilCrash(afterMs = 800)
+        assertFalse("once", newLog().keepsCrashingAtLaunch())
+        runUntilCrash(afterMs = CrashLog.LAUNCH_MS)
+        assertFalse("the second one was later", newLog().keepsCrashingAtLaunch())
+        runUntilCrash(afterMs = 800)
+        assertTrue("twice", newLog().keepsCrashingAtLaunch())
+        newLog().launchSucceeded()
+        assertFalse("after a launch that went well", newLog().keepsCrashingAtLaunch())
     }
 
     @Test

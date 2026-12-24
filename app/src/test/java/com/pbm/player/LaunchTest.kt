@@ -1,11 +1,14 @@
 package com.pbm.player
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import android.os.Looper
 import android.provider.DocumentsContract
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.test.core.app.ActivityScenario
@@ -24,6 +27,8 @@ import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -124,6 +129,39 @@ class LaunchTest {
         File(app.cacheDir, "audio-preload/5f.uid").writeBytes(ByteArray(0))
         File(app.cacheDir, "audio-preload/0/0.0.1798110900244.v3.exo").writeBytes(ByteArray(100))
         launch(::songIsReady)
+    }
+
+    /** Inside the app, the report would be gone with the next crash before anyone could share it. */
+    @Test
+    fun offersTheReportFirstWhenTheAppKeepsCrashingAtLaunch() {
+        repeat(2) { crashAtLaunch() }
+        service = startBindablePlaybackService(app)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(5_000) { shows("PBM keeps stopping") }
+            compose.onNodeWithText("Share report").performClick()
+            compose.waitUntil(5_000) { shadowOf(app).peekNextStartedActivity() != null }
+            assertEquals(Intent.ACTION_CHOOSER, shadowOf(app).nextStartedActivity.action)
+            assertFalse("the app itself hasn't started", shows("6 songs"))
+
+            compose.onNodeWithText("Open PBM").performClick()
+            compose.waitUntil(5_000) { shows("6 songs") }
+            assertFalse("offered once", shows("PBM stopped unexpectedly"))
+            assertTrue("not yet known to work", CrashLog(app).keepsCrashingAtLaunch())
+            compose.mainClock.advanceTimeBy(CrashLog.LAUNCH_MS)
+            compose.waitForIdle()
+            assertFalse("it works again", CrashLog(app).keepsCrashingAtLaunch())
+        }
+    }
+
+    private fun crashAtLaunch() {
+        val original = Thread.getDefaultUncaughtExceptionHandler()
+        try {
+            Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
+            CrashLog(app, recentLog = { null }).install()
+            Thread.getDefaultUncaughtExceptionHandler()!!.uncaughtException(Thread.currentThread(), IllegalStateException("boom"))
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(original)
+        }
     }
 
     @Test

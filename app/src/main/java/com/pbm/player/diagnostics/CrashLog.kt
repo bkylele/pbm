@@ -5,6 +5,7 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import androidx.core.content.pm.PackageInfoCompat
@@ -51,6 +52,8 @@ class CrashLog(
     /** Recent log lines of this process, or null. Injectable because logcat doesn't exist in unit tests. */
     private val recentLog: () -> String? = ::readOwnLogcat,
     prefsName: String = PREFS_NAME,
+    /** Milliseconds that keep counting whatever the phone's clock is set to. */
+    private val uptime: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
@@ -62,18 +65,48 @@ class CrashLog(
     fun install() {
         val current = Thread.getDefaultUncaughtExceptionHandler()
         val previous = if (current is Handler) current.previous else current
-        Thread.setDefaultUncaughtExceptionHandler(Handler(previous))
+        Thread.setDefaultUncaughtExceptionHandler(Handler(previous, installedAt = uptime()))
     }
 
-    private inner class Handler(val previous: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+    private inner class Handler(
+        val previous: Thread.UncaughtExceptionHandler?,
+        private val installedAt: Long,
+    ) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(thread: Thread, throwable: Throwable) {
             try {
-                write(CrashKind.Crash, clock(), crashText(thread, throwable))
+                write(CrashKind.Crash, nextStamp(), crashText(thread, throwable))
             } catch (_: Throwable) {
                 // Never let reporting replace or hide the real crash.
             }
+            try {
+                // On disk before the process ends, so not apply().
+                if (uptime() - installedAt < LAUNCH_MS) prefs.edit(commit = true) { putInt(KEY_LAUNCH_CRASHES, launchCrashes + 1) }
+            } catch (_: Throwable) {
+            }
             previous?.uncaughtException(thread, throwable)
         }
+    }
+
+    /**
+     * The time a new crash is filed under: now, but always after the reports already there. A
+     * phone that ran out of power can start with its clock far back, and a report older than the
+     * ones already seen would never be shown, or be deleted as the oldest. The report's text
+     * still gives the phone's own time.
+     */
+    private fun nextStamp(): Long =
+        maxOf(clock(), (reports().firstOrNull()?.timeMs ?: 0L) + 1, prefs.getLong(KEY_SEEN, 0L) + 1)
+
+    private val launchCrashes get() = prefs.getInt(KEY_LAUNCH_CRASHES, 0)
+
+    /**
+     * True when the app crashed within [LAUNCH_MS] of starting, twice in a row. Opening it as
+     * usual would likely crash again before anyone can reach the report, so the report comes first.
+     */
+    fun keepsCrashingAtLaunch(): Boolean = launchCrashes >= 2
+
+    /** Call once the app has run for [LAUNCH_MS]: earlier crashes at launch no longer count. */
+    fun launchSucceeded() {
+        if (launchCrashes > 0) prefs.edit { remove(KEY_LAUNCH_CRASHES) }
     }
 
     /**
@@ -220,6 +253,8 @@ class CrashLog(
 
     companion object {
         const val MAX_REPORTS = 10
+        /** A crash this soon after the start counts as a crash at launch. */
+        const val LAUNCH_MS = 10_000L
         const val MAX_REPORT_CHARS = 256 * 1024
         const val MAX_SHARE_CHARS = 64 * 1024
         private const val MAX_TRACE_CHARS = 128 * 1024
@@ -228,6 +263,7 @@ class CrashLog(
         private const val LOG_TITLE = "\nRecent log:\n"
         private const val PREFS_NAME = "crash_log"
         private const val KEY_SEEN = "seen_ms"
+        private const val KEY_LAUNCH_CRASHES = "launch_crashes"
         private const val KEY_EXIT_HANDLED = "exit_handled_ms"
         private val FILE_NAME = Regex("(\\d{15})-([a-z]+)\\.txt")
 

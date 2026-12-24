@@ -64,7 +64,9 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   playback resumes, then briefly shows a play badge.
 - **Crash reports**: if the app crashes or freezes, the next launch offers to
   share a report (error, device details and recent log lines); also under ⋮ in
-  the library. Release builds keep readable names so the reports make sense.
+  the library. If it keeps crashing right after opening, it offers the report
+  before starting the library and player, so the report can always be shared.
+  Release builds keep readable names so the reports make sense.
 - **Album art** everywhere, from the folder's `cover.jpg` (also `folder`,
   `front`, `album`, `albumart`; `.jpg`, `.png` or `.webp`; disc folders like
   `CD1` use the album folder's) or else the picture embedded in the file. Loaded
@@ -289,6 +291,8 @@ ui/
 diagnostics/CrashLog     saves crash / freeze reports (uncaught exceptions,
                          Android's ANR records) for sharing from the phone
 PbmApplication           installs the crash log, provides the image loader
+MainActivity             the app, or the crash report first if it keeps crashing
+                         at launch
 ```
 
 `FolderTrackSource` lists the folder on the IO dispatcher and matches the files
@@ -379,7 +383,9 @@ background thread, and only again when the songs or a sort order change.
 - `CrashLogTest`, `CrashReportsUiTest`, `CrashReportsViewModelTest`: reports
   for crashes and Android's freeze (ANR) records, keeping the newest, a share
   text that stays well under the Binder limit, the share dialog and menu, and
-  a dialog that waits for the previous run's freezes to be recorded.
+  a dialog that waits for the previous run's freezes to be recorded. A crash is
+  shown even when the phone's clock went back, and only repeated crashes soon
+  after the start count as crashing at launch.
 - `ArtworkLoaderTest`: embedded pictures are read with limited parallelism,
   files without one aren't reopened, and folder images map to their uri.
 - `ShuffleWithExoPlayerTest`, `PlaybackServiceTest`: run a real ExoPlayer and
@@ -389,7 +395,8 @@ background thread, and only again when the songs or a sort order change.
   a row, only for file errors, and never recorded as played.
 - `LaunchTest`: the whole app opens when the next song in the saved queue was
   deleted, the memory card is gone, the preload cache is damaged, or every saved
-  file is empty, zero-filled or cut short (as after the battery died).
+  file is empty, zero-filled or cut short (as after the battery died). When the
+  app keeps crashing at launch, the report is offered before the app starts.
 - `SystemMediaControlsTest`: the real service and ExoPlayer with silent WAV
   files: opening songs for the first time copies no queue items to the system
   media session, while the notification controller keeps play/pause, skip,
