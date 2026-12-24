@@ -282,7 +282,12 @@ class LibraryViewModelTest {
         vm.setSongSort(SortOrder(SongSortKey.Year, reversed = true))
         vm.setAlbumSort(SortOrder(AlbumSortKey.Year))
         vm.setArtistSort(SortOrder(ArtistSortKey.SongCount, reversed = true))
-        waitUntil { vm.state.value.tracks.first().title == "Bravo" }
+        // Each order may show on its own before the next one is applied: wait for all three.
+        waitUntil {
+            with(vm.state.value) {
+                songSort.key == SongSortKey.Year && albumSort.key == AlbumSortKey.Year && artistSort.key == ArtistSortKey.SongCount
+            }
+        }
         with(vm.state.value) {
             assertEquals(listOf("Bravo", "Charlie", "Alpha"), tracks.map { it.title })
             assertEquals(listOf("Early", "Middle", "Late"), albums.map { it.title })
