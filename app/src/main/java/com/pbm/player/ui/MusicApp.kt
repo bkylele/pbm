@@ -93,6 +93,8 @@ import com.pbm.player.ui.settings.AppearanceSettingsScreen
 import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.GestureSettingsScreen
 import com.pbm.player.ui.settings.PlaybackSettingsScreen
+import com.pbm.player.ui.settings.PlayerStyleSettingsScreen
+import com.pbm.player.ui.settings.previewCovers
 import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.ui.settings.SettingsScreen
 import com.pbm.player.ui.settings.SettingsState
@@ -109,6 +111,7 @@ object Routes {
     const val GENERAL_SETTINGS = "$SETTINGS/general"
     const val PLAYBACK_SETTINGS = "$SETTINGS/playback"
     const val APPEARANCE_SETTINGS = "$SETTINGS/appearance"
+    const val PLAYER_STYLE_SETTINGS = "$APPEARANCE_SETTINGS/player"
     const val GESTURE_SETTINGS = "$SETTINGS/gestures"
 
     /** Route of the album with [Album.id] [id]. Ids can hold any character, so they are encoded. */
@@ -444,6 +447,7 @@ fun MusicApp(
                     showArtwork = settings.appearance.showArtwork,
                     showTrackDetails = settings.appearance.showTrackDetails,
                     relativeSeeking = settings.relativeSeeking,
+                    style = settings.appearance.playerStyle,
                     onOpenQueue = { queueOpen = true },
                     tabletopFold = fold,
                     tabletopQueue = if (queueOpen && fold != null) { { queue(true) } } else null,
@@ -481,7 +485,20 @@ fun MusicApp(
                 PlaybackSettingsScreen(settings, updateSettings, { closePage(entry) })
             }
             page(Routes.APPEARANCE_SETTINGS) { entry ->
-                AppearanceSettingsScreen(settings.appearance, { updateSettings(settings.copy(appearance = it)) }, { closePage(entry) })
+                AppearanceSettingsScreen(
+                    settings.appearance, { updateSettings(settings.copy(appearance = it)) }, { closePage(entry) },
+                    onPlayerStyle = { navController.navigate(Routes.PLAYER_STYLE_SETTINGS) },
+                )
+            }
+            page(Routes.PLAYER_STYLE_SETTINGS) { entry ->
+                val library by remember { derivedStateOf { libraryState.value.library } }
+                PlayerStyleSettingsScreen(
+                    style = settings.appearance.playerStyle,
+                    onChange = { updateSettings(settings.copy(appearance = settings.appearance.copy(playerStyle = it))) },
+                    onBack = { closePage(entry) },
+                    // The preview shows the user's own covers: what is playing, then some albums.
+                    samples = remember(library) { previewCovers(playerState.value, library) },
+                )
             }
             page(Routes.GESTURE_SETTINGS) { entry ->
                 GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, { closePage(entry) })

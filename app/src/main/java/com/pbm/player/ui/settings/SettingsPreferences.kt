@@ -5,6 +5,11 @@ import androidx.core.content.edit
 import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.PlayerGestures
+import com.pbm.player.ui.player.style.CoverShape
+import com.pbm.player.ui.player.style.PlayerBackground
+import com.pbm.player.ui.player.style.PlayerStyle
+import com.pbm.player.ui.player.style.SeekBarStyle
+import com.pbm.player.ui.player.style.SkipAnimation
 
 /** Persisted user-facing player settings. Values are kept as names so removed options safely reset. */
 class SettingsPreferences(context: Context) {
@@ -34,6 +39,12 @@ class SettingsPreferences(context: Context) {
             nowPlayingSkipNext = prefs.getBoolean("button_next", false),
             showArtwork = prefs.getBoolean("show_artwork", true),
             showTrackDetails = prefs.getBoolean("show_track_details", true),
+            playerStyle = PlayerStyle(
+                cover = choice("style_cover", CoverShape.Rounded),
+                skip = choice("style_skip", SkipAnimation.Slide),
+                seekBar = choice("style_seek_bar", SeekBarStyle.Standard),
+                background = choice("style_background", PlayerBackground.Gradient),
+            ),
         ),
         clearQueueOnShufflePlay = prefs.getBoolean("clear_queue_on_shuffle_play", true),
         relativeSeeking = prefs.getBoolean("relative_seeking", false),
@@ -64,14 +75,20 @@ class SettingsPreferences(context: Context) {
             putBoolean("button_next", a.nowPlayingSkipNext)
             putBoolean("show_artwork", a.showArtwork)
             putBoolean("show_track_details", a.showTrackDetails)
+            putString("style_cover", a.playerStyle.cover.name)
+            putString("style_skip", a.playerStyle.skip.name)
+            putString("style_seek_bar", a.playerStyle.seekBar.name)
+            putString("style_background", a.playerStyle.background.name)
             putBoolean("clear_queue_on_shuffle_play", state.clearQueueOnShufflePlay)
             putBoolean("relative_seeking", state.relativeSeeking)
             putBoolean("keep_playing_when_closed", state.keepPlayingWhenClosed)
         }
     }
 
-    private fun action(key: String, default: PlayerGestureAction): PlayerGestureAction =
-        prefs.getString(key, null)?.let { name -> PlayerGestureAction.entries.firstOrNull { it.name == name } } ?: default
+    private fun action(key: String, default: PlayerGestureAction): PlayerGestureAction = choice(key, default)
+
+    private inline fun <reified T : Enum<T>> choice(key: String, default: T): T =
+        prefs.getString(key, null)?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: default
 }
 
 data class SettingsState(
@@ -91,6 +108,8 @@ data class AppearanceSettings(
     val nowPlayingSkipNext: Boolean = false,
     val showArtwork: Boolean = true,
     val showTrackDetails: Boolean = true,
+    /** How Now Playing looks and moves. */
+    val playerStyle: PlayerStyle = PlayerStyle.Default,
 ) {
     fun toPlayerButtons() = PlayerButtons(nowPlayingClose, miniPlayerSkipNext, nowPlayingPlayPause,
         nowPlayingSkipPrevious, nowPlayingSkipNext)

@@ -131,8 +131,13 @@ fun PlaybackSettingsScreen(state: SettingsState, onChange: (SettingsState) -> Un
 }
 
 @Composable
-fun AppearanceSettingsScreen(value: AppearanceSettings, onChange: (AppearanceSettings) -> Unit, onBack: () -> Unit) {
-    SettingsPage(stringResource(R.string.settings_appearance), onBack) { AppearancePage(value, onChange) }
+fun AppearanceSettingsScreen(
+    value: AppearanceSettings,
+    onChange: (AppearanceSettings) -> Unit,
+    onBack: () -> Unit,
+    onPlayerStyle: () -> Unit = {},
+) {
+    SettingsPage(stringResource(R.string.settings_appearance), onBack) { AppearancePage(value, onChange, onPlayerStyle) }
 }
 
 @Composable
@@ -141,7 +146,7 @@ fun GestureSettingsScreen(value: PlayerGestures, onChange: (PlayerGestures) -> U
 }
 
 @Composable
-private fun SettingsPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun SettingsPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
         modifier.fillMaxSize().windowInsetsPadding(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
@@ -178,8 +183,10 @@ private fun SettingsLink(title: String, summary: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AppearancePage(value: AppearanceSettings, onChange: (AppearanceSettings) -> Unit) {
+private fun AppearancePage(value: AppearanceSettings, onChange: (AppearanceSettings) -> Unit, onPlayerStyle: () -> Unit) {
     LazyColumn {
+        item { SettingsLink(stringResource(R.string.style_title), stringResource(R.string.style_summary), onPlayerStyle) }
+        item { HorizontalDivider() }
         item { SectionHeading("Now Playing") }
         item { ToggleRow("Album artwork", "Show the large cover", value.showArtwork) { onChange(value.copy(showArtwork = it)) } }
         item { ToggleRow("Track details", "Show title and artist", value.showTrackDetails) { onChange(value.copy(showTrackDetails = it)) } }
@@ -255,6 +262,6 @@ private fun ToggleRow(title: String, summary: String, checked: Boolean, onChecke
 }
 
 @Composable
-private fun SectionHeading(text: String) {
+internal fun SectionHeading(text: String) {
     Text(text, Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 }

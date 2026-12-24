@@ -25,6 +25,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -51,6 +52,12 @@ import androidx.compose.ui.test.swipe
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.QUEUE_LIST_TAG
 import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
+import com.pbm.player.ui.player.TURNTABLE_ARM_TAG
+import com.pbm.player.ui.player.style.CoverShape
+import com.pbm.player.ui.player.style.PlayerStyle
+import com.pbm.player.ui.player.style.SeekBarStyle
+import com.pbm.player.ui.player.style.SkipAnimation
+import com.pbm.player.ui.settings.SettingsPreferences
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -198,6 +205,33 @@ class AppFlowTest {
             compose.onNode(verticalList).performScrollToIndex(songs.size)
             val lastSong = compose.onNode(hasText("Song 30") and !inMiniPlayer).fetchSemanticsNode()
             assertTrue(lastSong.boundsInRoot.bottom < cardTop())
+        }
+    }
+
+    /** Picked in the settings, on the player at once, and still there after a restart. */
+    @Test
+    fun aPlayerStylePickedInTheSettingsIsUsedByThePlayer() {
+        fun open(vararg labels: String) = labels.forEach { compose.onNodeWithText(it).performClick() }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Settings").performClick()
+            open("Appearance", "Player style", "Turntable", "Card deck", "Squiggle")
+            val picked = PlayerStyle(CoverShape.Vinyl, SkipAnimation.CardDeck, SeekBarStyle.Squiggle)
+            assertEquals(picked, SettingsPreferences(app).read().appearance.playerStyle)
+            // Back through the pages it came from.
+            listOf("Show the large cover", "General", "2 songs").forEach { page ->
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText(page)).fetchSemanticsNodes().isNotEmpty() }
+            }
+            compose.onNodeWithText("Beta").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Album artwork").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isNotEmpty() }
+            // Only the turntable has an arm.
+            compose.onNodeWithTag(TURNTABLE_ARM_TAG, useUnmergedTree = true).assertIsDisplayed()
+
+            scenario.recreate()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithTag(TURNTABLE_ARM_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 
