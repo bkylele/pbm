@@ -5,12 +5,15 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalPointerSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -41,6 +44,12 @@ import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.ui.components.formatDuration
 import com.pbm.player.ui.components.rememberSmoothPosition
+import com.pbm.player.ui.player.style.LiveWaveform
+import com.pbm.player.ui.player.style.PlayClock
+import com.pbm.player.ui.player.style.SEEK_TRACK_HEIGHT
+import com.pbm.player.ui.player.style.SeekBarStyle
+import com.pbm.player.ui.player.style.StyledSeekTrack
+import com.pbm.player.ui.player.style.rememberSeekClock
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -51,14 +60,22 @@ import kotlinx.coroutines.flow.collectLatest
  * While playing, the bar glides every frame between the player's position updates. Only drawing
  * follows the glide: the slider itself moves once a second (as the elapsed time does), so neither
  * this nor Material's slider, which reads its value while composing, recomposes every frame.
+ *
+ * [style] only changes how the bar is drawn. [playing] keeps its waves moving (on [clock], which
+ * can be kept from one song to the next), and [waveform] is the song's own shape, for
+ * [SeekBarStyle.Waveform].
  */
 @Composable
-fun SeekBar(
+internal fun SeekBar(
     positionMs: () -> Long,
     durationMs: Long,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     relativeSeeking: Boolean = false,
+    style: SeekBarStyle = SeekBarStyle.Standard,
+    playing: Boolean = false,
+    clock: PlayClock = rememberSeekClock(style, playing),
+    waveform: LiveWaveform? = null,
 ) {
     var dragValue by remember { mutableStateOf<Float?>(null) }
     var releasedValue by remember { mutableStateOf<Float?>(null) }
@@ -97,6 +114,10 @@ fun SeekBar(
                 enabled = enabled,
                 onValueChange = { dragValue = it },
                 onValueChangeFinished = finishSeek,
+                style = style,
+                clock = clock,
+                dragged = { dragValue != null },
+                waveform = waveform,
             )
             if (relativeSeeking && enabled) {
                 // Hit-test the overlay for touch and keep the slider's keyboard and progress actions.
@@ -128,6 +149,10 @@ private fun SeekSlider(
     enabled: Boolean,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
+    style: SeekBarStyle,
+    clock: PlayClock,
+    dragged: () -> Boolean,
+    waveform: LiveWaveform?,
 ) {
     val currentValue by rememberUpdatedState(value)
     val currentShown by rememberUpdatedState(shown)
@@ -153,7 +178,8 @@ private fun SeekSlider(
         colors = colors,
         interactionSource = interactionSource,
         thumb = {
-            SliderDefaults.Thumb(
+            // The other styles draw their own handle; this keeps the slider's proportions.
+            if (style != SeekBarStyle.Standard) Spacer(Modifier.size(THUMB_WIDTH, SEEK_TRACK_HEIGHT)) else SliderDefaults.Thumb(
                 interactionSource = interactionSource,
                 // The slider places the thumb at its own value; move it to the drawn one.
                 modifier = Modifier.graphicsLayer {
@@ -165,7 +191,13 @@ private fun SeekSlider(
             )
         },
         track = {
-            SliderDefaults.Track(
+            if (style != SeekBarStyle.Standard) {
+                val currentDragged by rememberUpdatedState(dragged)
+                // Relative seeking drags on an overlay, which the slider's own touches don't show.
+                val held by remember { derivedStateOf { currentDragged() } }
+                val pressed by interactionSource.collectIsPressedAsState()
+                StyledSeekTrack(style, { trackState.coercedValueAsFraction }, clock, held || pressed, waveform, enabled)
+            } else SliderDefaults.Track(
                 sliderState = trackState,
                 modifier = Modifier.onSizeChanged { trackWidth = it.width },
                 enabled = enabled,

@@ -2,10 +2,11 @@ package com.pbm.player.ui.player
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.Orientation
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -50,14 +51,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
@@ -75,19 +77,33 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.pbm.player.R
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
 import com.pbm.player.playback.SkipDirection
-import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.Emphasized
 import com.pbm.player.ui.components.PreloadPlayerArtwork
 import com.pbm.player.ui.components.playerArtworkRequest
 import com.pbm.player.ui.components.playerArtworkSize
-import com.pbm.player.ui.components.rememberArtworkColor
 import com.pbm.player.ui.components.rememberLivePosition
+import com.pbm.player.ui.player.style.CoverPose
+import com.pbm.player.ui.player.style.CoverShape
+import com.pbm.player.ui.player.style.PlayerBackdrop
+import com.pbm.player.ui.player.style.PlayerStyle
+import com.pbm.player.ui.player.style.SeekBarStyle
+import com.pbm.player.ui.player.style.SkipAnimation
+import com.pbm.player.ui.player.style.StyledCover
+import com.pbm.player.ui.player.style.clipToSides
+import com.pbm.player.ui.player.style.coverPlace
+import com.pbm.player.ui.player.style.pose
+import com.pbm.player.ui.player.style.rememberLiveWaveform
+import com.pbm.player.ui.player.style.rememberPlayClock
+import com.pbm.player.ui.player.style.rememberSeekClock
+import com.pbm.player.ui.player.style.rememberWaveform
+import com.pbm.player.ui.player.style.tonearm
 import com.pbm.player.ui.theme.PbmTheme
 import kotlin.math.abs
 import kotlinx.coroutines.Job
@@ -124,12 +140,12 @@ fun NowPlayingScreen(
     showTrackDetails: Boolean = true,
     onOpenQueue: () -> Unit = {},
     relativeSeeking: Boolean = false,
+    style: PlayerStyle = PlayerStyle.Default,
     tabletopFold: IntRect? = null,
     tabletopQueue: (@Composable () -> Unit)? = null,
     splitQueue: (@Composable () -> Unit)? = null,
     splitState: PlayerSplitState? = null,
 ) {
-    val surface = MaterialTheme.colorScheme.surface
     val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
         { action: PlayerGestureAction ->
             performPlayerGesture(
@@ -143,18 +159,10 @@ fun NowPlayingScreen(
     }
     val screenOffset = key(tabletopFold != null) { rememberDragOffset() }
     val closes = tabletopFold == null && gestures.nowPlayingSwipeDown == PlayerGestureAction.ClosePlayer
-    // Like Spotify and YouTube Music, the screen takes on the artwork's color, fading from one
-    // song's color to the next. Read only while drawing, so the fade doesn't recompose the screen.
-    val artworkColor = rememberArtworkColor(state.currentArtwork)
-    val tint = animateColorAsState(
-        targetValue = artworkColor ?: MaterialTheme.colorScheme.primaryContainer,
-        animationSpec = tween(COLOR_FADE_MS),
-        label = "nowPlayingTint",
-    )
     val swipeDown = gestures.nowPlayingSwipeDown.takeIf {
         it != PlayerGestureAction.None && (tabletopFold == null || tabletopQueue == null)
     }
-    val backgroundModifier = modifier
+    val swipeModifier = modifier
         // Measure a swipe in the screen's own coordinates. Keep both panes anchored to the hinge.
         .verticalSwipe(
             offset = screenOffset,
@@ -164,84 +172,103 @@ fun NowPlayingScreen(
         )
         .then(if (tabletopFold == null) Modifier.graphicsLayer { translationY = screenOffset.value } else Modifier)
         .fillMaxSize()
-        .background(surface)
-        .drawBehind {
-            drawRect(Brush.verticalGradient(listOf(tint.value.copy(alpha = TINT_ALPHA), surface)))
+    // Unfolded phone: the player and the queue side by side.
+    val split = if (splitQueue != null) splitState ?: rememberPlayerSplitState() else null
+    val playerVisible by remember(split) { derivedStateOf { split?.isPlayerVisible != false } }
+    var detailsBeside by remember { mutableStateOf(false) }
+    val content = @Composable content@{ screen: Modifier ->
+        val screenModifier = screen.safeDrawingPadding()
+
+        if (tabletopFold != null) {
+            TabletopNowPlaying(
+                fold = tabletopFold,
+                state = state,
+                positionMs = positionMs,
+                actions = actions,
+                gestures = gestures,
+                onAction = onAction,
+                onCollapse = onCollapse,
+                onOpenQueue = onOpenQueue,
+                showArtwork = showArtwork,
+                showTrackDetails = showTrackDetails,
+                relativeSeeking = relativeSeeking,
+                style = style,
+                topBarActions = topBarActions,
+                queue = tabletopQueue,
+                modifier = screenModifier,
+            )
+            return@content
         }
-    val screenModifier = backgroundModifier.safeDrawingPadding()
 
-    if (tabletopFold != null) {
-        TabletopNowPlaying(
-            fold = tabletopFold,
-            state = state,
-            positionMs = positionMs,
-            actions = actions,
-            gestures = gestures,
-            onAction = onAction,
-            onCollapse = onCollapse,
-            onOpenQueue = onOpenQueue,
-            showArtwork = showArtwork,
-            showTrackDetails = showTrackDetails,
-            relativeSeeking = relativeSeeking,
-            topBarActions = topBarActions,
-            queue = tabletopQueue,
-            modifier = screenModifier,
-        )
-        return
-    }
-
-    if (splitQueue != null) {
-        // Unfolded phone: the player and the queue side by side, each with its own system bar padding.
-        val split = splitState ?: rememberPlayerSplitState()
-        val scope = rememberCoroutineScope()
-        val showQueue: () -> Unit = { scope.launch { split.showQueue() } }
-        SplitPanes(
-            state = split,
-            modifier = backgroundModifier,
-            start = {
-                NowPlayingPlayer(
-                    state, positionMs, actions, gestures, buttons, onAction, onCollapse, showQueue, showArtwork,
-                    showTrackDetails, relativeSeeking, topBarActions, Modifier.fillMaxSize().safeDrawingPadding(),
-                )
-            },
-            end = {
-                val queueColor = MaterialTheme.colorScheme.surfaceContainerLow
-                Box(
-                    Modifier.fillMaxSize()
-                        .drawBehind {
-                            // The artwork's color carries over the divider and fades into the
-                            // queue's. It narrows away as the player closes, so a full-screen
-                            // queue has no tinted edge.
-                            val blend = SPLIT_TINT_BLEND.toPx() * (split.fraction / SPLIT_TINT_FULL_FRACTION).coerceIn(0f, 1f)
-                            if (blend < 1f) {
-                                drawRect(queueColor)
-                            } else {
-                                drawRect(
-                                    Brush.horizontalGradient(
-                                        0f to queueColor.copy(alpha = 0f),
-                                        0.45f to queueColor.copy(alpha = 0.55f),
-                                        1f to queueColor,
-                                        endX = blend,
-                                    ),
-                                )
+        if (splitQueue != null && split != null) {
+            // Each side has its own system bar padding.
+            val scope = rememberCoroutineScope()
+            val showQueue: () -> Unit = { scope.launch { split.showQueue() } }
+            SplitPanes(
+                state = split,
+                modifier = screen,
+                start = {
+                    NowPlayingPlayer(
+                        state, positionMs, actions, gestures, buttons, onAction, onCollapse, showQueue, showArtwork,
+                        showTrackDetails, relativeSeeking, style, topBarActions, Modifier.fillMaxSize().safeDrawingPadding(),
+                        besideQueue = true,
+                    )
+                },
+                end = {
+                    val queueColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    Box(
+                        Modifier.fillMaxSize()
+                            .drawBehind {
+                                // The artwork's color carries over the divider and fades into the
+                                // queue's. It narrows away as the player closes, so a full-screen
+                                // queue has no tinted edge.
+                                val blend = SPLIT_TINT_BLEND.toPx() * (split.fraction / SPLIT_TINT_FULL_FRACTION).coerceIn(0f, 1f)
+                                if (blend < 1f) {
+                                    drawRect(queueColor)
+                                } else {
+                                    drawRect(
+                                        Brush.horizontalGradient(
+                                            0f to queueColor.copy(alpha = 0f),
+                                            0.45f to queueColor.copy(alpha = 0.55f),
+                                            1f to queueColor,
+                                            endX = blend,
+                                        ),
+                                    )
+                                }
                             }
-                        }
-                        .safeDrawingPadding(),
-                ) {
-                    splitQueue()
-                }
-            },
-        )
-        return
-    }
+                            .safeDrawingPadding(),
+                    ) {
+                        splitQueue()
+                    }
+                },
+            )
+            return@content
+        }
 
-    NowPlayingPlayer(
-        state, positionMs, actions, gestures, buttons, onAction, onCollapse, onOpenQueue, showArtwork,
-        showTrackDetails, relativeSeeking, topBarActions, screenModifier,
-    )
+        NowPlayingPlayer(
+            state, positionMs, actions, gestures, buttons, onAction, onCollapse, onOpenQueue, showArtwork,
+            showTrackDetails, relativeSeeking, style, topBarActions, screenModifier,
+            onDetailsBeside = { detailsBeside = it },
+        )
+    }
+    Box(swipeModifier) {
+        PlayerBackdrop(
+            // Behind a queue that covers the whole screen nothing needs to move.
+            style.background, state.currentArtwork, state.isPlaying && playerVisible,
+            // A layer of its own: when the background moves, nothing else is drawn again.
+            Modifier.matchParentSize().graphicsLayer(),
+            // Beside a queue or above and below a fold, the details aren't in their usual place.
+            textEverywhere = !showArtwork || splitQueue != null || tabletopFold != null,
+            detailsBeside = { detailsBeside },
+        )
+        content(Modifier.fillMaxSize())
+    }
 }
 
-/** The top bar, artwork, details and controls: the whole player on a phone, one pane when unfolded. */
+/**
+ * The top bar, artwork, details and controls: the whole player on a phone, one pane when unfolded.
+ * [onDetailsBeside] hears whether the details are beside the artwork or below it.
+ */
 @Composable
 private fun NowPlayingPlayer(
     state: PlayerUiState,
@@ -255,8 +282,11 @@ private fun NowPlayingPlayer(
     showArtwork: Boolean,
     showTrackDetails: Boolean,
     relativeSeeking: Boolean,
+    style: PlayerStyle,
     topBarActions: @Composable RowScope.() -> Unit,
     modifier: Modifier,
+    besideQueue: Boolean = false,
+    onDetailsBeside: (Boolean) -> Unit = {},
 ) {
     Column(modifier = modifier) {
         NowPlayingTopBar(
@@ -266,7 +296,9 @@ private fun NowPlayingPlayer(
             actions = topBarActions,
         )
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            if (maxWidth > maxHeight * WIDE_LAYOUT_RATIO) {
+            val wide = maxWidth > maxHeight * WIDE_LAYOUT_RATIO
+            SideEffect { onDetailsBeside(wide) }
+            if (wide) {
                 // Landscape / wide windows: artwork on the left, details and controls on the right.
                 // Each side gets half the width, so the controls always keep room.
                 Row(
@@ -280,12 +312,14 @@ private fun NowPlayingPlayer(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             coverModifier = Modifier.fillMaxHeight().aspectRatio(1f),
                             positionMs = positionMs,
+                            style = style,
+                            fadeSides = true,
                         )
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
                         NowPlayingDetails(
-                            state, positionMs, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking,
+                            state, positionMs, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking, style,
                             Modifier.verticalScroll(rememberScrollState()),
                         )
                     }
@@ -305,11 +339,13 @@ private fun NowPlayingPlayer(
                             modifier = Modifier.fillMaxWidth(),
                             coverModifier = Modifier.padding(horizontal = 32.dp).aspectRatio(1f),
                             positionMs = positionMs,
+                            style = style,
+                            fadeSides = besideQueue,
                         )
                     }
                     if (showArtwork) Spacer(Modifier.size(32.dp))
                     NowPlayingDetails(
-                        state, positionMs, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking,
+                        state, positionMs, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking, style,
                         Modifier.padding(horizontal = 24.dp),
                     )
                     Spacer(Modifier.size(48.dp))
@@ -332,21 +368,25 @@ private const val WIDE_LAYOUT_RATIO = 1.2f
 private const val CLOSE_DRAG_FRACTION = 0.25f
 
 private const val SWIPE_DRAG_FRACTION = 0.3f
-private const val ARTWORK_SLIDE_MS = 260
 private const val ARTWORK_PLAY_PAUSE_MS = 260
 private const val PAUSED_ARTWORK_SCALE = 0.94f
 private const val SKIP_CONFIRMATION_MS = 1_500L
 internal const val NOW_PLAYING_COVER_TAG = "nowPlayingCover"
+internal const val TURNTABLE_ARM_TAG = "turntableArm"
 
 private data class Cover(val entryId: String?, val artwork: Any?)
-private data class CoverNeighbors(val left: Cover?, val current: Cover, val right: Cover?)
+
+/** [ahead] holds the covers after [right], for animations that show more than one. */
+private data class CoverNeighbors(val left: Cover?, val current: Cover, val right: Cover?, val ahead: List<Cover> = emptyList())
 private data class CoverSwipe(val step: Int, val targetEntryId: String?, val direction: SkipDirection)
 
 private fun QueueEntry.toCover() = Cover(entryId, artwork)
 
 /**
- * Keeps the covers at fixed page positions with one shared scroll offset. [positionMs] is read
- * only when a swipe ends (does "previous" restart the song?), never while composing.
+ * Keeps the covers at fixed page positions with one shared scroll offset, from which
+ * [PlayerStyle.skip] works out where each one is drawn. [positionMs] is read only when a swipe
+ * ends (does "previous" restart the song?) and while drawing, never while composing. [fadeSides]
+ * is for a pane beside something else, where covers can't leave over the edge of the screen.
  */
 @Composable
 internal fun NowPlayingArtwork(
@@ -356,7 +396,10 @@ internal fun NowPlayingArtwork(
     modifier: Modifier,
     coverModifier: Modifier,
     positionMs: () -> Long = { state.positionMs },
+    style: PlayerStyle = PlayerStyle.Default,
+    fadeSides: Boolean = false,
 ) {
+    val animation = style.skip
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val paused = state.hasTrack && !state.isPlaying
@@ -397,7 +440,17 @@ internal fun NowPlayingArtwork(
         PlayerGestureAction.Previous -> previous
         else -> null
     }?.takeUnless { it.entryId == current.entryId }
-    val latest = CoverNeighbors(neighbor(rightAction), current, neighbor(leftAction))
+    // Other animations than the plain slide show the songs on either side even when the swipes do
+    // something else, and some show a few more behind the next one.
+    val showsSides = animation != SkipAnimation.Slide &&
+        leftAction != PlayerGestureAction.Previous && rightAction != PlayerGestureAction.Next
+    val right = neighbor(leftAction) ?: if (showsSides) neighbor(PlayerGestureAction.Next) else null
+    val latest = CoverNeighbors(
+        left = neighbor(rightAction) ?: if (showsSides) neighbor(PlayerGestureAction.Previous) else null,
+        current = current,
+        right = right,
+        ahead = if (right != null && right.entryId == next?.entryId) coversAfter(right, state, animation.coversAhead - 1) else emptyList(),
+    )
 
     var neighbors by remember { mutableStateOf(latest) }
     var page by remember { mutableIntStateOf(0) }
@@ -418,27 +471,38 @@ internal fun NowPlayingArtwork(
     val context = LocalContext.current
     // At rest each neighboring cover's inner edge sits just outside the viewport.
     fun pageWidth(width: Float) = maxOf(width, (viewportWidth + width) / 2f, 1f)
+    /** How far the finger moves for one page. */
+    fun dragWidth() = coverSize.width.toFloat().let { width -> animation.dragSpan?.let { (it * width).coerceAtLeast(1f) } ?: pageWidth(width) }
+    // Pages per second, so that an animation taking over from another, or from the finger, keeps its speed.
+    val speed = remember { mutableFloatStateOf(0f) }
     val flingVelocityPx = flingVelocityPx()
     val livePosition = rememberLivePosition(positionMs, state.isPlaying)
     val artworkLabel = stringResource(R.string.player_artwork)
     val gestureActions = artworkAccessibilityActions(gestures, onAction)
+    val currentPosition by rememberUpdatedState(positionMs)
+    val duration by rememberUpdatedState(state.durationMs)
+    val progress = remember { { if (duration > 0) currentPosition().toFloat() / duration else 0f } }
 
     fun settle(targetPage: Int = page) {
         slideJob?.cancel()
         if (position == targetPage.toFloat()) {
+            speed.floatValue = 0f
             leaving = emptyMap()
             return
         }
         slideJob = scope.launch {
-            animate(position, targetPage.toFloat(), animationSpec = tween(ARTWORK_SLIDE_MS, easing = Emphasized)) { value, _ ->
+            animate(position, targetPage.toFloat(), if (animation.springy) speed.floatValue else 0f, animation.settle) { value, velocity ->
                 position = value
+                speed.floatValue = velocity
             }
+            speed.floatValue = 0f
             leaving = emptyMap()
         }
     }
 
     LaunchedEffect(latest) {
         val old = neighbors.current
+        val oldLeft = neighbors.left
         neighbors = latest
         if (current.entryId == old.entryId) return@LaunchedEffect
 
@@ -449,6 +513,7 @@ internal fun NowPlayingArtwork(
         confirmationJob?.cancel()
         if (old.entryId == null || current.entryId == null) {
             slideJob?.cancel()
+            speed.floatValue = 0f
             position = page.toFloat()
             leaving = emptyMap()
             return@LaunchedEffect
@@ -456,7 +521,13 @@ internal fun NowPlayingArtwork(
 
         // Keep the old cover at its original position even if playback removes it from the queue.
         leaving = leaving + (page to old)
-        page += swipe?.step ?: if (state.skipDirection == SkipDirection.Forward) 1 else -1
+        val step = swipe?.step ?: if (state.skipDirection == SkipDirection.Forward) 1 else -1
+        // The cover on its left may still be in view; it leaves with it. (Going back, the covers
+        // on the right are among the new ones.)
+        if (step > 0 && oldLeft != null && animation != SkipAnimation.Slide) leaving = leaving + (page - 1 to oldLeft)
+        // Skipping quickly never lets the animation finish: forget covers that are long out of sight.
+        leaving = leaving.filterKeys { abs(it - position) <= FURTHEST_VISIBLE }
+        page += step
         // Confirmation promotes the preloaded cover in place. The gesture already started its
         // animation, so restarting the tween here would introduce a second acceleration.
         if (!dragging && (swipe == null || slideJob?.isActive != true)) settle()
@@ -466,7 +537,7 @@ internal fun NowPlayingArtwork(
         dragDistance += delta
         val minimum = if (rightAction == none) page else page - 1
         val maximum = if (leftAction == none) page else page + 1
-        position = (position - delta / pageWidth(coverSize.width.toFloat())).coerceIn(
+        position = (position - delta / dragWidth()).coerceIn(
             minOf(position, minimum.toFloat()),
             maxOf(position, maximum.toFloat()),
         )
@@ -474,7 +545,7 @@ internal fun NowPlayingArtwork(
     Box(
         modifier = modifier
             .onSizeChanged { viewportWidth = it.width }
-            .clipToBounds()
+            .then(if (animation == SkipAnimation.Slide) Modifier.clipToBounds() else Modifier.clipToSides(fadeSides))
             .semantics {
                 contentDescription = artworkLabel
                 // TalkBack can't swipe or double-tap the artwork; it offers the same actions.
@@ -492,6 +563,7 @@ internal fun NowPlayingArtwork(
                 },
                 onDragStopped = { velocity ->
                     dragging = false
+                    speed.floatValue = (-velocity / dragWidth()).coerceIn(-MAX_THROW_SPEED, MAX_THROW_SPEED)
                     val fling = abs(velocity) > flingVelocityPx
                     // A quick flick goes its own way, even back past where the drag began.
                     val swipedLeft = if (fling) velocity < 0f else dragDistance < 0f
@@ -546,9 +618,13 @@ internal fun NowPlayingArtwork(
             val covers = buildMap {
                 neighbors.left?.let { put(page - 1, it) }
                 neighbors.right?.let { put(page + 1, it) }
+                neighbors.ahead.forEachIndexed { i, cover -> put(page + 2 + i, cover) }
                 putAll(leaving)
                 put(page, neighbors.current)
             }
+            // The player is at another song already, and the covers are about to move to it.
+            val songChanging = current.entryId != neighbors.current.entryId
+            val currentlyChanging by rememberUpdatedState(songChanging)
             covers.forEach { (index, cover) ->
                 key(index, cover.entryId) {
                     // Before the first layout there is no size yet: the picture is decoded for
@@ -556,23 +632,46 @@ internal fun NowPlayingArtwork(
                     val request = remember(context, cover.artwork, decodeSize) {
                         cover.artwork?.let { playerArtworkRequest(context, it, decodeSize).build() }
                     }
-                    Artwork(
+                    val pose = remember { CoverPose() }
+                    val isCurrent = index == page
+                    // How far the song had played when it was last the current one: a cassette
+                    // on its way out keeps its tape as it was.
+                    val played = remember { FloatArray(1) }
+                    StyledCover(
+                        shape = style.cover,
                         model = request,
+                        // Its own clock: the last record slows down while the new one spins up.
+                        clock = rememberPlayClock(state.isPlaying && isCurrent, enabled = style.cover.animated),
                         modifier = Modifier
                             .matchParentSize()
-                            .graphicsLayer {
-                                translationX = (index - position) * pageWidth(size.width)
-                                scaleX = artworkScale
-                                scaleY = artworkScale
-                            }
-                            .then(if (index == page) Modifier.testTag(NOW_PLAYING_COVER_TAG) else Modifier)
-                            .clip(RoundedCornerShape(16.dp)),
+                            .coverPlace(animation, style.cover, index, { position }, { artworkScale }, ::pageWidth, pose)
+                            .then(if (isCurrent) Modifier.testTag(NOW_PLAYING_COVER_TAG) else Modifier),
+                        shade = {
+                            // The pose object isn't state; reading the scroll makes this follow it.
+                            position
+                            pose.shade
+                        },
+                        progress = {
+                            if (isCurrent && !songChanging) played[0] = progress()
+                            played[0]
+                        },
                     )
                 }
+            }
+            if (style.cover == CoverShape.Vinyl) {
+                TurntableArm(
+                    playing = state.isPlaying,
+                    animation = animation,
+                    changing = { currentlyChanging || abs(position - page) > ARM_LIFTS_AT },
+                    scale = { artworkScale },
+                    progress = progress,
+                    modifier = Modifier.matchParentSize().zIndex(ABOVE_COVERS),
+                )
             }
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .zIndex(ABOVE_COVERS)
                     .size(BADGE_SIZE)
                     .graphicsLayer {
                         alpha = badge.value
@@ -592,8 +691,54 @@ internal fun NowPlayingArtwork(
         }
     }
 
-    val composedArtwork = listOf(latest.current.artwork, latest.left?.artwork, latest.right?.artwork)
+    val composedArtwork = listOf(latest.current.artwork, latest.left?.artwork, latest.right?.artwork) + latest.ahead.map { it.artwork }
     PreloadPlayerArtwork(state.upcomingArtwork.distinct().filterNot { it in composedArtwork }, decodeSize)
+}
+
+/** Up to [count] covers of the songs that play after [cover], the next song's. */
+private fun coversAfter(cover: Cover, state: PlayerUiState, count: Int): List<Cover> {
+    if (count <= 0) return emptyList()
+    val upcoming = (state.queued.asSequence() + state.upcomingContext).take(count + 1).map { it.toCover() }.toList()
+    return if (upcoming.firstOrNull()?.entryId == cover.entryId) upcoming.drop(1) else emptyList()
+}
+
+/** The turntable's arm: on the record while it plays, and lifted aside while records are [changing]. */
+@Composable
+private fun TurntableArm(
+    playing: Boolean,
+    animation: SkipAnimation,
+    changing: () -> Boolean,
+    scale: () -> Float,
+    progress: () -> Float,
+    modifier: Modifier,
+) {
+    val lifted by remember { derivedStateOf(changing) }
+    val down by animateFloatAsState(
+        targetValue = if (playing && !lifted) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = if (lifted) Spring.StiffnessMediumLow else Spring.StiffnessLow),
+        label = "tonearm",
+    )
+    // The arm lifts off where the last song was, not where the new one starts.
+    val groove = remember { FloatArray(1) }
+    // Where the current record rests in this animation.
+    val rest = remember(animation) { CoverPose().also { animation.pose(0f, it) } }
+    Spacer(
+        modifier
+            .testTag(TURNTABLE_ARM_TAG)
+            .graphicsLayer {
+                translationY = rest.y * size.width
+                scaleX = rest.scale * scale()
+                scaleY = scaleX
+                transformOrigin = TransformOrigin(rest.pivotX, rest.pivotY)
+            }
+            .tonearm(
+                down = { down },
+                progress = {
+                    if (!lifted || down < ARM_IS_UP) groove[0] = progress()
+                    groove[0]
+                },
+            ),
+    )
 }
 
 /** The artwork's gestures as screen-reader actions, each named after what it does. */
@@ -613,6 +758,15 @@ private fun artworkAccessibilityActions(
     }
 
 private val BADGE_SIZE = 72.dp
+private const val ABOVE_COVERS = 10f
+/** No skip animation shows covers further than this many songs from the scroll position. */
+private const val FURTHEST_VISIBLE = 3f
+/** How far from resting on a song, in pages, the covers are when the turntable's arm lifts. */
+private const val ARM_LIFTS_AT = 0.03f
+/** How little of the way down is left when the arm counts as lifted. */
+private const val ARM_IS_UP = 0.05f
+/** Limits a hard flick, in pages per second, so the cover doesn't shoot far past its place. */
+private const val MAX_THROW_SPEED = 6f
 private const val BADGE_MIN_SCALE = 0.6f
 private const val BADGE_IN_MS = 180
 private const val BADGE_HOLD_MS = 250L
@@ -628,6 +782,7 @@ private fun NowPlayingDetails(
     showTrackDetails: Boolean,
     onOpenQueue: () -> Unit,
     relativeSeeking: Boolean,
+    style: PlayerStyle,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -635,16 +790,32 @@ private fun NowPlayingDetails(
             TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
             Spacer(Modifier.size(16.dp))
         }
-        NowPlayingSeekBar(state, positionMs, actions, relativeSeeking)
+        NowPlayingSeekBar(state, positionMs, actions, relativeSeeking, style.seekBar)
         Spacer(Modifier.size(8.dp))
         PlayerControlsRow(state, actions, buttons = buttons, onOpenQueue = onOpenQueue)
     }
 }
 
 @Composable
-internal fun NowPlayingSeekBar(state: PlayerUiState, positionMs: () -> Long, actions: PlayerActions, relativeSeeking: Boolean) {
+internal fun NowPlayingSeekBar(
+    state: PlayerUiState,
+    positionMs: () -> Long,
+    actions: PlayerActions,
+    relativeSeeking: Boolean,
+    style: SeekBarStyle = SeekBarStyle.Standard,
+) {
+    // These outlive the song, so the waves roll on and one song's shape flows into the next one's.
+    val clock = rememberSeekClock(style, state.isPlaying)
+    val waveform = if (style == SeekBarStyle.Waveform) rememberLiveWaveform(rememberWaveform(state.currentTrackId, state.durationMs)) else null
     key(state.currentEntryId ?: state.currentTrackId) {
-        SeekBar(positionMs, state.durationMs, actions::seekTo, relativeSeeking = relativeSeeking)
+        SeekBar(
+            positionMs, state.durationMs, actions::seekTo,
+            relativeSeeking = relativeSeeking,
+            style = style,
+            playing = state.isPlaying,
+            clock = clock,
+            waveform = waveform,
+        )
     }
 }
 
@@ -773,9 +944,3 @@ private fun NowPlayingPreview() {
 private fun NowPlayingDarkPreview() {
     PbmTheme { NowPlayingScreen(sampleState, NoOpPlayerActions, onCollapse = {}) }
 }
-
-/** How long the background takes to fade to the next song's color. */
-private const val COLOR_FADE_MS = 600
-
-/** Strength of the artwork color at the top of the screen; it fades into the surface below. */
-private const val TINT_ALPHA = 0.5f

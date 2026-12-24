@@ -46,6 +46,7 @@ import androidx.window.layout.WindowInfoTracker
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.ui.player.style.PlayerStyle
 
 /** The window's folds and hinges (empty on a phone that doesn't fold, or outside an activity). */
 @Composable
@@ -77,6 +78,7 @@ internal fun TabletopNowPlaying(
     showArtwork: Boolean,
     showTrackDetails: Boolean,
     relativeSeeking: Boolean,
+    style: PlayerStyle,
     topBarActions: @Composable RowScope.() -> Unit,
     queue: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
@@ -96,6 +98,8 @@ internal fun TabletopNowPlaying(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         coverModifier = Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true),
                         positionMs = positionMs,
+                        style = style,
+                        fadeSides = true,
                     )
                 }
                 Column(Modifier.weight(1.3f).verticalScroll(rememberScrollState())) {
@@ -115,7 +119,7 @@ internal fun TabletopNowPlaying(
                 if (queue != null) {
                     queue()
                 } else {
-                    TabletopControls(state, positionMs, actions, onAction, onCollapse, onOpenQueue, relativeSeeking, topBarActions)
+                    TabletopControls(state, positionMs, actions, onAction, onCollapse, onOpenQueue, relativeSeeking, style, topBarActions)
                 }
             }
         },
@@ -166,6 +170,7 @@ private fun TabletopControls(
     onCollapse: () -> Unit,
     onOpenQueue: () -> Unit,
     relativeSeeking: Boolean,
+    style: PlayerStyle,
     topBarActions: @Composable RowScope.() -> Unit,
 ) {
     Column(
@@ -173,7 +178,7 @@ private fun TabletopControls(
             .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        NowPlayingSeekBar(state, positionMs, actions, relativeSeeking)
+        NowPlayingSeekBar(state, positionMs, actions, relativeSeeking, style.seekBar)
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

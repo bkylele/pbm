@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="style_title">Player style</string>
+    <string name="style_summary">Cover, skip animation, seek bar and background</string>
+    <string name="style_cover">Album cover</string>
+    <string name="style_skip">Skip animation</string>
+    <string name="style_seek_bar">Seek bar</string>
+    <string name="style_background">Background</string>
+    <string name="style_preview_hint">Swipe the cover to skip, tap it to pause</string>
+    <string name="style_reset">Reset player style</string>
+
+    <string name="cover_rounded">Rounded</string>
+    <string name="cover_square">Square</string>
+    <string name="cover_circle">Circle</string>
+    <string name="cover_vinyl">Turntable</string>
+    <string name="cover_sleeve">Record sleeve</string>
+    <string name="cover_cd">CD</string>
+    <string name="cover_cassette">Cassette</string>
+    <string name="cover_wavy_square">Wavy square</string>
+    <string name="cover_cookie">Cookie</string>
+    <string name="cover_morphing">Shapeshifter</string>
+
+    <string name="skip_slide">Slide</string>
+    <string name="skip_deck">Card deck</string>
+    <string name="skip_carousel">Carousel</string>
+    <string name="skip_cover_flow">Cover flow</string>
+    <string name="skip_jukebox">Jukebox</string>
+    <string name="skip_crate">Record crate</string>
+    <string name="skip_flip">Flip</string>
+    <string name="skip_cube">Cube</string>
+    <string name="skip_vortex">Vortex</string>
+
+    <string name="seek_standard">Standard</string>
+    <string name="seek_squiggle">Squiggle</string>
+    <string name="seek_waveform">Waveform</string>
+    <string name="seek_slim">Slim</string>
+    <string name="seek_dots">Dots</string>
+    <string name="seek_liquid">Liquid</string>
+    <string name="seek_string">Guitar string</string>
+
+    <string name="background_gradient">Gradient</string>
+    <string name="background_blur">Blurred cover</string>
+    <string name="background_aurora">Aurora</string>
+    <string name="background_plain">Plain</string>
+</resources>

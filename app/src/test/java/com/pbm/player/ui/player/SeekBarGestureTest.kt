@@ -4,6 +4,9 @@ import android.net.Uri
 import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +24,9 @@ import com.pbm.player.playback.PlayerViewModel
 import com.pbm.player.playback.toMediaItem
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.ui.player.style.LiveWaveform
+import com.pbm.player.ui.player.style.SeekBarStyle
+import com.pbm.player.ui.player.style.StyleLab
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
 import java.time.Duration
@@ -72,6 +78,54 @@ class SeekBarGestureTest {
         slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(75_000f)) }
         compose.waitForIdle()
         assertEquals(listOf(75_000L), seeks)
+    }
+
+    /** The other styles draw their own track and handle; tapping, dragging and TalkBack work as before. */
+    @Test
+    fun everyStyleSeeksTheSameWay() {
+        val seeks = mutableListOf<Long>()
+        var style by mutableStateOf(SeekBarStyle.Standard)
+        var relative by mutableStateOf(false)
+        compose.setContent {
+            PbmTheme {
+                key(style, relative) {
+                    SeekBar({ 30_000L }, 120_000L, { seeks += it }, relativeSeeking = relative, style = style, playing = true, waveform = LiveWaveform(StyleLab.waveform))
+                }
+            }
+        }
+        for (next in SeekBarStyle.entries) {
+            style = next
+            relative = false
+            compose.waitForIdle()
+            seeks.clear()
+            assertEquals("$next", 30_000f, previewPosition(), 0f)
+            slider.performTouchInput { click(center) }
+            slider.performTouchInput {
+                down(center)
+                moveBy(Offset(width * 0.1f, 0f))
+                moveTo(Offset(width.toFloat(), centerY))
+                up()
+            }
+            slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(75_000f)) }
+            compose.waitForIdle()
+            assertEquals("$next", 3, seeks.size)
+            assertTrue("$next: $seeks", seeks[0] in 59_000L..61_000L)
+            assertTrue("$next: $seeks", seeks[1] >= 118_000L)
+            assertEquals("$next", 75_000L, seeks[2])
+
+            relative = true
+            compose.waitForIdle()
+            seeks.clear()
+            val seekWidth = slider.fetchSemanticsNode().layoutInfo.width
+            slider.performTouchInput { click(Offset(width * 0.9f, centerY)) }
+            slider.performTouchInput {
+                down(Offset(width * 0.3f, centerY))
+                moveBy(Offset(seekWidth * 0.25f, 0f))
+                up()
+            }
+            compose.waitForIdle()
+            assertTrue("$next, relative: $seeks", seeks.single() in 59_000L..61_000L)
+        }
     }
 
     @Test
