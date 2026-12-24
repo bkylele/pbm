@@ -39,7 +39,8 @@ player, now playing layout), YouTube Music (shuffle/play header), RiPlay.
   songs are: first in A to Z, last in Z to A. When
   sorted by date added, year, or artist counts, drag the
   scrollbar to preview the date, year, or count. Album and artist detail pages
-  also have a proportional scrollbar.
+  also have a proportional scrollbar. Its thumb can be grabbed and held whenever
+  it is visible; next to it, taps, holds and swipes reach the songs.
 - **A clean player**: Standard Now Playing shows only shuffle and repeat (no close arrow,
   play/pause or skip buttons) and the mini player no skip button; the gestures
   below do their jobs, and screen readers still get them as actions (the
@@ -386,7 +387,8 @@ background thread, and only again when the songs or a sort order change.
   `SeekBarGestureTest` exercises both
   seek modes and checks relative dragging against playback in the real service.
 - `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
-  swipes left to the tabs, the letter bubble, grids.
+  swipes left to the tabs, the letter bubble, grids. Holding the visible thumb
+  fast-scrolls; a hold beside it reaches the row.
 - `LibraryFastScrollTest`: scrub the date-added sort across 3,200 songs, preview
   the album grid's release years with missing tags, preview artist song counts,
   and reverse the alphabet index and touch targets on all three tabs.
@@ -663,8 +665,8 @@ Each is independent.
   and artist pages' play/shuffle/queue callbacks. Done: dropped
   `PlayerUiState.artworkUri`, deleted unused gesture helpers, and shared one
   fling threshold, easing (`Emphasized`) and play/pause icon.
-- [ ] **Holding the visible fast-scroll thumb** could fast-scroll again (a
-  hold on the strip now selects the song under it). Start here: `FastScrollbar`.
+- [x] **Holding the visible fast-scroll thumb** fast-scrolls. A hold on the
+  strip beside the thumb still selects the song under it.
 
 ### Release
 
@@ -798,6 +800,8 @@ Each is independent.
     shows as one album, disc 1 then disc 2.
 33. On an album page and on Songs sorted by date, tap and swipe songs at their
     right edge: they react. Hold a song there: it's selected, no fast scroll.
+    Hold the scrollbar's visible thumb instead, wait a second, then drag: the
+    list fast-scrolls and no song is selected.
 34. On Songs, tap the title, scroll down, switch tabs and come back: the list
     is where you left it. Select songs, rotate (or fold/unfold, or open Now
     Playing and come back): the selection is still there.

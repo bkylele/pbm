@@ -218,12 +218,12 @@ class FastScrollbarTest {
     private val clicks = mutableListOf<Int>()
     private val longPresses = mutableListOf<Int>()
 
-    private fun setClickableList(layoutDirection: LayoutDirection = LayoutDirection.Ltr) {
+    private fun setClickableList(layoutDirection: LayoutDirection = LayoutDirection.Ltr, showIdleThumb: Boolean = false) {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
                 MaterialTheme {
                     listState = rememberLazyListState()
-                    FastScrollbar(rememberFastScrollTarget(listState), Modifier.fillMaxSize()) {
+                    FastScrollbar(rememberFastScrollTarget(listState), Modifier.fillMaxSize(), showIdleThumb = showIdleThumb) {
                         LazyColumn(Modifier.fillMaxSize(), state = listState) {
                             items((0 until 1000).toList()) { item ->
                                 Text(
@@ -263,6 +263,52 @@ class FastScrollbarTest {
         assertEquals(listOf(0), longPresses)
         assertEquals(emptyList<Int>(), clicks)
         assertEquals(0, listState.firstVisibleItemIndex)
+    }
+
+    private fun position() = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+
+    @Test
+    fun aHeldVisibleThumbFastScrollsInsteadOfPressingTheRowUnderIt() {
+        setClickableList(showIdleThumb = true)
+        compose.runOnIdle { listState.requestScrollToItem(400, 25) }
+        compose.waitForIdle()
+        val thumb = centerY(FAST_SCROLL_THUMB_TAG)
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(centerX, thumb.toPx()))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis * 3)
+            move()
+        }
+        compose.waitForIdle()
+        // Held still, it moves nothing: not the list, and not the thumb under the finger.
+        assertEquals(400 to 25, position())
+        assertEquals(thumb.value, centerY(FAST_SCROLL_THUMB_TAG).value, 1f)
+
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput { moveBy(Offset(0f, 200.dp.toPx())) }
+        compose.waitForIdle()
+        assertTrue("at ${listState.firstVisibleItemIndex}", listState.firstVisibleItemIndex in 600..700)
+        // The thumb stays under the finger all the way to the end of the list.
+        assertEquals(thumb.value + 200f, centerY(FAST_SCROLL_THUMB_TAG).value, 1f)
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            moveTo(Offset(centerX, height - 20.dp.toPx()))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(999, listState.layoutInfo.visibleItemsInfo.last().index)
+        assertEquals(emptyList<Int>(), longPresses)
+        assertEquals(emptyList<Int>(), clicks)
+    }
+
+    @Test
+    fun aHoldBesideTheVisibleThumbStillBelongsToTheList() {
+        setClickableList(showIdleThumb = true)
+        compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).performTouchInput {
+            down(Offset(centerX, 72.dp.toPx()))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(1), longPresses)
+        assertEquals(0 to 0, position())
     }
 
     @Test

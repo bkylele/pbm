@@ -80,7 +80,6 @@ import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
@@ -194,7 +193,8 @@ private class LazyGridTarget(private val state: LazyGridState) : LazyTarget() {
  * A thin strip at the end edge takes vertical drags. It claims a touch only once it has moved past
  * the touch slop mostly vertically, so taps, long presses and horizontal swipes that start there
  * still reach [content] (a song row's swipe, an album card, a button's edge) or a parent pager.
- * Dragging along it scrolls to the same proportion of the list. Moving the finger away from the
+ * The thumb itself, while it is visible, is grabbed as soon as it is touched, like any handle.
+ * Dragging along the strip scrolls to the same proportion of the list. Moving the finger away from the
  * edge slows the scroll down (precision scrolling, like YouTube's seek bar); updates are relative,
  * so changing the distance never makes the list jump.
  *
@@ -226,8 +226,8 @@ fun FastScrollbar(
     // On the parent of both the list and the bar rather than on the strip: a sibling drawn over
     // the list would end hit testing there and keep every touch in the strip from the list.
     val gestures = if (shown) {
-        Modifier.pointerInput(target, drag, contentPadding, stripWidth, layoutDirection) {
-            detectFastScroll(target, drag, contentPadding, stripWidth, layoutDirection)
+        Modifier.pointerInput(target, drag, contentPadding, stripWidth, layoutDirection, showIdleThumb) {
+            detectFastScroll(target, drag, contentPadding, stripWidth, layoutDirection, showIdleThumb)
         }
     } else {
         Modifier
@@ -244,8 +244,11 @@ fun FastScrollbar(
 private class FastScrollDrag {
     var dragging by mutableStateOf(false)
     var fraction by mutableFloatStateOf(0f)
-    // Bumped per drag so a new drag re-requests its start fraction even if it equals the last one.
-    var count by mutableIntStateOf(0)
+    // Bumped whenever the list should go to [fraction], so a new drag asks for its start fraction
+    // even if it equals the last one, and grabbing the thumb without moving it asks for nothing.
+    var scrollRequests by mutableIntStateOf(0)
+    // Whether a scroll or a drag shows the thumb, now or a moment ago.
+    var thumbActive by mutableStateOf(false)
     // Finger height inside the track. Kept after release so the bubble shrinks away where it was.
     var fingerY by mutableFloatStateOf(0f)
     // Direction of the last finger movement, which decides which way the label slides.
@@ -260,6 +263,9 @@ private class FastScrollDrag {
  * sees each event before the content underneath, so a drag claimed here (by consuming it) never
  * also scrolls the list or swipes a row. Until then nothing is consumed and the content handles
  * the touch as usual.
+ *
+ * A touch on the visible thumb is claimed at once, however long it is held before it moves: waiting
+ * to see whether it becomes a drag would let the row under it take it as a long press.
  */
 private suspend fun PointerInputScope.detectFastScroll(
     target: FastScrollTarget,
@@ -267,10 +273,13 @@ private suspend fun PointerInputScope.detectFastScroll(
     padding: PaddingValues,
     stripWidth: Dp,
     layoutDirection: LayoutDirection,
+    showIdleThumb: Boolean,
 ) {
     val slop = viewConfiguration.touchSlop
     val precisionPx = PRECISION_DISTANCE.toPx()
     val stripPx = stripWidth.toPx()
+    val thumbPx = THUMB_HEIGHT.toPx()
+    val thumbSlop = THUMB_TOUCH_SLOP.toPx()
     val top = padding.calculateTopPadding().toPx()
     val endInset = padding.calculateEndPadding(layoutDirection).toPx()
     val rtl = layoutDirection == LayoutDirection.Rtl
@@ -282,14 +291,28 @@ private suspend fun PointerInputScope.detectFastScroll(
         if (trackHeight <= 0f || fromEnd(down.position.x) !in 0f..stripPx || down.position.y !in top..top + trackHeight) {
             return@awaitEachGesture
         }
-        // A touch that hasn't moved by the time it would become a long press belongs to the
-        // content (a long press selects the row under it), and so does a horizontal swipe.
-        var change = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-            awaitVerticalSlop(down.id, slop)
-        } ?: return@awaitEachGesture
-        drag.fraction = ((change.position.y - top) / trackHeight).coerceIn(0f, 1f)
-        drag.thumbJump = target.scrollFraction - drag.fraction
-        drag.count++
+        // The thumb travels the track minus its own height; the finger on it moves along with it.
+        val thumbTravel = trackHeight - thumbPx
+        val thumbTop = top + thumbTravel * (target.scrollFraction + drag.thumbJump).coerceIn(0f, 1f)
+        val onThumb = (showIdleThumb || drag.thumbActive) && thumbTravel > 0f &&
+            down.position.y in thumbTop - thumbSlop..thumbTop + thumbPx + thumbSlop
+        var change: PointerInputChange
+        if (onThumb) {
+            change = down
+            drag.fraction = target.scrollFraction
+            // Holding the thumb stops a list that is still flinging, as holding the list would.
+            if (target.isScrollInProgress) drag.scrollRequests++
+        } else {
+            // A touch that hasn't moved by the time it would become a long press belongs to the
+            // content (a long press selects the row under it), and so does a horizontal swipe.
+            change = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                awaitVerticalSlop(down.id, slop)
+            } ?: return@awaitEachGesture
+            drag.fraction = ((change.position.y - top) / trackHeight).coerceIn(0f, 1f)
+            drag.thumbJump = target.scrollFraction - drag.fraction
+            drag.scrollRequests++
+        }
+        val travel = if (onThumb) thumbTravel else trackHeight
         drag.dragging = true
         try {
             while (true) {
@@ -301,7 +324,11 @@ private suspend fun PointerInputScope.detectFastScroll(
                 if (!change.pressed) break
                 val away = max(0f, fromEnd(change.position.x) - stripPx)
                 val factor = 1f / (1f + away / precisionPx)
-                drag.fraction = (drag.fraction + change.positionChange().y * factor / trackHeight).coerceIn(0f, 1f)
+                val moved = change.positionChange().y * factor / travel
+                if (moved != 0f) {
+                    drag.fraction = (drag.fraction + moved).coerceIn(0f, 1f)
+                    drag.scrollRequests++
+                }
             }
         } finally {
             drag.thumbJump = drag.fraction - target.scrollFraction
@@ -350,24 +377,23 @@ private fun FastScrollOverlay(
     // Conflate: only the latest requested fraction matters, so a fast drag never queues up work.
     // Not gated on [dragging], so the final position still arrives if the finger lifts at once.
     LaunchedEffect(target, drag) {
-        snapshotFlow { drag.count to drag.fraction }
-            .filter { it.first > 0 }
-            .collectLatest { target.scrollToFraction(it.second) }
+        snapshotFlow { drag.scrollRequests }
+            .filter { it > 0 }
+            .collectLatest { target.scrollToFraction(drag.fraction) }
     }
 
     // Visible while scrolling or dragging, and for a moment after.
-    var visible by remember { mutableStateOf(false) }
     val active by remember(target, drag) { derivedStateOf { drag.dragging || target.isScrollInProgress } }
     LaunchedEffect(active) {
         if (active) {
-            visible = true
+            drag.thumbActive = true
         } else {
             delay(HIDE_DELAY_MS)
-            visible = false
+            drag.thumbActive = false
         }
     }
     val idleAlpha = if (showIdleThumb) 0.5f else 0f
-    val alpha = animateFloatAsState(if (visible) 1f else idleAlpha, label = "fastScrollAlpha")
+    val alpha = animateFloatAsState(if (drag.thumbActive) 1f else idleAlpha, label = "fastScrollAlpha")
     val thumbWidth = animateDpAsState(
         if (drag.dragging) THUMB_WIDTH_ACTIVE else THUMB_WIDTH,
         spring(stiffness = Spring.StiffnessMediumLow),
@@ -426,11 +452,11 @@ private fun FastScrollOverlay(
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                .testTag(FAST_SCROLL_THUMB_TAG)
                 .offset {
                     val top = ((trackHeight - thumbHeightPx) * fraction().coerceIn(0f, 1f)).roundToInt()
                     IntOffset(0, top.coerceAtLeast(0))
                 }
+                .testTag(FAST_SCROLL_THUMB_TAG)
                 .graphicsLayer { this.alpha = alpha.value }
                 .size(THUMB_WIDTH_ACTIVE, THUMB_HEIGHT)
                 .drawBehind {
@@ -559,6 +585,9 @@ private object TeardropShape : Shape {
 private const val HIDE_DELAY_MS = 1500L
 private val PRECISION_DISTANCE = 64.dp
 private val THUMB_HEIGHT = 40.dp
+
+/** How far above and below the thumb a touch still grabs it: 48 dp in all, a comfortable target. */
+private val THUMB_TOUCH_SLOP = 4.dp
 private val THUMB_WIDTH = 4.dp
 private val THUMB_WIDTH_ACTIVE = 8.dp
 private val BUBBLE_HEIGHT = 72.dp
