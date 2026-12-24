@@ -457,6 +457,9 @@ clickable `ListItem`, which sets up eight animations per row.
   rows it touches, and changing a setting doesn't rebuild the navigation graph.
   `TrackRowCostTest` scrolls through 3,000 songs: a row runs at most 36
   composable functions, and only the playing row animates.
+- `QueueModelTest`: thousands of random queue commands (add, remove, move, move
+  between sections, replay, skip, shuffle, clear) on the real player match plain
+  lists edited the same way.
 - `AlbumShuffleTest`, `AlbumShuffleButtonTest`: the Albums tab's **Shuffle**
   sits where the Songs tab's does, shuffles the albums a search leaves, keeps
   the last albums clear of it and hides while selecting; albums come in a
