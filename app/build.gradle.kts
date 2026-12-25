@@ -5,6 +5,44 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+/**
+ * The app's version, so an installed app (and its crash reports) says which build it is:
+ * - The release workflow sets PBM_VERSION to its tag, such as v0.1.7: the tag may not exist yet
+ *   while the APK is built. Name 0.1.7.
+ * - Any other build asks git: name 0.1.6-18-ge751790 is the 18th commit after v0.1.6, and
+ *   `git checkout v0.1.6-18-ge751790` finds it.
+ * - Without git or its tags (a source archive, a shallow clone): 0.0.0-unknown, code 1.
+ *
+ * Android only installs an update whose code isn't lower. Major, minor and patch are two digits
+ * each, then three for the commits since the tag, so later builds always count higher, whether
+ * they are releases or not (0.1.6 is 106000, 18 commits later is 106018, 0.1.7 is 107000).
+ * Releases up to 0.1.6 were all built with code 1.
+ */
+class AppVersion(val name: String, val code: Int)
+
+fun appVersion(): AppVersion {
+    fun version(tag: String, commits: Int, name: String): AppVersion {
+        val match = requireNotNull(Regex("""v(\d+)\.(\d{1,2})\.(\d{1,2})""").matchEntire(tag)) {
+            "The version must look like v1.2.3 with a minor and patch number below 100, got '$tag'"
+        }
+        val (major, minor, patch) = match.destructured.toList().map { it.toInt() }
+        return AppVersion(name, ((major * 100 + minor) * 100 + patch) * 1000 + commits.coerceAtMost(999))
+    }
+
+    System.getenv("PBM_VERSION")?.takeIf { it.isNotBlank() }?.let { return version(it, 0, it.removePrefix("v")) }
+    val described = try {
+        providers.exec {
+            commandLine("git", "describe", "--tags", "--long", "--match", "v[0-9]*.[0-9]*.[0-9]*")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.get().trim()
+    } catch (_: Exception) { // git isn't installed.
+        ""
+    }
+    val (tag, commits) = Regex("""(v.+)-(\d+)-g[0-9a-f]+""").matchEntire(described)?.destructured
+        ?: return AppVersion("0.0.0-unknown", 1)
+    return version(tag, commits.toInt(), (if (commits == "0") tag else described).removePrefix("v"))
+}
+
 android {
     namespace = "com.pbm.player"
     compileSdk = 37
@@ -14,8 +52,9 @@ android {
         applicationId = "com.pbm.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        val version = appVersion()
+        versionCode = version.code
+        versionName = version.name
     }
 
     // Release signing comes from the environment (the release workflow fills it in from GitHub

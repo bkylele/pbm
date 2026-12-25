@@ -241,6 +241,13 @@ click **Run workflow** and enter a version such as `v0.2.0` (or push that tag).
 release with the APK, using `docs/releases/<version>.md` as release notes if
 present.
 
+The app's version comes from git, so nothing has to be edited for a release. A
+release is named after its tag (`0.1.7`); any other build after the commit it was
+made from (`0.1.7-3-g1a2b3c4` is three commits after `v0.1.7`, and
+`git checkout v0.1.7-3-g1a2b3c4` gets its code). **Settings → General** and crash
+reports show it. The version code follows from it (`0.1.7` is 107000, three
+commits later is 107003), so later builds always install over earlier ones.
+
 ### Release signing (one-time setup)
 
 Releases carry an optimized APK signed with your own key once the key is in the
@@ -811,6 +818,9 @@ Each is independent.
   shuffling albums (item 36), opening the app with a song missing (item 37),
   covers after a restart (item 38), scrolling (item 39), the player styles
   (items 40–44) and the queue's return button (item 45).
+- [x] **Tell releases apart.** Every release up to v0.1.6 called itself 0.1.0
+  (code 1), so crash reports couldn't say which one crashed. The version now
+  comes from the release tag (see "Build and run").
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears lint's `OldTargetApi` warning.
   Start here: `app/build.gradle.kts`.

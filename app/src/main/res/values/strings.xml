@@ -4,6 +4,7 @@
     <string name="settings_general">General</string>
     <string name="settings_music_folder">Music folder</string>
     <string name="settings_no_music_folder">No folder selected</string>
+    <string name="settings_version">Version</string>
     <string name="settings_playback">Playback</string>
     <string name="settings_playback_summary">Choose how shuffle play and seeking work</string>
     <string name="settings_queue_on_shuffle_play">Clear queue on shuffle play</string>

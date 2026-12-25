@@ -1,5 +1,6 @@
 package com.pbm.player.ui.settings
 
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -94,9 +96,25 @@ fun GeneralSettingsScreen(
                     }
                 }
             }
+            item { HorizontalDivider() }
+            item {
+                val context = LocalContext.current
+                val version = remember(context) { context.appVersionName() }
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(stringResource(R.string.settings_version), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        version,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
+
+/** The installed build, such as "0.1.7", or "0.1.7-3-g1a2b3c4" three commits after it. */
+private fun Context.appVersionName(): String = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
 
 @Composable
 fun PlaybackSettingsScreen(state: SettingsState, onChange: (SettingsState) -> Unit, onBack: () -> Unit) {

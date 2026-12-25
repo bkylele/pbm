@@ -73,11 +73,18 @@ jobs:
 
       - name: Test and build
         env:
+          PBM_VERSION: ${{ env.TAG }} # The APK's version; the tag may not exist yet.
           RELEASE_KEYSTORE_FILE: ${{ steps.signing.outputs.keystore }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: .github/scripts/gradle-retry.sh testDebugUnitTest assembleDebug assembleRelease
+
+      - name: Check the version in the APK
+        run: |
+          AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT2" dump badging app/build/outputs/apk/debug/app-debug.apk | grep "^package:" | tee badging.txt
+          grep -q "versionName='${TAG#v}'" badging.txt || { echo "::error::The APK doesn't say it is $TAG"; exit 1; }
 
       - name: Publish the release
         env:
