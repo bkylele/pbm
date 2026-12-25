@@ -137,6 +137,19 @@ class FavoritesTest {
     }
 
     @Test
+    fun aSongWhoseTagsWereCorrectedIsStillFoundWhenItMovesLater() {
+        val hearted = FavoriteSongs().plus(listOf(song("a.mp3", "Yelow")), nowMs = 5)
+        val corrected = hearted.relinkedTo(listOf(song("a.mp3", "Yellow", album = "Parachutes", durationMs = 201_000)))
+        assertEquals(listOf(Favorite("a.mp3", "Yellow", "Artist", "Parachutes", 201_000, addedMs = 5)), corrected.songs)
+        val moved = song("new/a.mp3", "Yellow", album = "Parachutes", durationMs = 201_000)
+        assertEquals(listOf("new/a.mp3"), corrected.relinkedTo(listOf(moved)).songs.map { it.id })
+
+        // A file that couldn't be read this time only has its name: the tags known from before stay.
+        val unread = Track("a.mp3", Uri.parse("a.mp3"), "a")
+        assertSame(corrected, corrected.relinkedTo(listOf(unread)))
+    }
+
+    @Test
     fun aSongThatIsGoneKeepsItsHeartForWhenItComesBack() {
         val hearted = FavoriteSongs().plus(listOf(song("sdcard/a.mp3", "A")), nowMs = 1)
         val without = hearted.relinkedTo(listOf(song("phone/b.mp3", "B")))

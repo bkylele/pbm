@@ -99,8 +99,28 @@ class FavoriteSongs(songs: List<Favorite> = emptyList()) {
      * Points favorites whose file is no longer in [library] at the same song in another place, if
      * [library] has it. A favorite that isn't found is kept as it is: its file may come back (a
      * memory card, or another folder that is picked again).
+     *
+     * The others take over the tags their song has now. Without that, a song whose tags were
+     * corrected wouldn't be recognized when its file moves later.
      */
-    fun relinkedTo(library: List<Track>): FavoriteSongs {
+    fun relinkedTo(library: List<Track>): FavoriteSongs = withTagsOf(library).foundAgainIn(library)
+
+    private fun withTagsOf(library: List<Track>): FavoriteSongs {
+        var changed = false
+        val current = songs.toMutableList()
+        for (track in library) {
+            val index = positions[track.id] ?: continue
+            if (track.durationMs <= 0L) continue // The file couldn't be read: these aren't its tags.
+            val song = songs[index]
+            val now = Favorite.of(track, song.addedMs, song.place)
+            if (now == song) continue
+            current[index] = now
+            changed = true
+        }
+        return if (changed) FavoriteSongs(current) else this
+    }
+
+    private fun foundAgainIn(library: List<Track>): FavoriteSongs {
         val ids = library.mapTo(HashSet(library.size * 2)) { it.id }
         if (songs.all { it.id in ids }) return this
         val lost = songs.filterNot { it.id in ids }.mapTo(HashSet()) { songKey(it.title, it.artist, it.album) }
