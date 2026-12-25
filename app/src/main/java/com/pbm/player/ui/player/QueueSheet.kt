@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +42,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -131,6 +133,9 @@ fun QueueSheet(
     var removingIds by remember { mutableStateOf(emptySet<String>()) }
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var requestedEntry by remember { mutableStateOf<QueueEntry?>(null) }
+    val currentPlace = remember(listState, state.hasTrack) {
+        derivedStateOf { if (state.hasTrack) listState.layoutInfo.currentSongPlace(CURRENT_ROW_KEY) else CurrentSongPlace.OnScreen }
+    }
 
     fun clickEntry(entry: QueueEntry) {
         if (selectedIds.isEmpty()) {
@@ -407,82 +412,91 @@ fun QueueSheet(
                 }
             }
         }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxWidth().padding(bottom = if (embedded) 0.dp else 24.dp)
-                .testTag(QUEUE_LIST_TAG)
-                .onGloballyPositioned { listCoordinates[0] = it }
-                .pointerInput(Unit) {
-                    // The list keeps the pointer while a lazy row changes sections or scrolls out.
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        val coordinates = listCoordinates[0] ?: return@awaitEachGesture
-                        val id = handles.entries.firstOrNull { (_, handle) ->
-                            handle.isAttached && coordinates.localBoundingBoxOf(handle, clipBounds = true).contains(down.position)
-                        }?.key ?: return@awaitEachGesture
-                        down.consume()
-                        awaitPointerEvent(PointerEventPass.Main)
-                        val released = withTimeoutOrNull(QUEUE_DRAG_START_DELAY_MS) {
-                            waitForUpOrCancellation()
-                            true
-                        }
-                        if (released == true || !startDrag(id, down.position.y)) return@awaitEachGesture
-                        var commit = false
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (change.isConsumed) break
-                                change.consume()
-                                if (!change.pressed) {
-                                        if (change.position != change.previousPosition) dragTo(change.position.y)
-                                    commit = true
-                                    break
-                                }
-                                dragTo(change.position.y)
+        Box(Modifier.fillMaxWidth().padding(bottom = if (embedded) 0.dp else 24.dp)) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth()
+                    .testTag(QUEUE_LIST_TAG)
+                    .onGloballyPositioned { listCoordinates[0] = it }
+                    .pointerInput(Unit) {
+                        // The list keeps the pointer while a lazy row changes sections or scrolls out.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val coordinates = listCoordinates[0] ?: return@awaitEachGesture
+                            val id = handles.entries.firstOrNull { (_, handle) ->
+                                handle.isAttached && coordinates.localBoundingBoxOf(handle, clipBounds = true).contains(down.position)
+                            }?.key ?: return@awaitEachGesture
+                            down.consume()
+                            awaitPointerEvent(PointerEventPass.Main)
+                            val released = withTimeoutOrNull(QUEUE_DRAG_START_DELAY_MS) {
+                                waitForUpOrCancellation()
+                                true
                             }
-                        } finally {
-                            endDrag(commit)
+                            if (released == true || !startDrag(id, down.position.y)) return@awaitEachGesture
+                            var commit = false
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.isConsumed) break
+                                    change.consume()
+                                    if (!change.pressed) {
+                                            if (change.position != change.previousPosition) dragTo(change.position.y)
+                                        commit = true
+                                        break
+                                    }
+                                    dragTo(change.position.y)
+                                }
+                            } finally {
+                                endDrag(commit)
+                            }
                         }
-                    }
-                },
-        ) {
-            item(key = "history_header", contentType = QueueSection.Played) {
-                QueueSectionHeader(stringResource(R.string.queue_history))
-            }
-            editableRows(QueueSection.Played)
-            val currentTrackId = state.currentTrackId
-            if (currentTrackId != null) {
-                item(key = "current_header") { QueueSectionHeader(stringResource(R.string.player_now_playing)) }
-                item(key = "current") {
-                    val entry = QueueEntry(
-                        entryId = state.currentEntryId ?: currentTrackId,
-                        trackId = currentTrackId,
-                        title = state.title ?: stringResource(R.string.player_unknown_title),
-                        artist = state.artist,
-                        artwork = state.currentArtwork,
-                    )
-                    QueueRow(
-                        entry = entry,
-                        itemModifier = Modifier.animateItem(),
-                        display = QueueRowDisplay.Current,
-                        gestures = gestures,
-                        onSwipe = { swipe(entry, it) },
-                        suppressSwipe = selecting,
-                    )
+                    },
+                contentPadding = PaddingValues(bottom = if (currentPlace.value == CurrentSongPlace.OnScreen) 0.dp else QUEUE_RETURN_BUTTON_ROOM),
+            ) {
+                item(key = "history_header", contentType = QueueSection.Played) {
+                    QueueSectionHeader(stringResource(R.string.queue_history))
                 }
+                editableRows(QueueSection.Played)
+                val currentTrackId = state.currentTrackId
+                if (currentTrackId != null) {
+                    item(key = "current_header") { QueueSectionHeader(stringResource(R.string.player_now_playing)) }
+                    item(key = CURRENT_ROW_KEY) {
+                        val entry = QueueEntry(
+                            entryId = state.currentEntryId ?: currentTrackId,
+                            trackId = currentTrackId,
+                            title = state.title ?: stringResource(R.string.player_unknown_title),
+                            artist = state.artist,
+                            artwork = state.currentArtwork,
+                        )
+                        QueueRow(
+                            entry = entry,
+                            itemModifier = Modifier.animateItem(),
+                            display = QueueRowDisplay.Current,
+                            gestures = gestures,
+                            onSwipe = { swipe(entry, it) },
+                            suppressSwipe = selecting,
+                        )
+                    }
+                }
+                item(key = "manual_header", contentType = QueueSection.UpNext) {
+                    QueueSectionHeader(stringResource(R.string.queue_up_next))
+                }
+                if (rows(QueueSection.UpNext).isEmpty()) item(key = "empty", contentType = QueueSection.UpNext) {
+                    Text(stringResource(R.string.queue_empty), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                editableRows(QueueSection.UpNext)
+                item(key = "context_header", contentType = QueueSection.Playlist) {
+                    QueueSectionHeader(stringResource(R.string.queue_from_context, state.upcomingContextName ?: stringResource(R.string.library_tab_songs)))
+                }
+                editableRows(QueueSection.Playlist)
             }
-            item(key = "manual_header", contentType = QueueSection.UpNext) {
-                QueueSectionHeader(stringResource(R.string.queue_up_next))
-            }
-            if (rows(QueueSection.UpNext).isEmpty()) item(key = "empty", contentType = QueueSection.UpNext) {
-                Text(stringResource(R.string.queue_empty), Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            editableRows(QueueSection.UpNext)
-            item(key = "context_header", contentType = QueueSection.Playlist) {
-                QueueSectionHeader(stringResource(R.string.queue_from_context, state.upcomingContextName ?: stringResource(R.string.library_tab_songs)))
-            }
-            editableRows(QueueSection.Playlist)
+            QueueReturnButton(
+                // A held row may be dropped anywhere, also where the button is.
+                place = { if (drag == null) currentPlace.value else CurrentSongPlace.OnScreen },
+                modifier = Modifier.align(Alignment.BottomCenter),
+                onClick = { scope.launch { listState.animateScrollToItem(currentIndex) } },
+            )
         }
     }
     if (embedded) {
@@ -620,6 +634,7 @@ private fun QueueRow(
 
 internal const val QUEUE_LIST_TAG = "queueList"
 internal fun queueHandleTag(entryId: String) = "queueHandle:$entryId"
+private const val CURRENT_ROW_KEY = "current"
 private const val QUEUE_REMOVE_ANIMATION_MS = 230L
 private const val QUEUE_DRAG_START_DELAY_MS = 100L
 private val QUEUE_NON_ROW_KEYS = setOf("history_header", "manual_header", "context_header", "empty")

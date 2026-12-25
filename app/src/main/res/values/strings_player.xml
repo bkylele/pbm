@@ -27,6 +27,7 @@
     <string name="queue_up_next">Up next</string>
     <string name="queue_from_context">Then from %1$s</string>
     <string name="queue_empty">No songs added to the queue</string>
+    <string name="queue_back_to_current">Back to now playing</string>
     <string name="queue_reorder">Reorder song</string>
     <string name="queue_remove">Remove from queue</string>
     <string name="queue_clear">Clear</string>

@@ -111,6 +111,9 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   Tap farther back in **Played** to replay the selected row and put every
   intervening row and the outgoing current song at the front of **Up next**
   as one-time requests. Older history and existing requests keep their order.
+- **Back to now playing.** Scroll the current song out of the queue's view and a
+  button pops up from the bottom that scrolls back to it. Its arrow points to
+  where the song is, and it leaves as soon as the song is on screen.
 - **Queue editing.** Drag handles to reorder rows or move them between
   **Played**, **Up next**, and **Then from**, including empty sections.
   **Current** stays pinned. Swipe left to move a row to the back of
@@ -185,9 +188,9 @@ backgrounds. [Choosing one](docs/screenshots/player_style_settings.png), with th
 live preview on top. [The card deck](docs/screenshots/player_style_card_deck.png),
 frame by frame.
 
-| Queue | Queue selection |
-| --- | --- |
-| <img src="docs/screenshots/queue.png" width="240"> | <img src="docs/screenshots/queue_selection.png" width="240"> |
+| Queue | Queue selection | Queue scrolled down |
+| --- | --- | --- |
+| <img src="docs/screenshots/queue.png" width="240"> | <img src="docs/screenshots/queue_selection.png" width="240"> | <img src="docs/screenshots/queue_scrolled.png" width="240"> |
 
 | Now playing in landscape | Now playing in tabletop posture |
 | --- | --- |
@@ -497,6 +500,10 @@ clickable `ListItem`, which sets up eight animations per row.
   empty sections, edge scrolling in the embedded queue, queue-row swipes
   and rebinding, removals, selection across sections, a drag that carries on
   through a song change, and the rows' screen-reader actions.
+- `QueueReturnButtonTest`: with 3,000 songs in the queue, **Back to now playing**
+  appears below and above the current song and returns to it, leaves when the
+  song is on screen, never covers the last row for good, makes way for a row
+  being dragged, and recomposes no rows.
 - `GestureSettingsTest` covers separate queue swipe bindings, persistence,
   and both 10-second seek actions. `TabletopFoldTest` checks the landscape,
   horizontal, half-open requirements and fold bounds, including a crease
@@ -698,6 +705,8 @@ Reported on a phone with a 2000+ song library.
 
 - [x] **Gesture settings.** Choose what each configurable gesture does,
   including queue-row swipes and 10-second seek actions.
+- [x] **Back to now playing.** A button in the queue that returns to the current
+  song once it is scrolled off screen.
 - [x] **Player styles.** Cover shapes, skip animations, seek bars and
   backgrounds for Now Playing, with a live preview in the settings.
 - [x] **Button settings.** **Settings → Appearance** shows Now Playing's close
@@ -786,8 +795,8 @@ Each is independent.
   posture on a foldable (item 25), closing from recents (item 26), the unfolded
   player and queue (item 27), the fixes from the code review (items 28–35),
   shuffling albums (item 36), opening the app with a song missing (item 37),
-  covers after a restart (item 38), scrolling (item 39) and the player styles
-  (items 40–44).
+  covers after a restart (item 38), scrolling (item 39), the player styles
+  (items 40–44) and the queue's return button (item 45).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears lint's `OldTargetApi` warning.
   Start here: `app/build.gradle.kts`.
@@ -955,3 +964,8 @@ Each is independent.
     settings and return: skips are instant and nothing moves by itself. Turn it
     off, leave a moving style playing with the screen on for half an hour, and
     compare Android's battery use with the plain style.
+45. In a long queue, scroll down until the current song is out of view: **Back to
+    now playing** pops up from the bottom. Tap it: the list glides back to the
+    song and the button leaves. Scroll up into **Played**: it's there too, with
+    the arrow down. Scroll to the very end: the last row can be moved clear of
+    the button.

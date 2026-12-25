@@ -36,6 +36,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import kotlin.math.abs
@@ -148,6 +149,22 @@ class ScreenRenderTest {
         compose.onNodeWithText(entries[3].title).performClick()
         compose.onNodeWithText("2 selected").assertIsDisplayed()
         snapshot("queue_selection", root = sheet)
+    }
+
+    @Test
+    fun queueScrolledAwayFromTheCurrentSong() {
+        val songs = libraryState().tracks
+        val state = playing.copy(
+            currentArtwork = songs[5].artwork,
+            upcomingContext = List(40) { n -> songs[n % songs.size].let { QueueEntry("$n", it.id, it.title, it.artist, it.artwork) } },
+            upcomingContextName = "Songs",
+        )
+        compose.setContent {
+            PbmTheme(darkTheme = true, dynamicColor = false) { QueueSheet(state, NoOpPlayerActions) {} }
+        }
+        compose.onNodeWithTag(QUEUE_LIST_TAG).performScrollToIndex(20)
+        compose.onNodeWithText("Back to now playing").assertIsDisplayed()
+        snapshot("queue_scrolled", waitForImages = true, root = compose.onNode(isDialog()))
     }
 
     @Test

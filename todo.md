@@ -41,3 +41,6 @@ known bugs are in the README's TODO section.
 - **Should closing the search keep its text?** Closing it (with the button or
   Back) clears it, so that a hidden search never leaves songs missing from the
   lists. A search that is open stays open, with its text, until you close it.
+- **Should "Back to now playing" also show above the current song?** The request was
+  about scrolling low in the queue. It also shows in a long **Played** section,
+  where the current song is just as far away.
