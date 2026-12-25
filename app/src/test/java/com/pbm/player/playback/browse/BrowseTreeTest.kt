@@ -13,6 +13,7 @@ import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.data.realisticLibrary
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -110,6 +111,26 @@ class BrowseTreeTest {
         // A song picked below a letter goes on through all songs.
         val letter = found.keys.first { it.startsWith("songs/") }
         assertEquals(3_200, tree.playRequest(tree.children(letter)!!.last().mediaId)!!.tracks.size)
+    }
+
+    /** In Swedish "Ä" comes after "Z", but is filed under "A". */
+    @Test
+    fun aLetterThatTheSortOrderSplitsIsOneFolderWithAllItsSongs() {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag("sv-SE"))
+        try {
+            val tracks = listOf("Adam", "Zebra", "Ängel").flatMap { word -> (1..150).map { track("$word $it", "Someone", "$word album $it") } }
+            val tree = BrowseTree(context, MusicLibrary(tracks), FavoriteSongs())
+            assertEquals("Ängel", tree.playRequest("shuffle:songs")!!.tracks.last().title.substringBefore(' '))
+            for (tab in listOf("songs", "albums")) {
+                val folders = tree.children(tab)!!.filter { it.mediaMetadata.isBrowsable == true }
+                assertEquals(listOf("A 1–200", "A 201–300", "Z"), folders.map { it.title })
+                val below = folders.flatMap { tree.children(it.mediaId)!! }.map { it.title }
+                assertEquals(tracks.map { if (tab == "songs") it.title else it.album!! }.sorted(), below.sorted())
+            }
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     /** The size when sent to a car, measured like Media3 does before it cuts the list off. */

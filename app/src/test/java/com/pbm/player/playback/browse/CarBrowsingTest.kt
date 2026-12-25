@@ -3,13 +3,16 @@ package com.pbm.player.playback.browse
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.media.browse.MediaBrowser as PlatformMediaBrowser
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.Process
+import android.service.media.MediaBrowserService
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -35,6 +38,8 @@ import com.pbm.player.testing.startBindablePlaybackService
 import java.io.File
 import java.io.FileNotFoundException
 import java.time.Duration
+import java.util.Timer
+import kotlin.concurrent.schedule
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -130,6 +135,44 @@ class CarBrowsingTest {
         // Real songs of the app's: they can be saved, hearted and moved in the queue.
         assertEquals("4", browser.currentMediaItem?.mediaId)
         assertTrue(browser.currentMediaItem?.contextEntryId != null)
+    }
+
+    /**
+     * Cars don't use Media3 but Android's own browser. Media3 answers its first question while the
+     * main thread waits, so an answer that needs the main thread froze the app.
+     */
+    @Test
+    fun androidsOwnBrowserConnectsWithoutFreezingTheApp() {
+        app.library.show(MusicLibrary(tracks))
+        val component = ComponentName(context, PlaybackService::class.java)
+        val intent = Intent(MediaBrowserService.SERVICE_INTERFACE).setComponent(component)
+        shadowOf(context).setComponentNameAndServiceForBindService(component, service.get().onBind(intent))
+        var connected = false
+        val children = mutableListOf<String?>()
+        lateinit var browser: PlatformMediaBrowser
+        browser = PlatformMediaBrowser(context, component, object : PlatformMediaBrowser.ConnectionCallback() {
+            override fun onConnected() {
+                connected = true
+                browser.subscribe(browser.root, object : PlatformMediaBrowser.SubscriptionCallback() {
+                    override fun onChildrenLoaded(parentId: String, items: MutableList<PlatformMediaBrowser.MediaItem>) {
+                        children += items.map { it.mediaId }
+                    }
+                })
+            }
+        }, null)
+        val main = Thread.currentThread()
+        var froze = false
+        val watchdog = Timer().apply { schedule(10_000) { froze = true; main.interrupt() } }
+        try {
+            browser.connect()
+            waitUntil { froze || children.isNotEmpty() }
+        } finally {
+            watchdog.cancel()
+        }
+        assertFalse("the main thread waited for itself", froze)
+        assertTrue(connected)
+        assertEquals(BrowseTree.TABS, children)
+        browser.disconnect()
     }
 
     @Test

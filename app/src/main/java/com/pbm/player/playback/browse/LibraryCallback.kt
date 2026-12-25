@@ -13,6 +13,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.pbm.player.playback.ManualQueue
@@ -104,7 +105,9 @@ internal class LibraryCallback(
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<MediaItem>> {
         if (browser.packageName != context.packageName) ArtworkProvider.allow(context, browser.packageName)
-        return answer { itemResult(BrowseTree.ROOT, params) }
+        // At once: for Android's own browsers, which cars use, Media3 blocks the main thread until
+        // the answer is there, so it must not wait for the library or for that thread.
+        return Futures.immediateFuture(LibraryResult.ofItem(BrowseTree.root(context), params))
     }
 
     override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String) =

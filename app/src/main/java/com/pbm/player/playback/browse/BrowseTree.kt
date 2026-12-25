@@ -63,7 +63,7 @@ internal class BrowseTree(
 
     /** The entry with this [id] itself, or null if there is none (any more). */
     fun item(id: String): MediaItem? {
-        if (id == ROOT) return folder(ROOT, context.getString(R.string.app_name))
+        if (id == ROOT) return root(context)
         if (id.startsWith(PLAY)) return playRequest(id)?.let { songItem(it.tracks[it.startIndex], id.substringAfter(':').substringAfter(':')) }
         if (id.startsWith(SHUFFLE)) return shuffleItem(id.removePrefix(SHUFFLE))
         val path = id.toPath()
@@ -185,42 +185,35 @@ internal class BrowseTree(
 
     // region Lists split by letter
 
-    private class Section(val title: String, val items: IntRange)
+    private class Section<T>(val title: String, val items: List<T>)
 
-    /** Nothing if [items] fit into one list. Otherwise parts by [label], as long as a list may be at most. */
-    private fun <T> sections(items: List<T>, label: (T) -> String?): List<Section> {
+    /**
+     * Nothing if [items] fit into one list. Otherwise parts by [label], as long as a list may be
+     * at most. The items of a letter aren't always neighbors: in Swedish "Ä" comes after "Z", but
+     * is filed under "A", and there is only one folder "A".
+     */
+    private fun <T> sections(items: List<T>, label: (T) -> String?): List<Section<T>> {
         if (items.size <= MAX_LIST) return emptyList()
-        val sections = ArrayList<Section>()
-        var start = 0
-        while (start < items.size) {
-            val letter = label(items[start])
-            var end = start
-            while (end < items.size && label(items[end]) == letter) end++
-            if (end - start <= MAX_LIST) {
-                sections += Section(letter ?: "${start + 1}–$end", start until end)
-            } else {
-                for (from in start until end step MAX_LIST) {
-                    val to = minOf(from + MAX_LIST, end)
-                    sections += Section(listOfNotNull(letter, "${from - start + 1}–${to - start}").joinToString(" "), from until to)
-                }
+        return items.groupBy(label).flatMap { (letter, all) ->
+            all.chunked(MAX_LIST).mapIndexed { part, some ->
+                val from = part * MAX_LIST
+                val range = "${from + 1}–${from + some.size}"
+                Section(if (letter == null) range else if (all.size <= MAX_LIST) letter else "$letter $range", some)
             }
-            start = end
         }
-        return sections
     }
 
     private fun <T> list(
         tab: String,
         section: String?,
         items: List<T>,
-        sections: List<Section>,
+        sections: List<Section<T>>,
         shuffle: Boolean,
         item: (T) -> MediaItem,
     ): List<MediaItem>? {
-        if (section != null) return sections.firstOrNull { it.title == section }?.let { items.slice(it.items).map(item) }
+        if (section != null) return sections.firstOrNull { it.title == section }?.items?.map(item)
         val shown = if (sections.isEmpty()) items.map(item) else sections.take(MAX_LIST).map { part ->
-            val size = part.items.last - part.items.first + 1
-            folder(pathOf(tab, part.title), part.title, subtitle = countOf(tab, size), childStyle = childStyle(tab))
+            folder(pathOf(tab, part.title), part.title, subtitle = countOf(tab, part.items.size), childStyle = childStyle(tab))
         }
         return if (shuffle && items.isNotEmpty()) listOf(shuffleItem(tab)) + shown else shown
     }
@@ -355,6 +348,10 @@ internal class BrowseTree(
         const val MAX_LIST = 200
         private const val MAX_FOUND_ARTISTS = 10
         private const val MAX_FOUND_ALBUMS = 30
+
+        /** The folder everything is in. The same for every library, so it is there at once. */
+        fun root(context: Context): MediaItem = BrowseTree(context, MusicLibrary.EMPTY, FavoriteSongs())
+            .folder(ROOT, context.getString(R.string.app_name))
 
         fun pathOf(kind: String, name: String) = kind + "/" + Uri.encode(name)
         private fun String.toPath() = split('/').map(Uri::decode)
