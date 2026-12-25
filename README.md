@@ -15,7 +15,7 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
 
 - Choose a music folder in **Settings → General**. PBM scans it recursively
   and remembers it across launches.
-- **Songs, Albums and Artists tabs**, organized from the file tags (the files
+- **Songs, Albums, Artists and Favorites tabs**, organized from the file tags (the files
   themselves are never moved). Albums group by album and album artist (or, without
   an album artist tag, by album and folder, so compilations stay together).
   A song counts for the first artist its tag names: "X feat. Y" (also "ft.",
@@ -29,6 +29,12 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   Long-press a song in the library or on either detail page to select songs
   for playback or queuing. Adding a song, album, artist, or selection to the
   queue shows a brief confirmation above the mini player.
+- **Favorites.** The heart on Now Playing, on an album's page (every song of
+  the album) or at the top while songs, albums or artists are selected adds them
+  to the **Favorites** tab; a filled heart takes them off again. Hearting several
+  songs at once says how many changed and offers **Undo**. The tab lists the song
+  hearted last first and sorts like Songs too. A song keeps its heart when its file
+  is moved or renamed.
 - **Sorting** on every tab, remembered across launches, each reversible:
   songs by title, album, artist, date added or year; albums by name, artist,
   date added or year; artists by name, number of songs or number of albums.
@@ -46,7 +52,7 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   scrollbar to preview the date, year, or count. Album and artist detail pages
   also have a proportional scrollbar. Its thumb can be grabbed and held whenever
   it is visible; next to it, taps, holds and swipes reach the songs.
-- **A clean player**: Standard Now Playing shows only shuffle and repeat (no close arrow,
+- **A clean player**: Standard Now Playing shows only the heart, shuffle and repeat (no close arrow,
   play/pause or skip buttons) and the mini player no skip button; the gestures
   below do their jobs, and screen readers still get them as actions (the
   artwork offers each of its gestures, and queue rows offer move to the front
@@ -180,6 +186,10 @@ generated covers (placeholder artwork where a song has none).
 |---|---|---|
 | <img src="docs/screenshots/library_search.png" width="240"> | <img src="docs/screenshots/library_reverse_alphabet.png" width="240"> | <img src="docs/screenshots/mini_player_drag.png" width="240"> |
 
+| Favorites (dark) | Selected songs (dark) |
+|---|---|
+| <img src="docs/screenshots/library_favorites.png" width="240"> | <img src="docs/screenshots/library_selection.png" width="240"> |
+
 | Now playing (dark) | Now playing paused (dark) | Playback settings |
 |---|---|---|
 | <img src="docs/screenshots/now_playing.png" width="240"> | <img src="docs/screenshots/now_playing_paused.png" width="240"> | <img src="docs/screenshots/settings_playback.png" width="240"> |
@@ -292,6 +302,8 @@ data/        where songs come from, and how they are organized
   DateAdded              keeps each song's "date added" across rescans
   TrackCache             last scan, for an instant library on launch
   LibraryPreferences     persisted library settings (folder, sort orders)
+  Favorites              FavoriteSongs (the hearted songs, immutable) and
+                         FavoritesStore (the app's one list, in favorites.json)
   JsonFiles              JSON + atomic file helpers shared by the caches
 
 playback/    the player
@@ -340,7 +352,8 @@ ui/
 
 diagnostics/CrashLog     saves crash / freeze reports (uncaught exceptions,
                          Android's ANR records) for sharing from the phone
-PbmApplication           installs the crash log, provides the image loader
+PbmApplication           installs the crash log, provides the image loader, holds
+                         what the UI and the player share (favorites, history)
 MainActivity             the app, or the crash report first if it keeps crashing
                          at launch
 ```
@@ -433,6 +446,13 @@ for text to keep a contrast of 4.5:1 on that cover (`veilFor`).
 derives everything the screens show from them: grouping and sorting run on a
 background thread, and only again when the songs or a sort order change.
 
+Favorites are a list of their own rather than a mark on `Track`: songs come from
+scans, which must be free to forget and find them again. Each `Favorite` keeps the
+song's tags besides its address. After a scan, one whose file is gone is matched
+to a song with the same title, artist and album and about the same length
+(`FavoriteSongs.relinkedTo`); without a match it stays, unseen, in case the file
+comes back.
+
 That state changes with every file a scan reads, so `MusicApp` never reads it
 directly: it passes lambdas (`LibraryScreen(state = { … })`) or values derived
 from it, and the navigation graph captures only states and remembered callbacks.
@@ -450,6 +470,9 @@ clickable `ListItem`, which sets up eight animations per row.
 - `MusicLibraryTest`, `LibrarySortTest`: album and artist grouping rules (an
   album's CD1/CD2 folders make one album), album track order, every sort key in
   both directions (unknown values last), and a 10,000-song speed check.
+- `FavoritesTest`, `FavoritesTabTest`: hearts survive restarts, moved files,
+  missing memory cards and damaged entries; undo puts songs back where they
+  were; hearting rows, albums and selections, and the Favorites tab.
 - `DateAddedTest`: songs keep their "date added" across rescans.
 - `ArtistRulesTest`, `SortPrefixesTest`: featuring words, separators (always and
   "only for artists on their own"), names never split, the words and symbols
@@ -684,6 +707,7 @@ Reported on a phone with a 2000+ song library.
 
 - [x] **Select songs on album and artist pages.** Library song rows have square
   edges, and adding a collection or selection to the queue shows confirmation.
+- [x] **Favorites.** Heart songs, whole albums and selections; a tab with only them.
 - [ ] **More sort keys** (duration, file name…).
   Start here: add the key to the enum in `LibrarySort`, its comparator in
   `sortSongs` / `sortAlbums` / `sortArtists`, and its label in `LibraryLabels`.
@@ -733,10 +757,9 @@ Reported on a phone with a 2000+ song library.
 - [ ] **Per-song menu** (details, go to album or artist…). Play next and add to
   the end of the queue are swipes already; a menu would make them easier to find.
   Start here: `TrackRow(trailingContent = …, onLongClick = …)`.
-- [ ] **More buttons on Now Playing** (like, sleep timer…). The queue already opens
+- [ ] **More buttons on Now Playing** (sleep timer…). The queue already opens
   from **Up Next**.
-  Start here: `NowPlayingScreen`'s `topBarActions` slot,
-  `TrackInfo(trailing = …)` and `PlayerControlsRow`.
+  Start here: `NowPlayingScreen`'s `topBarActions` slot and `PlayerControlsRow`.
 - [ ] **Theme** (colors, typography, shapes).
   Start here: `PbmTheme`.
 
@@ -755,7 +778,7 @@ Reported on a phone with a 2000+ song library.
   `QueueStore`. Media3 requires playback to actually start once the receiver
   launches the service, or Android stops the app, so test with an unplayable
   saved queue on a device.
-- [ ] **Custom notification buttons** (shuffle, repeat, like…). PBM's own queue
+- [ ] **Custom notification buttons** (shuffle, repeat, heart…). PBM's own queue
   commands to the service exist (`QueueCommands`); the notification has only the
   standard buttons.
   Start here: `PlaybackService` (`setMediaNotificationProvider`) and
@@ -994,3 +1017,7 @@ Each is independent.
     song and the button leaves. Scroll up into **Played**: it's there too, with
     the arrow down. Scroll to the very end: the last row can be moved clear of
     the button.
+46. Heart a song on Now Playing, an album on its page, and a few songs by holding
+    one and tapping others: all are in **Favorites**, the last hearted first.
+    **Undo** in the message puts things back. In a file manager, rename a hearted
+    song's file and refresh the library: its heart is still there.

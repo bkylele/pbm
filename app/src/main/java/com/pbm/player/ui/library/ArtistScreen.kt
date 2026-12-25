@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
@@ -68,6 +69,8 @@ fun ArtistScreen(
     onQueueArtist: (() -> Unit)? = null,
     onPlaySelected: (List<Track>) -> Unit = {},
     onQueueSelected: (List<Track>) -> Unit = {},
+    favorites: FavoriteSongs = FavoriteSongs(),
+    onSetFavorite: (List<Track>, Boolean) -> Unit = { _, _ -> },
 ) {
     val listState = rememberLazyListState()
     val selection = rememberDetailTrackSelection(artist?.tracks, loading)
@@ -80,6 +83,8 @@ fun ArtistScreen(
         onQueueSelected = onQueueSelected,
         modifier = modifier,
         contentPadding = contentPadding,
+        favorites = favorites,
+        onSetFavorite = onSetFavorite,
         content = artist?.let {
             {
                 ArtistContent(
@@ -97,6 +102,7 @@ fun ArtistScreen(
                     onQueueArtist = onQueueArtist,
                     listState = listState,
                     selection = selection,
+                    favorites = favorites,
                 )
             }
         },
@@ -120,6 +126,7 @@ private fun ArtistContent(
     onQueueArtist: (() -> Unit)?,
     listState: LazyListState,
     selection: DetailTrackSelection,
+    favorites: FavoriteSongs,
 ) {
     val unknownAlbum = stringResource(R.string.library_unknown_album)
     // No letters here: the songs are in album order, not alphabetical.
@@ -182,6 +189,7 @@ private fun ArtistContent(
                     swipeRightAction = trackSwipeRightAction,
                     selected = track.id in selection.selectedIds,
                     selectionMode = selection.isActive,
+                    isFavorite = track.id in favorites,
                     subtitle = track.album ?: unknownAlbum,
                     // Each song shows its album's artwork, shared with the album covers above.
                     artwork = library.albumOf(track)?.artwork ?: track.artwork,

@@ -6,6 +6,16 @@ import java.text.Collator
 /** What the Songs list can be sorted by. */
 enum class SongSortKey { Title, Album, Artist, DateAdded, Year }
 
+/** What the Favorites list can be sorted by: when a song was hearted, or like the Songs list ([songKey]). */
+enum class FavoriteSortKey(internal val songKey: SongSortKey?) {
+    DateHearted(null),
+    Title(SongSortKey.Title),
+    Album(SongSortKey.Album),
+    Artist(SongSortKey.Artist),
+    DateAdded(SongSortKey.DateAdded),
+    Year(SongSortKey.Year),
+}
+
 /** What the Albums list can be sorted by. */
 enum class AlbumSortKey { Title, Artist, DateAdded, Year }
 
@@ -71,6 +81,26 @@ fun sortSongs(
         SongSortKey.Year -> by<SongRow, Int>(order.reversed) { it.track.year }.then(byAlbum)
     }
     return rows.sortedWith(comparator).map { it.track }
+}
+
+/**
+ * The songs of [tracks] that are [favorites], sorted. By [FavoriteSortKey.DateHearted], songs
+ * hearted together (an album) keep their order whichever way the list goes.
+ */
+fun sortFavorites(
+    tracks: List<Track>,
+    favorites: FavoriteSongs,
+    order: SortOrder<FavoriteSortKey>,
+    names: ArtistNames = ArtistNames.Default,
+    titles: SortPrefixes = SortPrefixes.Default,
+): List<Track> {
+    val hearted = favorites.among(tracks)
+    val songKey = order.key.songKey
+    return when {
+        songKey != null -> sortSongs(hearted, SortOrder(songKey, order.reversed), names, titles)
+        order.reversed -> hearted
+        else -> hearted.sortedBy { favorites.addedMs(it.id) }
+    }
 }
 
 /** Sorts albums. Ties, in order: title, artist, id. */

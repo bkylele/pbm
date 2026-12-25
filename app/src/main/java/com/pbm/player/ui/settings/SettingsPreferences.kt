@@ -37,6 +37,7 @@ class SettingsPreferences(context: Context) {
             nowPlayingPlayPause = prefs.getBoolean("button_play_pause", false),
             nowPlayingSkipPrevious = prefs.getBoolean("button_previous", false),
             nowPlayingSkipNext = prefs.getBoolean("button_next", false),
+            nowPlayingFavorite = prefs.getBoolean("button_favorite", true),
             showArtwork = prefs.getBoolean("show_artwork", true),
             showTrackDetails = prefs.getBoolean("show_track_details", true),
             playerStyle = PlayerStyle(
@@ -73,6 +74,7 @@ class SettingsPreferences(context: Context) {
             putBoolean("button_play_pause", a.nowPlayingPlayPause)
             putBoolean("button_previous", a.nowPlayingSkipPrevious)
             putBoolean("button_next", a.nowPlayingSkipNext)
+            putBoolean("button_favorite", a.nowPlayingFavorite)
             putBoolean("show_artwork", a.showArtwork)
             putBoolean("show_track_details", a.showTrackDetails)
             putString("style_cover", a.playerStyle.cover.name)
@@ -106,11 +108,12 @@ data class AppearanceSettings(
     val nowPlayingPlayPause: Boolean = false,
     val nowPlayingSkipPrevious: Boolean = false,
     val nowPlayingSkipNext: Boolean = false,
+    val nowPlayingFavorite: Boolean = true,
     val showArtwork: Boolean = true,
     val showTrackDetails: Boolean = true,
     /** How Now Playing looks and moves. */
     val playerStyle: PlayerStyle = PlayerStyle.Default,
 ) {
     fun toPlayerButtons() = PlayerButtons(nowPlayingClose, miniPlayerSkipNext, nowPlayingPlayPause,
-        nowPlayingSkipPrevious, nowPlayingSkipNext)
+        nowPlayingSkipPrevious, nowPlayingSkipNext, nowPlayingFavorite)
 }

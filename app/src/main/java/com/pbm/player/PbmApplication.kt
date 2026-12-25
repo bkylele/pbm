@@ -4,6 +4,7 @@ import android.app.Application
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import com.pbm.player.data.FavoritesStore
 import com.pbm.player.diagnostics.CrashLog
 import com.pbm.player.playback.PlaybackHistory
 import com.pbm.player.playback.PlaybackPreloadCache
@@ -20,6 +21,8 @@ class PbmApplication : Application(), SingletonImageLoader.Factory {
     internal val crashLog by lazy { CrashLog(this) }
     internal val playbackCache by lazy { PlaybackPreloadCache(this) }
     internal val playbackHistory = PlaybackHistory()
+    /** The hearted songs, shared by every screen and the playback service. */
+    internal val favorites by lazy { FavoritesStore(this) }
     /** Completed once the previous run's exit reasons are on disk, so the crash dialog can't miss them. */
     internal val exitReasonsRecorded = CompletableDeferred<Unit>()
     internal val playbackFiles = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))

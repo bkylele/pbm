@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
@@ -295,6 +296,42 @@ class ScreenRenderTest {
     }
 
     @Test
+    fun libraryFavoritesTabAndSelection() {
+        val library = libraryState()
+        val hearted = FavoriteSongs().plus(library.tracks.filterIndexed { index, _ -> index % 2 == 0 }, nowMs = 1)
+        val state = library.copy(favoriteSongs = hearted, favorites = hearted.among(library.tracks))
+        compose.setContent {
+            PbmTheme(darkTheme = true, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    LibraryScreen({ state }, { state.favorites[1].id }, {}, {}, { _, _ -> }, {})
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Favorites").performClick()
+        compose.onNodeWithText("${state.favorites.size} songs").assertIsDisplayed()
+        snapshot("library_favorites", waitForImages = true)
+
+        compose.onNodeWithContentDescription("Songs").performClick()
+        compose.onNodeWithText(state.tracks[1].title).performTouchInput { longClick() }
+        compose.onNodeWithText(state.tracks[2].title).performClick()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+        snapshot("library_selection", waitForImages = true)
+    }
+
+    @Test
+    fun libraryWithoutFavorites() {
+        val state = libraryState()
+        compose.setContent {
+            PbmTheme(darkTheme = false, dynamicColor = false) {
+                Surface(color = MaterialTheme.colorScheme.background) { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}) }
+            }
+        }
+        compose.onNodeWithContentDescription("Favorites").performClick()
+        compose.onNodeWithText("No favorites yet").assertIsDisplayed()
+        snapshot("library_no_favorites")
+    }
+
+    @Test
     fun librarySearchSharesTheQueryAndPlaysTheMatchingSongs() {
         val state = libraryState()
         var played = emptyList<Track>()
@@ -446,18 +483,43 @@ class ScreenRenderTest {
     fun nowPlaying() {
         val actions = RecordingActions()
         render("now_playing", darkTheme = true, waitForImages = true) {
-            NowPlayingScreen(state = playing, actions = actions, onCollapse = {})
+            NowPlayingScreen(state = playing.copy(isFavorite = true), actions = actions, onCollapse = {})
         }
-        // By default only shuffle and repeat are buttons; the artwork's gestures do the rest, and
+        // By default only the heart, shuffle and repeat are buttons; the artwork's gestures do the rest, and
         // screen readers get them as actions on the title.
         listOf("Pause", "Next track", "Previous track", "Collapse player").forEach {
             compose.onAllNodesWithContentDescription(it).assertCountEquals(0)
         }
         compose.onNodeWithContentDescription("Shuffle").performClick()
         compose.onNodeWithContentDescription("Repeat").performClick()
+        compose.onNodeWithContentDescription("Remove from favorites").performClick()
         val title = compose.onNodeWithText("Now playing")
         listOf("Pause", "Next track", "Previous track").forEach { title.performCustomAccessibilityActionWithLabel(it) }
-        assertEquals(listOf("toggleShuffle", "cycleRepeatMode", "togglePlayPause", "skipToNext", "skipToPrevious"), actions.calls)
+        assertEquals(
+            listOf("toggleShuffle", "cycleRepeatMode", "toggleFavorite", "togglePlayPause", "skipToNext", "skipToPrevious"),
+            actions.calls,
+        )
+    }
+
+    @Test
+    fun nowPlayingWithoutTheHeartOffersItToScreenReaders() {
+        val actions = RecordingActions()
+        render("now_playing_no_heart", darkTheme = true) {
+            NowPlayingScreen(playing, actions, onCollapse = {}, buttons = PlayerButtons(nowPlayingFavorite = false))
+        }
+        compose.onAllNodesWithContentDescription("Add to favorites").assertCountEquals(0)
+        compose.onNodeWithText("Now playing").performCustomAccessibilityActionWithLabel("Add to favorites")
+        assertEquals(listOf("toggleFavorite"), actions.calls)
+    }
+
+    @Test
+    fun nowPlayingWithoutTheTitleKeepsTheHeart() {
+        val actions = RecordingActions()
+        render("now_playing_no_title", darkTheme = true) {
+            NowPlayingScreen(playing, actions, onCollapse = {}, showTrackDetails = false)
+        }
+        compose.onNodeWithContentDescription("Add to favorites").performClick()
+        assertEquals(listOf("toggleFavorite"), actions.calls)
     }
 
     @Test
@@ -816,5 +878,6 @@ class ScreenRenderTest {
         override fun seekBy(positionOffsetMs: Long) { calls += "seekBy:$positionOffsetMs" }
         override fun toggleShuffle() { calls += "toggleShuffle" }
         override fun cycleRepeatMode() { calls += "cycleRepeatMode" }
+        override fun toggleFavorite() { calls += "toggleFavorite" }
     }
 }

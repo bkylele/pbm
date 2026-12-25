@@ -20,6 +20,8 @@ data class PlayerUiState(
     val title: String? = null,
     val artist: String? = null,
     val album: String? = null,
+    /** Whether the current song is hearted. */
+    val isFavorite: Boolean = false,
     /** Artwork resolved from the current media item, matching [currentTrackId] exactly. */
     val currentArtwork: ArtworkSource? = null,
     /** True when the play/pause button should show "pause" (playing or about to play). */
@@ -134,6 +136,9 @@ interface PlayerActions {
     /** Seeks by an offset from the current position, bounded to the current track. */
     fun seekBy(positionOffsetMs: Long) {}
     fun toggleShuffle()
+
+    /** Hearts the current song, or takes its heart off. */
+    fun toggleFavorite() {}
 
     /** Cycles Off -> All -> One -> Off. */
     fun cycleRepeatMode()

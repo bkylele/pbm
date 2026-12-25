@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -100,6 +102,8 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.Artist
 import com.pbm.player.data.ArtistSortKey
+import com.pbm.player.data.FavoriteSongs
+import com.pbm.player.data.FavoriteSortKey
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
@@ -113,13 +117,14 @@ import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * Library screen: top bar, then either a status (no folder, scanning, error, no songs) or the
- * Songs / Albums / Artists tabs, which share a search field (opened by a button in the top bar)
+ * Songs / Albums / Artists / Favorites tabs, which share a search field (opened by a button in the top bar)
  * and keep their own scroll states.
  *
  * [state] and [currentTrackId] are read where they are shown: a scan updates the state up to
@@ -155,6 +160,12 @@ fun LibraryScreen(
     trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
     onPlaySelected: (List<Track>) -> Unit = {},
     onQueueSelected: (List<Track>) -> Unit = {},
+    onFavoriteSortChange: (SortOrder<FavoriteSortKey>) -> Unit = {},
+    /** Hearts the songs, or takes their hearts off. */
+    onSetFavorite: (List<Track>, Boolean) -> Unit = { _, _ -> },
+    /** Plays the Favorites tab's songs from one of them, and shuffled. */
+    onFavoriteClick: (tracks: List<Track>, index: Int) -> Unit = onTrackClick,
+    onShuffleFavorites: (List<Track>) -> Unit = onShufflePlay,
 ) {
     val currentState by rememberUpdatedState(state)
     // The parts of the state that each part of the screen shows, so each recomposes only when
@@ -180,6 +191,7 @@ fun LibraryScreen(
         LibraryTab.Songs -> content.tracks.filter { it.id in selectedIds }
         LibraryTab.Albums -> content.albums.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
         LibraryTab.Artists -> content.artists.filter { it.id in selectedIds }.flatMap { it.tracks }.distinctBy { it.id }
+        LibraryTab.Favorites -> content.favorites.filter { it.id in selectedIds }
         null -> emptyList()
     }
     val selectionActive = selectedIds.isNotEmpty()
@@ -215,12 +227,15 @@ fun LibraryScreen(
     // After a rescan, drops what the library no longer has. Runs for the first library too, but
     // then (a restored selection) finds nothing to drop; nothing is dropped while still loading.
     LaunchedEffect(Unit) {
-        snapshotFlow { currentState().takeUnless { it.isLoading }?.library }.filterNotNull().collect { library ->
+        snapshotFlow {
+            currentState().takeUnless { it.isLoading }?.let { it.library to if (selectionTab == LibraryTab.Favorites) it.favorites else null }
+        }.filterNotNull().distinctUntilChanged().collect { (library, favorites) ->
             if (selectedIds.isEmpty()) return@collect
             val inLibrary: (String) -> Boolean = when (selectionTab) {
                 LibraryTab.Songs -> library.tracks.mapTo(HashSet()) { it.id }::contains
                 LibraryTab.Albums -> { id -> library.album(id) != null }
                 LibraryTab.Artists -> { id -> library.artist(id) != null }
+                LibraryTab.Favorites -> favorites.orEmpty().mapTo(HashSet()) { it.id }::contains
                 null -> { _ -> false }
             }
             val kept = selectedIds.filterTo(LinkedHashSet(), inLibrary)
@@ -246,7 +261,10 @@ fun LibraryScreen(
             },
             actions = {
                 if (selectionActive) {
+                    val allFavorites = remember(content, selectionTab, selectedIds) { content.favoriteSongs.containsAll(selectedTracks()) }
                     LibrarySelectionActions(
+                        allFavorites = allFavorites,
+                        onFavorite = { onSetFavorite(selectedTracks(), !allFavorites); clearSelection() },
                         onQueue = { onQueueSelected(selectedTracks()); clearSelection() },
                         onPlay = { onPlaySelected(selectedTracks()); clearSelection() },
                         onClear = ::clearSelection,
@@ -316,6 +334,10 @@ fun LibraryScreen(
                     onSongSortChange = onSongSortChange,
                     onAlbumSortChange = onAlbumSortChange,
                     onArtistSortChange = onArtistSortChange,
+                    onFavoriteSortChange = onFavoriteSortChange,
+                    onSetFavorite = onSetFavorite,
+                    onFavoriteClick = onFavoriteClick,
+                    onShuffleFavorites = onShuffleFavorites,
                     onTrackSwipe = onTrackSwipe,
                     trackSwipeLeftAction = trackSwipeLeftAction,
                     trackSwipeRightAction = trackSwipeRightAction,
@@ -339,10 +361,15 @@ private data class LibraryContent(
     val songSections: AlphabetSections<Track>,
     val albumSections: AlphabetSections<Album>,
     val artistSections: AlphabetSections<Artist>,
+    val favorites: List<Track>,
+    val favoriteSongs: FavoriteSongs,
+    val favoriteSort: SortOrder<FavoriteSortKey>,
+    val favoriteSections: AlphabetSections<Track>,
 ) {
     constructor(state: LibraryUiState) : this(
         state.library, state.tracks, state.albums, state.artists, state.songSort, state.albumSort, state.artistSort,
         state.songSections, state.albumSections, state.artistSections,
+        state.favorites, state.favoriteSongs, state.favoriteSort, state.favoriteSections,
     )
 }
 
@@ -381,6 +408,10 @@ private fun LibraryTabs(
     onSongSortChange: (SortOrder<SongSortKey>) -> Unit,
     onAlbumSortChange: (SortOrder<AlbumSortKey>) -> Unit,
     onArtistSortChange: (SortOrder<ArtistSortKey>) -> Unit,
+    onFavoriteSortChange: (SortOrder<FavoriteSortKey>) -> Unit,
+    onSetFavorite: (List<Track>, Boolean) -> Unit,
+    onFavoriteClick: (tracks: List<Track>, index: Int) -> Unit,
+    onShuffleFavorites: (List<Track>) -> Unit,
     onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
     trackSwipeLeftAction: PlayerGestureAction,
     trackSwipeRightAction: PlayerGestureAction,
@@ -389,8 +420,8 @@ private fun LibraryTabs(
 ) {
     val focus = LocalFocusManager.current
     Column(modifier) {
-        val entries = remember(content.tracks, content.albums, content.artists) {
-            LibraryEntries(content.tracks, content.albums, content.artists)
+        val entries = remember(content.tracks, content.albums, content.artists, content.favorites) {
+            LibraryEntries(content.tracks, content.albums, content.artists, content.favorites)
         }
         val searchTerm = query.trim()
         val filtered by produceState(entries, entries, searchTerm) {
@@ -426,7 +457,10 @@ private fun LibraryTabs(
                     tracks = visible.tracks,
                     library = content.library,
                     sections = content.songSections,
-                    sort = content.songSort,
+                    preview = scrollPreview(content.songSort.key),
+                    reversed = content.songSort.reversed,
+                    sortButton = { SortButton(content.songSort, SongSortKey.entries, { sortLabel(it) }, onSongSortChange) },
+                    isFavorite = { it.id in content.favoriteSongs },
                     isRefreshing = isRefreshing,
                     currentTrackId = currentTrackId,
                     onRescan = onRescan,
@@ -438,7 +472,6 @@ private fun LibraryTabs(
                     trackSwipeLeftAction = trackSwipeLeftAction,
                     trackSwipeRightAction = trackSwipeRightAction,
                     onShufflePlay = { focus.clearFocus(); onShufflePlay(visible.tracks) },
-                    onSortChange = onSongSortChange,
                     contentPadding = contentPadding,
                     topScrollRequest = topScrollRequests[LibraryTab.Songs.ordinal],
                     selectionMode = selectionTab == LibraryTab.Songs,
@@ -455,6 +488,33 @@ private fun LibraryTabs(
                     visible.artists, content.artistSections, content.artistSort, { focus.clearFocus(); onArtistClick(it) }, onArtistSortChange,
                     contentPadding, topScrollRequests[LibraryTab.Artists.ordinal], selectionTab == LibraryTab.Artists, selectedIds,
                     { onToggleSelection(LibraryTab.Artists, it) },
+                )
+                LibraryTab.Favorites -> if (content.favorites.isEmpty()) NoFavorites(Modifier.fillMaxSize(), contentPadding) else SongsTab(
+                    tracks = visible.favorites,
+                    library = content.library,
+                    sections = content.favoriteSections,
+                    preview = scrollPreview(content.favoriteSort.key, content.favoriteSongs),
+                    reversed = content.favoriteSort.reversed,
+                    sortButton = { SortButton(content.favoriteSort, FavoriteSortKey.entries, { sortLabel(it) }, onFavoriteSortChange) },
+                    isFavorite = { it.id in content.favoriteSongs },
+                    // Every song here has a heart: one to tap, rather than a mark.
+                    onUnfavorite = { onSetFavorite(listOf(it), false) },
+                    isRefreshing = isRefreshing,
+                    currentTrackId = currentTrackId,
+                    onRescan = onRescan,
+                    onTrackClick = { index ->
+                        focus.clearFocus()
+                        onFavoriteClick(visible.favorites, index)
+                    },
+                    onTrackSwipe = onTrackSwipe,
+                    trackSwipeLeftAction = trackSwipeLeftAction,
+                    trackSwipeRightAction = trackSwipeRightAction,
+                    onShufflePlay = { focus.clearFocus(); onShuffleFavorites(visible.favorites) },
+                    contentPadding = contentPadding,
+                    topScrollRequest = topScrollRequests[LibraryTab.Favorites.ordinal],
+                    selectionMode = selectionTab == LibraryTab.Favorites,
+                    selectedIds = selectedIds,
+                    onToggleSelection = { onToggleSelection(LibraryTab.Favorites, it) },
                 )
             }
         }
@@ -590,6 +650,25 @@ private fun NoTracksState(
     }
 }
 
+@Composable
+private fun NoFavorites(modifier: Modifier, contentPadding: PaddingValues) {
+    CenteredMessage(modifier, contentPadding) {
+        Icon(
+            Icons.Rounded.FavoriteBorder,
+            contentDescription = null,
+            modifier = Modifier.size(56.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(stringResource(R.string.favorites_empty_title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(
+            stringResource(R.string.favorites_empty_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 /** What the library screen's body shows; switching between them is animated. */
 private enum class LibraryBody { NoFolder, Loading, Error, NoTracks, Tabs }
 
@@ -598,6 +677,7 @@ enum class LibraryTab(@param:StringRes val title: Int, val icon: ImageVector) {
     Songs(R.string.library_tab_songs, Icons.Rounded.MusicNote),
     Albums(R.string.library_tab_albums, Icons.Rounded.Album),
     Artists(R.string.library_tab_artists, Icons.Rounded.Person),
+    Favorites(R.string.library_tab_favorites, Icons.Rounded.Favorite),
 }
 
 @Composable
@@ -614,14 +694,19 @@ fun LibraryTabRow(pagerState: PagerState, modifier: Modifier = Modifier) {
     }
 }
 
+/** The Songs tab, and the Favorites tab: the same list, of fewer songs. */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 private fun SongsTab(
     tracks: List<Track>,
     library: MusicLibrary,
-    /** The alphabet rail of the whole library's songs, in [sort] order. */
+    /** The alphabet rail of all the tab's songs, in their order. */
     sections: AlphabetSections<Track>,
-    sort: SortOrder<SongSortKey>,
+    /** What the fast scroller shows for a song, for an order that isn't by text. */
+    preview: ((Track) -> String)?,
+    /** Whether the order, and so the alphabet, goes backwards. */
+    reversed: Boolean,
+    sortButton: @Composable () -> Unit,
     isRefreshing: Boolean,
     /** Read by each row, so a song change recomposes only the rows, not the tab. */
     currentTrackId: () -> String?,
@@ -631,16 +716,18 @@ private fun SongsTab(
     trackSwipeLeftAction: PlayerGestureAction,
     trackSwipeRightAction: PlayerGestureAction,
     onShufflePlay: () -> Unit,
-    onSortChange: (SortOrder<SongSortKey>) -> Unit,
     contentPadding: PaddingValues,
     topScrollRequest: Int,
     selectionMode: Boolean,
     selectedIds: Set<String>,
     onToggleSelection: (String) -> Unit,
+    /** Which rows have a heart mark. */
+    isFavorite: (Track) -> Boolean = { false },
+    /** Makes the hearts buttons that take them off. */
+    onUnfavorite: ((Track) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     ScrollToTopOnRequest(topScrollRequest) { listState.animateScrollToItem(0) }
-    val sortKey = sort.key
     val layoutDirection = LocalLayoutDirection.current
     val showShuffle = tracks.isNotEmpty() && !selectionMode
     val listPadding = if (showShuffle) PaddingValues(
@@ -652,9 +739,9 @@ private fun SongsTab(
 
     IndexedLibraryTab(
         entries = tracks,
-        preview = scrollPreview(sortKey),
+        preview = preview,
         alphabetSections = sections,
-        reverseAlphabet = sort.reversed,
+        reverseAlphabet = reversed,
         onJump = { listState.scrollToItem(it) },
         target = rememberFastScrollTarget(listState),
         scrollbarPadding = listPadding,
@@ -663,9 +750,7 @@ private fun SongsTab(
         PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRescan, modifier = Modifier.fillMaxSize()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = listPadding) {
                 item(key = "header", contentType = "header") {
-                    LibraryHeader(trackCount = tracks.size) {
-                        SortButton(sort, SongSortKey.entries, { sortLabel(it) }, onSortChange)
-                    }
+                    LibraryHeader(trackCount = tracks.size, sortButton = sortButton)
                 }
                 itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
                     Column(Modifier.animateItem()) {
@@ -680,6 +765,8 @@ private fun SongsTab(
                             selected = track.id in selectedIds,
                             selectionMode = selectionMode,
                             artwork = library.albumOf(track)?.artwork ?: track.artwork,
+                            isFavorite = isFavorite(track),
+                            onFavoriteClick = onUnfavorite?.takeIf { !selectionMode }?.let { remove -> { remove(track) } },
                         )
                         if (index < tracks.lastIndex) {
                             HorizontalDivider(Modifier.padding(start = 72.dp), thickness = 0.5.dp)

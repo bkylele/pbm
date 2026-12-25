@@ -32,10 +32,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.data.Album
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.FastScrollbar
+import com.pbm.player.ui.components.FavoriteButton
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 import com.pbm.player.ui.player.PlayerGestureAction
@@ -67,6 +69,8 @@ fun AlbumScreen(
     onQueueAlbum: (() -> Unit)? = null,
     onPlaySelected: (List<Track>) -> Unit = {},
     onQueueSelected: (List<Track>) -> Unit = {},
+    favorites: FavoriteSongs = FavoriteSongs(),
+    onSetFavorite: (List<Track>, Boolean) -> Unit = { _, _ -> },
 ) {
     val listState = rememberLazyListState()
     val selection = rememberDetailTrackSelection(album?.tracks, loading)
@@ -79,6 +83,15 @@ fun AlbumScreen(
         onQueueSelected = onQueueSelected,
         modifier = modifier,
         contentPadding = contentPadding,
+        favorites = favorites,
+        onSetFavorite = onSetFavorite,
+        actions = {
+            if (album != null) {
+                // Hearts every song of the album; once all of them are, takes them all off.
+                val allFavorites = remember(album, favorites) { favorites.containsAll(album.tracks) }
+                FavoriteButton(allFavorites, { onSetFavorite(album.tracks, !allFavorites) }, subject = album.id)
+            }
+        },
         content = album?.let {
             {
                 AlbumContent(
@@ -95,6 +108,7 @@ fun AlbumScreen(
                     onQueueAlbum = onQueueAlbum,
                     listState = listState,
                     selection = selection,
+                    favorites = favorites,
                 )
             }
         },
@@ -123,6 +137,7 @@ private fun AlbumContent(
     onQueueAlbum: (() -> Unit)?,
     listState: LazyListState,
     selection: DetailTrackSelection,
+    favorites: FavoriteSongs,
 ) {
     val rows = remember(album) { albumRows(album) }
     val unknownArtist = stringResource(R.string.library_unknown_artist)
@@ -177,6 +192,7 @@ private fun AlbumContent(
                         swipeRightAction = trackSwipeRightAction,
                         selected = row.track.id in selection.selectedIds,
                         selectionMode = selection.isActive,
+                        isFavorite = row.track.id in favorites,
                         subtitle = row.track.artist ?: unknownArtist,
                         leadingContent = { TrackNumber(row.track.trackNumber) },
                         modifier = Modifier.animateItem(),

@@ -4,6 +4,8 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.Artist
 import com.pbm.player.data.ArtistSortKey
+import com.pbm.player.data.FavoriteSongs
+import com.pbm.player.data.FavoriteSortKey
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
@@ -31,9 +33,14 @@ data class LibraryUiState(
     val albums: List<Album> = emptyList(),
     /** Every artist, in [artistSort] order. */
     val artists: List<Artist> = emptyList(),
+    /** The hearted songs of the library, in [favoriteSort] order. */
+    val favorites: List<Track> = emptyList(),
+    /** Every hearted song, for the heart marks on song rows. */
+    val favoriteSongs: FavoriteSongs = FavoriteSongs(),
     val songSort: SortOrder<SongSortKey> = SortOrder(SongSortKey.Title),
     val albumSort: SortOrder<AlbumSortKey> = SortOrder(AlbumSortKey.Title),
     val artistSort: SortOrder<ArtistSortKey> = SortOrder(ArtistSortKey.Name),
+    val favoriteSort: SortOrder<FavoriteSortKey> = SortOrder(FavoriteSortKey.DateHearted, reversed = true),
     /** True while scanning with nothing to show yet. */
     val isLoading: Boolean = false,
     /** True while scanning again with [tracks] (possibly from the cache) still on screen. */
@@ -48,6 +55,8 @@ data class LibraryUiState(
     val albumSections: AlphabetSections<Album> = albumSections(library, albums, albumSort.key),
     /** The Artists tab's alphabet rail, for [artists]. */
     val artistSections: AlphabetSections<Artist> = artistSections(library, artists, artistSort.key),
+    /** The Favorites tab's alphabet rail, for [favorites]. */
+    val favoriteSections: AlphabetSections<Track> = favoriteSections(library, favorites, favoriteSort.key),
 )
 
 /**
@@ -74,6 +83,10 @@ class AlphabetSections<T>(val items: List<T>, private val label: (T) -> String?)
 /** The rail of [tracks] in [key] order, read the way [library] reads tags. */
 internal fun songSections(library: MusicLibrary, tracks: List<Track>, key: SongSortKey) =
     AlphabetSections(tracks) { sectionLabel(it, key, library.artistNames, library.titleSortPrefixes) }
+
+/** The rail of the hearted [tracks] in [key] order, read the way [library] reads tags. */
+internal fun favoriteSections(library: MusicLibrary, tracks: List<Track>, key: FavoriteSortKey) =
+    key.songKey?.let { songSections(library, tracks, it) } ?: AlphabetSections(tracks) { null }
 
 /** The rail of [albums] in [key] order, read the way [library] reads tags. */
 internal fun albumSections(library: MusicLibrary, albums: List<Album>, key: AlbumSortKey) =

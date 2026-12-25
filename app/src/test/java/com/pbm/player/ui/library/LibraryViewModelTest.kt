@@ -7,6 +7,7 @@ import android.os.Looper
 import com.pbm.player.R
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.ArtistSortKey
+import com.pbm.player.data.FavoriteSortKey
 import com.pbm.player.data.LibraryPreferences
 import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
@@ -16,6 +17,9 @@ import com.pbm.player.data.TrackCache
 import com.pbm.player.data.TrackSource
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +62,7 @@ class LibraryViewModelTest {
     fun setUp() {
         app.getSharedPreferences("library", Context.MODE_PRIVATE).edit().clear().commit()
         File(app.filesDir, "library_cache.json").delete()
+        File(app.filesDir, "favorites.json").delete()
     }
 
     private fun viewModel(scanFolder: Boolean = true): LibraryViewModel {
@@ -93,6 +98,19 @@ class LibraryViewModelTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(vm.state.value.folderName)
         assertFalse(vm.state.value.isLoading)
+    }
+
+    @Test
+    fun aLibraryWithoutSongsYetIsAlwaysLoadingThem() {
+        // Until the scan is done, no state may look like a folder without music.
+        val vm = viewModel()
+        val states = mutableListOf<LibraryUiState>()
+        val collector = CoroutineScope(Dispatchers.Unconfined).launch { vm.state.collect(states::add) }
+        waitUntil { vm.state.value.scanProgress != null }
+        next.complete(tracks)
+        waitUntil { vm.state.value.tracks == tracks }
+        collector.cancel()
+        assertEquals(emptyList<LibraryUiState>(), states.filter { it.tracks.isEmpty() && !it.isLoading })
     }
 
     @Test
@@ -155,6 +173,43 @@ class LibraryViewModelTest {
         assertEquals(tracks, vm.state.value.tracks)
         next.complete(tracks.take(1))
         waitUntil { vm.state.value.tracks == tracks.take(1) && !vm.state.value.isRefreshing }
+    }
+
+    @Test
+    fun aHeartedSongIsAFavoriteAndKeepsItsHeartWhenItsFileMoves() {
+        next.complete(tracks)
+        val vm = viewModel()
+        waitUntil { vm.state.value.tracks == tracks }
+        assertEquals(emptyList<Track>(), vm.state.value.favorites)
+        vm.setFavorite(listOf(tracks[1]), true)
+        waitUntil { vm.state.value.favorites == listOf(tracks[1]) }
+
+        // The next scan finds the same song under another address.
+        val moved = tracks[1].copy(id = "content://test/moved")
+        next = CompletableDeferred(listOf(tracks[0], moved))
+        vm.rescan()
+        waitUntil { vm.state.value.favorites.map { it.id } == listOf(moved.id) }
+
+        // An empty scan (a memory card that isn't mounted yet) takes no hearts.
+        next = CompletableDeferred(emptyList())
+        vm.rescan()
+        waitUntil { vm.state.value.tracks.isEmpty() && !vm.state.value.isRefreshing }
+        assertTrue(moved.id in vm.state.value.favoriteSongs)
+        vm.restoreFavorites(vm.state.value.favoriteSongs.songs)
+    }
+
+    @Test
+    fun theFavoritesOrderIsRemembered() {
+        val oldestFirst = SortOrder(FavoriteSortKey.DateHearted, reversed = false)
+        next.complete(tracks)
+        val vm = viewModel()
+        waitUntil { vm.state.value.tracks == tracks }
+        assertEquals(SortOrder(FavoriteSortKey.DateHearted, reversed = true), vm.state.value.favoriteSort)
+        tracks.forEach { vm.setFavorite(listOf(it), true) }
+        waitUntil { vm.state.value.favorites.map { it.id } == tracks.reversed().map { it.id } }
+        vm.setFavoriteSort(oldestFirst)
+        waitUntil { vm.state.value.favorites.map { it.id } == tracks.map { it.id } }
+        assertEquals(oldestFirst, viewModel().state.value.favoriteSort)
     }
 
     @Test

@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.MOTION_SHORT
@@ -58,6 +60,10 @@ internal fun DetailScaffold(
     onQueueSelected: (List<Track>) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    favorites: FavoriteSongs = FavoriteSongs(),
+    onSetFavorite: (List<Track>, Boolean) -> Unit = { _, _ -> },
+    /** In the top bar while nothing is selected. */
+    actions: @Composable RowScope.() -> Unit = {},
     content: (@Composable () -> Unit)?,
 ) {
     BackHandler(enabled = selection.isActive, onBack = selection::clear)
@@ -76,11 +82,16 @@ internal fun DetailScaffold(
             },
             actions = {
                 if (selection.isActive) {
+                    val allFavorites = selection.isAllIn(favorites)
                     LibrarySelectionActions(
+                        allFavorites = allFavorites,
+                        onFavorite = { selection.applyToTracks { onSetFavorite(it, !allFavorites) } },
                         onQueue = { selection.applyToTracks(onQueueSelected) },
                         onPlay = { selection.applyToTracks(onPlaySelected) },
                         onClear = selection::clear,
                     )
+                } else {
+                    actions()
                 }
             },
         )

@@ -7,6 +7,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import com.pbm.player.ui.components.EmphasizedAccelerate
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
@@ -156,6 +158,8 @@ fun MusicApp(
     val queuedSelectionMessage = stringResource(R.string.queue_selection_added)
     val songsContextName = stringResource(R.string.library_tab_songs)
     val albumsContextName = stringResource(R.string.library_tab_albums)
+    val favoritesContextName = stringResource(R.string.library_tab_favorites)
+    val undoLabel = stringResource(R.string.favorite_undo)
     val selectionContextName = stringResource(R.string.library_selection_context)
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by remember { mutableStateOf(false) }
@@ -164,6 +168,7 @@ fun MusicApp(
     // when the songs do, not with each step of a scan.
     val libraryHasSongs by remember { derivedStateOf { libraryState.value.hasSongs() } }
     val musicLibrary by remember { derivedStateOf { libraryState.value.library } }
+    val favoriteSongs by remember { derivedStateOf { libraryState.value.favoriteSongs } }
     val libraryLoading by remember { derivedStateOf { libraryState.value.run { isLoading || library.tracks.isEmpty() } } }
     val activeGestures by remember(playerGestures) { derivedStateOf { playerGestures ?: settings.gestures } }
     val activeButtons by remember(playerButtons) { derivedStateOf { playerButtons ?: settings.appearance.toPlayerButtons() } }
@@ -253,6 +258,29 @@ fun MusicApp(
                 queue = { queueCollection(tracks, queuedMessage) },
             )
         }
+    // Hearts songs, or takes their hearts off. Says how many it was, since an album or a selection
+    // may hold songs that had theirs already, and offers to undo exactly that.
+    val setFavorite: (List<Track>, Boolean) -> Unit = { tracks, favorite ->
+        val favorites = libraryState.value.favoriteSongs
+        val changed = tracks.filter { (it.id in favorites) != favorite }
+        if (changed.isNotEmpty()) {
+            val removed = favorites.of(changed)
+            libraryViewModel.setFavorite(changed, favorite)
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            snackbarScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val message = if (favorite) R.plurals.favorites_added else R.plurals.favorites_removed
+                val result = snackbarHostState.showSnackbar(
+                    context.resources.getQuantityString(message, changed.size, changed.size),
+                    actionLabel = undoLabel,
+                    duration = SnackbarDuration.Short,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    if (favorite) libraryViewModel.setFavorite(changed, false) else libraryViewModel.restoreFavorites(removed)
+                }
+            }
+        }
+    }
     val playSelection: (List<Track>) -> Unit = { tracks ->
         playerViewModel.setPlaybackContextName(selectionContextName)
         playerViewModel.playAll(tracks)
@@ -268,6 +296,7 @@ fun MusicApp(
                 playerViewModel.enqueue(track, atFront = true)
                 showQueueFeedback(queuedNextMessage.format(track.title))
             }
+            PlayerGestureAction.Favorite -> setFavorite(listOf(track), track.id !in libraryState.value.favoriteSongs)
             else -> performPlayerGesture(
                 action, playerViewModel,
                 onOpenPlayer = openNowPlaying,
@@ -284,7 +313,12 @@ fun MusicApp(
         navController.navigate(route) { popUpTo(Routes.NOW_PLAYING) { inclusive = true } }
     }
     val queueGesture: (QueueEntry, PlayerGestureAction) -> Unit = { entry, action ->
-        performPlayerGesture(
+        if (action == PlayerGestureAction.Favorite) {
+            // The row's song, not the current one.
+            val library = libraryState.value.library
+            library.albumOf(entry.trackId)?.tracks?.firstOrNull { it.id == entry.trackId }
+                ?.let { setFavorite(listOf(it), it.id !in libraryState.value.favoriteSongs) }
+        } else performPlayerGesture(
             action, playerViewModel,
             onOpenPlayer = {
                 queueOpen = false
@@ -373,6 +407,16 @@ fun MusicApp(
                     onSongSortChange = libraryViewModel::setSongSort,
                     onAlbumSortChange = libraryViewModel::setAlbumSort,
                     onArtistSortChange = libraryViewModel::setArtistSort,
+                    onFavoriteSortChange = libraryViewModel::setFavoriteSort,
+                    onSetFavorite = setFavorite,
+                    onFavoriteClick = { tracks, index ->
+                        playerViewModel.setPlaybackContextName(favoritesContextName)
+                        playerViewModel.playTracks(tracks, index)
+                    },
+                    onShuffleFavorites = { tracks ->
+                        playerViewModel.setPlaybackContextName(favoritesContextName)
+                        playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
+                    },
                     contentPadding = listPadding,
                     pagerState = libraryPagerState,
                     tabsAtBottom = true,
@@ -409,6 +453,8 @@ fun MusicApp(
                     onQueueAlbum = playback.queue,
                     onPlaySelected = playSelection,
                     onQueueSelected = queueSelection,
+                    favorites = favoriteSongs,
+                    onSetFavorite = setFavorite,
                     contentPadding = listPadding,
                 )
             }
@@ -433,6 +479,8 @@ fun MusicApp(
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
+                    favorites = favoriteSongs,
+                    onSetFavorite = setFavorite,
                     contentPadding = listPadding,
                 )
             }

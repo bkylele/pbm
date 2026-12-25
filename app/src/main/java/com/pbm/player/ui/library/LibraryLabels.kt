@@ -10,6 +10,8 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.Artist
 import com.pbm.player.data.ArtistSortKey
+import com.pbm.player.data.FavoriteSongs
+import com.pbm.player.data.FavoriteSortKey
 import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.Track
 import java.time.Instant
@@ -63,6 +65,9 @@ fun sortLabel(key: SongSortKey): String = stringResource(
 )
 
 @Composable
+fun sortLabel(key: FavoriteSortKey): String = key.songKey?.let { sortLabel(it) } ?: stringResource(R.string.sort_date_hearted)
+
+@Composable
 fun sortLabel(key: AlbumSortKey): String = stringResource(
     when (key) {
         AlbumSortKey.Title -> R.string.sort_name
@@ -88,6 +93,10 @@ internal fun scrollPreview(key: SongSortKey): ((Track) -> String)? = when (key) 
     SongSortKey.Year -> yearScrollPreview(Track::year)
     SongSortKey.DateAdded -> dateAddedScrollPreview(Track::dateAddedMs)
 }
+
+@Composable
+internal fun scrollPreview(key: FavoriteSortKey, favorites: FavoriteSongs): ((Track) -> String)? =
+    if (key.songKey != null) scrollPreview(key.songKey) else dateAddedScrollPreview { favorites.addedMs(it.id) }
 
 @Composable
 internal fun scrollPreview(key: AlbumSortKey): ((Album) -> String)? = when (key) {

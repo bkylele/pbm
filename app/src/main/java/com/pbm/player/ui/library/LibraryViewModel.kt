@@ -10,12 +10,16 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.pbm.player.PbmApplication
 import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.Artist
 import com.pbm.player.data.ArtistRules
 import com.pbm.player.data.ArtistSortKey
+import com.pbm.player.data.Favorite
+import com.pbm.player.data.FavoriteSongs
+import com.pbm.player.data.FavoriteSortKey
 import com.pbm.player.data.FolderTrackSource
 import com.pbm.player.data.LibraryPreferences
 import com.pbm.player.data.MusicLibrary
@@ -28,6 +32,7 @@ import com.pbm.player.data.TrackCache
 import com.pbm.player.data.TrackSource
 import com.pbm.player.data.sortAlbums
 import com.pbm.player.data.sortArtists
+import com.pbm.player.data.sortFavorites
 import com.pbm.player.data.sortSongs
 import com.pbm.player.data.withDatesAddedFrom
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,6 +43,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -67,6 +73,7 @@ class LibraryViewModel(
     constructor(application: Application) : this(application, sourceFor = { folder -> FolderTrackSource(application, folder) })
 
     private val preferences = LibraryPreferences(application)
+    private val favorites = (application as PbmApplication).favorites
     private val cache = TrackCache(application)
 
     /**
@@ -81,6 +88,7 @@ class LibraryViewModel(
         val songSort: SortOrder<SongSortKey>,
         val albumSort: SortOrder<AlbumSortKey>,
         val artistSort: SortOrder<ArtistSortKey>,
+        val favoriteSort: SortOrder<FavoriteSortKey>,
         /** How artist tags are grouped and sorted. Extension point: a future setting sets this. */
         val artistRules: ArtistRules = ArtistRules.Default,
         /** What is skipped at the start of titles when sorting. Extension point: a future setting. */
@@ -96,6 +104,7 @@ class LibraryViewModel(
             songSort = preferences.songSort,
             albumSort = preferences.albumSort,
             artistSort = preferences.artistSort,
+            favoriteSort = preferences.favoriteSort,
             // With a saved folder, show "loading" right away instead of the no-folder screen
             // while the cache is read.
             isLoading = preferences.folderUri != null,
@@ -110,10 +119,11 @@ class LibraryViewModel(
     private val songsMemo = Memo<Pair<MusicLibrary, SortOrder<SongSortKey>>, AlphabetSections<Track>>()
     private val albumsMemo = Memo<Pair<MusicLibrary, SortOrder<AlbumSortKey>>, AlphabetSections<Album>>()
     private val artistsMemo = Memo<Pair<MusicLibrary, SortOrder<ArtistSortKey>>, AlphabetSections<Artist>>()
+    private val favoritesMemo = Memo<Triple<MusicLibrary, FavoriteSongs, SortOrder<FavoriteSortKey>>, AlphabetSections<Track>>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val state: StateFlow<LibraryUiState> = input
-        .mapLatest(::derive)
+    val state: StateFlow<LibraryUiState> = combine(input, favorites.state) { input, hearted -> input to (hearted ?: FavoriteSongs()) }
+        .mapLatest { (input, hearted) -> derive(input, hearted) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = derivedWithoutSongs(input.value))
 
     private var scanJob: Job? = null
@@ -139,6 +149,20 @@ class LibraryViewModel(
         preferences.artistSort = order
         input.update { it.copy(artistSort = order) }
     }
+
+    fun setFavoriteSort(order: SortOrder<FavoriteSortKey>) {
+        // Newest hearts first, but titles from A to Z: another key starts in its usual direction.
+        val changed = order.key != input.value.favoriteSort.key
+        val usual = if (changed) order.copy(reversed = order.key == FavoriteSortKey.DateHearted) else order
+        preferences.favoriteSort = usual
+        input.update { it.copy(favoriteSort = usual) }
+    }
+
+    /** Hearts all [tracks], or takes the heart off all of them. */
+    fun setFavorite(tracks: List<Track>, favorite: Boolean) = favorites.set(tracks, favorite)
+
+    /** Puts favorites back that were just taken off, where they were. */
+    fun restoreFavorites(removed: List<Favorite>) = favorites.add(removed)
 
     /** Called with the tree uri returned by the system folder picker. */
     fun onFolderSelected(uri: Uri) {
@@ -169,29 +193,18 @@ class LibraryViewModel(
     private fun scan(folder: Uri) {
         scanJob?.cancel()
         scanJob = viewModelScope.launch {
-            if (folder != shownFolder) {
-                val cached = cache.load(folder)
-                shownFolder = folder
-                input.update {
-                    Input(
-                        folderName = cached?.folderName,
-                        tracks = cached?.tracks.orEmpty(),
-                        songSort = it.songSort,
-                        albumSort = it.albumSort,
-                        artistSort = it.artistSort,
-                        artistRules = it.artistRules,
-                        titleSortPrefixes = it.titleSortPrefixes,
-                    )
-                }
-            }
-            input.update {
-                it.copy(
-                    isLoading = it.tracks.isEmpty(),
-                    isRefreshing = it.tracks.isNotEmpty(),
+            val shown = if (folder == shownFolder) null else cache.load(folder)
+            input.update { old ->
+                // In one step: in between, the screen would have no songs and not be loading them.
+                val songs = if (folder == shownFolder) old else old.copy(folderName = shown?.folderName, tracks = shown?.tracks.orEmpty())
+                songs.copy(
+                    isLoading = songs.tracks.isEmpty(),
+                    isRefreshing = songs.tracks.isNotEmpty(),
                     scanProgress = null,
                     errorMessage = null,
                 )
             }
+            shownFolder = folder
             val source = sourceFor(folder)
             val thisScan = coroutineContext.job
             // What is on screen now (the cache, or the last scan): unchanged songs are reused
@@ -222,6 +235,7 @@ class LibraryViewModel(
                 // An empty result (e.g. an unmounted SD card) must not replace a good cache, and
                 // an unchanged library needn't be written again. The cache holds the saved folder
                 // only: a folder whose access couldn't be kept mustn't replace it.
+                if (tracks.isNotEmpty()) favorites.relink(tracks)
                 val savedFolder = folder == preferences.folderUri
                 if (savedFolder && tracks.isNotEmpty() && (tracks != previousTracks || name != previous.folderName)) {
                     cache.save(folder, name, tracks)
@@ -253,7 +267,7 @@ class LibraryViewModel(
      * The screen state for [input]: groups and sorts the songs, and works out the alphabet rails,
      * on a background thread.
      */
-    private suspend fun derive(input: Input): LibraryUiState {
+    private suspend fun derive(input: Input, hearted: FavoriteSongs): LibraryUiState {
         val library = libraryMemo.get(Triple(input.tracks, input.artistRules, input.titleSortPrefixes)) {
             MusicLibrary(input.tracks, input.artistRules, input.titleSortPrefixes)
         }
@@ -268,14 +282,20 @@ class LibraryViewModel(
         val artists = artistsMemo.get(library to input.artistSort) {
             artistSections(library, sortArtists(library.artists, input.artistSort, names), input.artistSort.key)
         }
+        val favorites = favoritesMemo.get(Triple(library, hearted, input.favoriteSort)) {
+            favoriteSections(library, sortFavorites(library.tracks, hearted, input.favoriteSort, names, titles), input.favoriteSort.key)
+        }
         return derivedWithoutSongs(input).copy(
             library = library,
             tracks = songs.items,
             albums = albums.items,
             artists = artists.items,
+            favorites = favorites.items,
+            favoriteSongs = hearted,
             songSections = songs,
             albumSections = albums,
             artistSections = artists,
+            favoriteSections = favorites,
         )
     }
 
@@ -338,6 +358,7 @@ class LibraryViewModel(
             songSort = input.songSort,
             albumSort = input.albumSort,
             artistSort = input.artistSort,
+            favoriteSort = input.favoriteSort,
             isLoading = input.isLoading,
             isRefreshing = input.isRefreshing,
             scanProgress = input.scanProgress,

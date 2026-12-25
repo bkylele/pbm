@@ -48,3 +48,9 @@ known bugs are in the README's TODO section.
   way back to the split screen that doesn't clash with the back gesture. The
   button replaces the handle at the edge instead of joining it, because
   anything that can be dragged there blocks the gesture or is blocked by it.
+- **Which songs does an album's heart take off?** A heart is filled when every song
+  is a favorite; tapping it then takes all of them off, also ones hearted one by
+  one before. The message's **Undo** brings them back in their old order.
+- **Should the heart be on every song row?** Rows show a small mark only, so a tap on a
+  row's edge still plays the song. To heart a song from a list, select it, or give
+  a row swipe the new heart action in **Settings → Gestures**.

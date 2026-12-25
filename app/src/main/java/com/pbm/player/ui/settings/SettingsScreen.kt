@@ -212,6 +212,7 @@ private fun AppearancePage(value: AppearanceSettings, onChange: (AppearanceSetti
         item { ToggleRow("Play / pause button", "Show the main playback button", value.nowPlayingPlayPause) { onChange(value.copy(nowPlayingPlayPause = it)) } }
         item { ToggleRow("Previous button", "Show the previous track button", value.nowPlayingSkipPrevious) { onChange(value.copy(nowPlayingSkipPrevious = it)) } }
         item { ToggleRow("Next button", "Show the next track button", value.nowPlayingSkipNext) { onChange(value.copy(nowPlayingSkipNext = it)) } }
+        item { ToggleRow("Favorite button", "Show a heart that adds the song to your favorites", value.nowPlayingFavorite) { onChange(value.copy(nowPlayingFavorite = it)) } }
         item { SectionHeading("Mini player") }
         item { ToggleRow("Next button", "Show the skip button in the mini player", value.miniPlayerSkipNext) { onChange(value.copy(miniPlayerSkipNext = it)) } }
     }

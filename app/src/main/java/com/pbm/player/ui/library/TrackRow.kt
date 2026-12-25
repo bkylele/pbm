@@ -27,6 +27,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.IntOffset
 import com.pbm.player.R
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
+import com.pbm.player.ui.components.FavoriteButton
 import com.pbm.player.ui.components.ListRow
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.formatDuration
@@ -94,13 +96,17 @@ fun TrackRow(
     swipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
     selected: Boolean = false,
     selectionMode: Boolean = false,
+    /** Marks the row with a small heart. */
+    isFavorite: Boolean = false,
+    /** Makes the heart a button at the end of the row. */
+    onFavoriteClick: (() -> Unit)? = null,
     leadingContent: @Composable () -> Unit = {
         Artwork(
             model = artwork,
             modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
         )
     },
-    /** What follows the text; null shows the "now playing" mark and the duration. */
+    /** What follows the text; null shows the "now playing" mark, the heart and the duration. */
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val nowPlaying = rememberNowPlayingStates(track.id, isCurrent)
@@ -121,7 +127,7 @@ fun TrackRow(
                 selected = selected,
                 titleColor = titleColor(nowPlaying?.title),
                 modifier = swipeModifier,
-                trailing = trailingContent ?: { NowPlayingMarkAndDuration(track, nowPlaying?.mark) },
+                trailing = trailingContent ?: { MarksAndDuration(track, nowPlaying?.mark, isFavorite, onFavoriteClick) },
                 leading = leadingContent,
             )
         }
@@ -173,9 +179,14 @@ private fun titleColor(nowPlaying: MutableTransitionState<Boolean>?): Color {
     return color
 }
 
-/** The "now playing" mark, which grows in and out rather than popping, and the song's duration. */
+/** The "now playing" mark, which grows in and out rather than popping, the favorite's heart, and the song's duration. */
 @Composable
-private fun NowPlayingMarkAndDuration(track: Track, nowPlaying: MutableTransitionState<Boolean>?) {
+private fun MarksAndDuration(
+    track: Track,
+    nowPlaying: MutableTransitionState<Boolean>?,
+    isFavorite: Boolean,
+    onFavoriteClick: (() -> Unit)?,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -192,6 +203,14 @@ private fun NowPlayingMarkAndDuration(track: Track, nowPlaying: MutableTransitio
                 modifier = Modifier.size(18.dp),
             )
         }
+        if (isFavorite && onFavoriteClick == null) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = stringResource(R.string.favorite_mark),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp),
+            )
+        }
         if (track.durationMs > 0) {
             Text(
                 text = formatDuration(track.durationMs),
@@ -199,6 +218,8 @@ private fun NowPlayingMarkAndDuration(track: Track, nowPlaying: MutableTransitio
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // Level with the other rows' durations: the button's room reaches past the row's edge.
+        if (onFavoriteClick != null) FavoriteButton(isFavorite, onFavoriteClick, Modifier.offset(x = 12.dp), track.id, iconSize = 20.dp)
     }
 }
 
@@ -286,6 +307,7 @@ private fun SwipeActionReveal(action: PlayerGestureAction, activated: Boolean, a
             PlayerGestureAction.Next -> Icons.Rounded.PlayArrow to stringResource(R.string.player_next)
             PlayerGestureAction.Previous -> Icons.Rounded.PlayArrow to stringResource(R.string.player_previous)
             PlayerGestureAction.PlayPause -> Icons.Rounded.PlayArrow to stringResource(R.string.player_play)
+            PlayerGestureAction.Favorite -> Icons.Rounded.Favorite to stringResource(R.string.favorite_title)
             PlayerGestureAction.SeekBackTenSeconds -> Icons.Rounded.Replay10 to stringResource(R.string.player_seek_back_ten_seconds)
             PlayerGestureAction.SeekForwardTenSeconds -> Icons.Rounded.Forward10 to stringResource(R.string.player_seek_forward_ten_seconds)
             else -> Icons.Rounded.TouchApp to action.name.replace(Regex("([a-z])([A-Z])"), "$1 $2")

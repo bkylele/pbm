@@ -28,11 +28,12 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.Track
 
-/** Keeps the active sort order in all three tabs while filtering the library. */
+/** Keeps the active sort order in every tab while filtering the library. */
 internal data class LibraryEntries(
     val tracks: List<Track>,
     val albums: List<Album>,
     val artists: List<Artist>,
+    val favorites: List<Track> = emptyList(),
 ) {
     fun search(query: String): LibraryEntries {
         fun String?.matches() = this?.contains(query, ignoreCase = true) == true
@@ -47,7 +48,7 @@ internal data class LibraryEntries(
         val matchingArtists = artists.filter { artist ->
             artist.name.matches() || artist.tracks.any { it.id in trackIds }
         }
-        return LibraryEntries(matchingTracks, matchingAlbums, matchingArtists)
+        return LibraryEntries(matchingTracks, matchingAlbums, matchingArtists, favorites.filter { it.id in trackIds })
     }
 }
 

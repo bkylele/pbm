@@ -37,6 +37,7 @@
     <string name="library_tab_songs">Songs</string>
     <string name="library_tab_albums">Albums</string>
     <string name="library_tab_artists">Artists</string>
+    <string name="library_tab_favorites">Favorites</string>
     <string name="library_play_selected">Play</string>
     <string name="library_queue_selected">Add to queue</string>
     <string name="queue_selection_added">Selected songs added to queue</string>
@@ -64,6 +65,7 @@
     <string name="sort_album">Album</string>
     <string name="sort_artist">Artist</string>
     <string name="sort_date_added">Date added</string>
+    <string name="sort_date_hearted">Date hearted</string>
     <string name="sort_year">Year</string>
     <string name="sort_name">Name</string>
     <string name="sort_song_count">Number of songs</string>
@@ -82,4 +84,24 @@
     <string name="artist_section_songs">Songs</string>
     <string name="artist_queue_artist">Add artist to queue</string>
     <string name="queue_artist_added">Artist added to queue</string>
+
+    <!-- Favorites -->
+    <string name="favorite_title">Favorite</string>
+    <string name="favorite_add">Add to favorites</string>
+    <string name="favorite_remove">Remove from favorites</string>
+    <!-- The gesture that does whichever of the two applies. -->
+    <string name="favorite_toggle">Add to or remove from favorites</string>
+    <!-- For screen readers: the small heart on a song's row. -->
+    <string name="favorite_mark">Favorite</string>
+    <string name="favorites_empty_title">No favorites yet</string>
+    <string name="favorites_empty_body">Tap the heart on Now Playing or on an album\'s page, or press and hold songs to select them and tap the heart at the top.</string>
+    <string name="favorite_undo">Undo</string>
+    <plurals name="favorites_added">
+        <item quantity="one">%d song added to favorites</item>
+        <item quantity="other">%d songs added to favorites</item>
+    </plurals>
+    <plurals name="favorites_removed">
+        <item quantity="one">%d song removed from favorites</item>
+        <item quantity="other">%d songs removed from favorites</item>
+    </plurals>
 </resources>

@@ -68,7 +68,7 @@ class DetailTrackSelectionTest {
         compose.onNodeWithText("2 selected").assertIsDisplayed()
         firstRow.performTouchInput { swipeLeft() }
         compose.onNodeWithText("2 selected").assertIsDisplayed()
-        compose.onNodeWithText("Add to queue").performClick()
+        compose.onNodeWithContentDescription("Add to queue").performClick()
 
         assertEquals(listOf(first, second), queuedTracks)
         assertEquals(-1, playedIndex)
@@ -115,7 +115,7 @@ class DetailTrackSelectionTest {
         compose.onNodeWithText(second.title).performClick()
         compose.onNodeWithText(second.title).performClick()
         compose.onNodeWithText("2 selected").assertIsDisplayed()
-        compose.onNodeWithText("Play").performClick()
+        compose.onNodeWithContentDescription("Play").performClick()
 
         assertEquals(listOf(first, third), playedTracks)
         compose.onNodeWithText("Artist").assertIsDisplayed()
@@ -153,7 +153,7 @@ class DetailTrackSelectionTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(tracks.size)
         compose.onNodeWithText(tracks.last().title).performClick()
         compose.onNodeWithText("2 selected").assertIsDisplayed()
-        compose.onNodeWithText("Add to queue").performClick()
+        compose.onNodeWithContentDescription("Add to queue").performClick()
 
         assertEquals(listOf(tracks.first(), tracks.last()), queuedTracks)
     }

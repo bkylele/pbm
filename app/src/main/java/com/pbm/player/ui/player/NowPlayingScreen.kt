@@ -192,6 +192,7 @@ fun NowPlayingScreen(
                 onOpenQueue = onOpenQueue,
                 showArtwork = showArtwork,
                 showTrackDetails = showTrackDetails,
+                showFavorite = buttons.nowPlayingFavorite,
                 relativeSeeking = relativeSeeking,
                 style = style,
                 topBarActions = topBarActions,
@@ -793,13 +794,17 @@ private fun NowPlayingDetails(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
+        val favorite = @Composable { if (buttons.nowPlayingFavorite) CurrentSongFavoriteButton(state, actions) }
         if (showTrackDetails) {
-            TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection)
+            TrackInfo(title = state.title, artist = state.artist, skipDirection = state.skipDirection, trailing = favorite)
             Spacer(Modifier.size(16.dp))
         }
         NowPlayingSeekBar(state, positionMs, actions, relativeSeeking, style.seekBar)
         Spacer(Modifier.size(8.dp))
-        PlayerControlsRow(state, actions, buttons = buttons, onOpenQueue = onOpenQueue)
+        PlayerControlsRow(
+            state, actions, buttons = buttons, onOpenQueue = onOpenQueue,
+            favorite = { if (!showTrackDetails) favorite() },
+        )
     }
 }
 
@@ -841,11 +846,13 @@ private fun hiddenButtonActions(
     val playPause = stringResource(if (state.isPlaying) R.string.player_pause else R.string.player_play)
     val previous = stringResource(R.string.player_previous)
     val next = stringResource(R.string.player_next)
+    val favorite = stringResource(if (state.isFavorite) R.string.favorite_remove else R.string.favorite_add)
     return buildList {
         if (!buttons.nowPlayingClose) add(CustomAccessibilityAction(close) { onCollapse(); true })
         if (!buttons.nowPlayingPlayPause) add(CustomAccessibilityAction(playPause) { actions.togglePlayPause(); true })
         if (!buttons.nowPlayingSkipPrevious) add(CustomAccessibilityAction(previous) { actions.skipToPrevious(); true })
         if (!buttons.nowPlayingSkipNext) add(CustomAccessibilityAction(next) { actions.skipToNext(); true })
+        if (!buttons.nowPlayingFavorite) add(CustomAccessibilityAction(favorite) { actions.toggleFavorite(); true })
     }
 }
 
@@ -891,7 +898,7 @@ fun NowPlayingTopBar(
 }
 
 /**
- * Title and artist, with a [trailing] slot (e.g. a like button) at the end. A different song
+ * Title and artist, with a [trailing] slot (the heart) at the end. A different song
  * slides and fades in from the side given by [skipDirection].
  */
 @OptIn(ExperimentalFoundationApi::class)

@@ -1,11 +1,12 @@
 package com.pbm.player.ui.library
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -17,17 +18,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.pbm.player.R
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.Track
+import com.pbm.player.ui.components.FavoriteButton
 
 @Composable
 internal fun LibrarySelectionTitle(count: Int) {
     Text(pluralStringResource(R.plurals.library_selection_count, count, count))
 }
 
+/** What can be done with the selection. [allFavorites]: every selected song is hearted already, so the heart takes them off. */
 @Composable
-internal fun LibrarySelectionActions(onQueue: () -> Unit, onPlay: () -> Unit, onClear: () -> Unit) {
-    TextButton(onClick = onQueue) { Text(stringResource(R.string.library_queue_selected)) }
-    TextButton(onClick = onPlay) { Text(stringResource(R.string.library_play_selected)) }
+internal fun LibrarySelectionActions(
+    allFavorites: Boolean,
+    onFavorite: () -> Unit,
+    onQueue: () -> Unit,
+    onPlay: () -> Unit,
+    onClear: () -> Unit,
+) {
+    FavoriteButton(allFavorites, onFavorite)
+    IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.library_queue_selected)) }
+    IconButton(onClick = onPlay) { Icon(Icons.Rounded.PlayArrow, stringResource(R.string.library_play_selected)) }
     IconButton(onClick = onClear) { Icon(Icons.Rounded.Close, stringResource(R.string.library_clear_selection)) }
 }
 
@@ -54,6 +65,9 @@ internal class DetailTrackSelection(selectedIds: Set<String> = emptySet()) {
     fun clear() {
         selectedIds = emptySet()
     }
+
+    /** Whether every selected song is a favorite. */
+    fun isAllIn(favorites: FavoriteSongs): Boolean = isActive && selectedIds.all { it in favorites }
 
     /** Drops the songs that are no longer among [tracks] (e.g. after a rescan). */
     fun retainOnly(tracks: List<Track>) {

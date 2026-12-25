@@ -50,6 +50,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
     private val history = (application as PbmApplication).playbackHistory
+    private val favorites = (application as PbmApplication).favorites
 
     private val _position = MutableStateFlow(0L)
 
@@ -130,6 +131,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { tickPosition() }
         viewModelScope.launch {
             history.visits.collect { visits -> _state.update { it.copy(playbackHistory = visits.rows) } }
+        }
+        viewModelScope.launch {
+            favorites.state.collect { _state.update { it.copy(isFavorite = isFavorite(it.currentTrackId)) } }
         }
     }
 
@@ -295,6 +299,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
 
+    override fun toggleFavorite() = withController {
+        it.currentMediaItem?.toTrack()?.let { track -> favorites.set(listOf(track), !isFavorite(track.id)) }
+    }
+
+    private fun isFavorite(trackId: String?): Boolean = trackId != null && favorites.state.value?.contains(trackId) == true
+
     override fun cycleRepeatMode() = withController {
         it.repeatMode = when (it.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -352,6 +362,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             title = metadata.title?.toString(),
             artist = metadata.artist?.toString(),
             album = metadata.albumTitle?.toString(),
+            isFavorite = isFavorite(currentItem?.mediaId),
             currentArtwork = currentItem?.artworkSource(),
             isPlaying = !Util.shouldShowPlayButton(player),
             positionMs = position,

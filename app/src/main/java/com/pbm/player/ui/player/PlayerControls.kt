@@ -59,6 +59,7 @@ import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.RepeatMode
 import com.pbm.player.playback.SkipDirection
 import com.pbm.player.ui.components.Emphasized
+import com.pbm.player.ui.components.FavoriteButton
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.pressScale
 
@@ -162,6 +163,12 @@ private fun toggleEmphasis(on: Boolean) = animateFloatAsState(
     label = "toggleEmphasis",
 ).value
 
+/** The heart of the current song. */
+@Composable
+internal fun CurrentSongFavoriteButton(state: PlayerUiState, actions: PlayerActions) {
+    FavoriteButton(state.isFavorite, actions::toggleFavorite, subject = state.currentTrackId, iconSize = 28.dp)
+}
+
 @Composable
 fun ShuffleButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
@@ -229,6 +236,8 @@ fun PlayerControlsRow(
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
     buttons: PlayerButtons = PlayerButtons.Default,
+    /** The heart, when it isn't beside the title. */
+    favorite: @Composable () -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -237,6 +246,7 @@ fun PlayerControlsRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             UpNextLabel(state, Modifier.weight(1f), onOpenQueue)
+            favorite()
             ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
             RepeatButton(state.repeatMode, actions::cycleRepeatMode)
         }

@@ -76,7 +76,7 @@ class SelectionRestorationTest {
         // The library loads without song 4 (deleted meanwhile).
         state = libraryState(tracks - tracks[4])
         compose.onNodeWithText("1 selected").assertIsDisplayed()
-        compose.onNodeWithText("Add to queue").performClick()
+        compose.onNodeWithContentDescription("Add to queue").performClick()
         assertEquals(listOf(tracks[1]), queued)
     }
 
@@ -94,7 +94,7 @@ class SelectionRestorationTest {
 
         tester.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("1 selected").assertIsDisplayed()
-        compose.onNodeWithText("Play").performClick()
+        compose.onNodeWithContentDescription("Play").performClick()
         assertEquals(tracks.subList(3, 6), played)
     }
 
@@ -127,7 +127,7 @@ class SelectionRestorationTest {
         album = MusicLibrary(tracks - tracks[0]).albums.first { it.title == "Album 0" }
         loading = false
         compose.onNodeWithText("1 selected").assertIsDisplayed()
-        compose.onNodeWithText("Add to queue").performClick()
+        compose.onNodeWithContentDescription("Add to queue").performClick()
         assertEquals(listOf(tracks[2]), queued)
     }
 
@@ -146,7 +146,7 @@ class SelectionRestorationTest {
 
         tester.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("2 selected").assertIsDisplayed()
-        compose.onNodeWithText("Play").performClick()
+        compose.onNodeWithContentDescription("Play").performClick()
         assertEquals(listOf(tracks[3], tracks[5]), played)
     }
 }

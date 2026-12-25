@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import com.pbm.player.PbmApplication
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.data.ArtworkSource
@@ -56,6 +57,7 @@ class PlayerViewModelTest {
     @Before
     fun setUp() {
         File(app.filesDir, "queue.json").delete()
+        File(app.filesDir, "favorites.json").delete()
         QueueStore(app).saveHistory(emptyList())
         app.getSharedPreferences("playback", Context.MODE_PRIVATE).edit().clear().commit()
         service = startBindablePlaybackService(app)
@@ -107,6 +109,30 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.repeatMode == RepeatMode.One }
         vm.toggleShuffle()
         waitUntil { vm.state.value.shuffleEnabled }
+    }
+
+    @Test
+    fun theHeartIsTheCurrentSongsAndFollowsChangesFromElsewhere() {
+        val favorites = (app as PbmApplication).favorites
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        // Not prepared: these songs have no files, and the player would skip on.
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 2, 0L)
+        waitUntil { vm.state.value.currentTrackId == tracks[2].id }
+        assertFalse(vm.state.value.isFavorite)
+
+        performPlayerGesture(PlayerGestureAction.Favorite, vm)
+        waitUntil { vm.state.value.isFavorite }
+        assertEquals(listOf("Song 2"), favorites.state.value!!.songs.map { it.title })
+
+        servicePlayer.seekToDefaultPosition(0)
+        waitUntil { vm.state.value.currentTrackId == tracks[0].id }
+        assertFalse(vm.state.value.isFavorite)
+        favorites.set(tracks, true) // An album's page, say.
+        waitUntil { vm.state.value.isFavorite }
+        vm.toggleFavorite()
+        waitUntil { !vm.state.value.isFavorite }
+        assertEquals(4, favorites.state.value!!.songs.size)
     }
 
     @Test

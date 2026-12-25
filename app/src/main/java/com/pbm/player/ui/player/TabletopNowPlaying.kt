@@ -77,6 +77,7 @@ internal fun TabletopNowPlaying(
     onOpenQueue: () -> Unit,
     showArtwork: Boolean,
     showTrackDetails: Boolean,
+    showFavorite: Boolean,
     relativeSeeking: Boolean,
     style: PlayerStyle,
     topBarActions: @Composable RowScope.() -> Unit,
@@ -104,7 +105,9 @@ internal fun TabletopNowPlaying(
                 }
                 Column(Modifier.weight(1.3f).verticalScroll(rememberScrollState())) {
                     if (showTrackDetails) {
-                        TrackInfo(state.title, state.artist, skipDirection = state.skipDirection)
+                        TrackInfo(state.title, state.artist, skipDirection = state.skipDirection) {
+                            if (showFavorite) CurrentSongFavoriteButton(state, actions)
+                        }
                         Spacer(Modifier.size(12.dp))
                     }
                     UpNextLabel(state)
@@ -119,7 +122,10 @@ internal fun TabletopNowPlaying(
                 if (queue != null) {
                     queue()
                 } else {
-                    TabletopControls(state, positionMs, actions, onAction, onCollapse, onOpenQueue, relativeSeeking, style, topBarActions)
+                    TabletopControls(
+                        state, positionMs, actions, onAction, onCollapse, onOpenQueue, relativeSeeking, style, topBarActions,
+                        favoriteHere = showFavorite && !showTrackDetails,
+                    )
                 }
             }
         },
@@ -172,6 +178,8 @@ private fun TabletopControls(
     relativeSeeking: Boolean,
     style: PlayerStyle,
     topBarActions: @Composable RowScope.() -> Unit,
+    /** Shows the heart here, since there is no title for it to sit beside. */
+    favoriteHere: Boolean,
 ) {
     Column(
         modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
@@ -202,6 +210,7 @@ private fun TabletopControls(
                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.player_collapse))
             }
             Spacer(Modifier.weight(1f))
+            if (favoriteHere) CurrentSongFavoriteButton(state, actions)
             ShuffleButton(state.shuffleEnabled, actions::toggleShuffle)
             RepeatButton(state.repeatMode, actions::cycleRepeatMode)
             IconButton(onClick = onOpenQueue) {

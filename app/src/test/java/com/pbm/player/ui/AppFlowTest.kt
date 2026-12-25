@@ -94,7 +94,7 @@ class AppFlowTest {
 
     @Before
     fun setUp() {
-        listOf("library_cache.json", "queue.json").forEach { File(app.filesDir, it).delete() }
+        listOf("library_cache.json", "queue.json", "favorites.json").forEach { File(app.filesDir, it).delete() }
         listOf("library", "playback", "settings").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
         FakeDocuments.reset()
         FakeDocuments.dir("music", "My Music", "Alpha.mp3" to "audio/mpeg", "Beta.flac" to "audio/flac", "notes.txt" to "text/plain")
@@ -543,7 +543,7 @@ class AppFlowTest {
             waitForText("2 songs")
             compose.onNodeWithText("Alpha").performTouchInput { longClick() }
             compose.onNodeWithText("Beta").performClick()
-            compose.onNodeWithText(app.getString(R.string.library_queue_selected)).performClick()
+            compose.onNodeWithContentDescription(app.getString(R.string.library_queue_selected)).performClick()
 
             waitForQueueConfirmation(R.string.queue_selection_added, expectedSongs = 2)
         }
@@ -560,12 +560,70 @@ class AppFlowTest {
             waitForText("1 artist")
             compose.onNodeWithText("Amy").performClick()
             compose.onNodeWithText("Beta").performTouchInput { longClick() }
-            compose.onNodeWithText(app.getString(R.string.library_queue_selected)).performClick()
+            compose.onNodeWithContentDescription(app.getString(R.string.library_queue_selected)).performClick()
 
             waitForQueueConfirmation(R.string.queue_selection_added, expectedSongs = 1)
             assertEquals("Beta", service.get().sessions.single().player.currentMediaItem?.mediaMetadata?.title)
         }
     }
+
+    @Test
+    fun heartsFromThePlayerAnAlbumAndASelectionMeetInTheFavoritesTab() {
+        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR, "c.mp3" to "audio/mpeg", "d.mp3" to "audio/mpeg")
+        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")
+        tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
+        tag("music/Gold/b.mp3", "Beta", "Amy", "Gold", track = 2)
+        tag("music/c.mp3", "Gamma", "Bo", "Loose", track = 1)
+        tag("music/d.mp3", "Delta", "Bo", "Loose", track = 2)
+        val add = app.getString(R.string.favorite_add)
+        val remove = app.getString(R.string.favorite_remove)
+        fun rowGamma() = compose.onAllNodesWithText("Gamma").onFirst() // The mini player names it too.
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("4 songs")
+            // One song, from Now Playing. It is the last in the list, so the player stays on it although it can't be decoded here.
+            compose.onNodeWithText("Gamma").performClick()
+            openPlayer()
+            compose.onNodeWithContentDescription(add).performClick()
+            waitForDescription(remove)
+            compose.onNodeWithText("Now playing").performCustomAccessibilityActionWithLabel("Collapse player")
+            waitForText("4 songs")
+
+            // Every song of an album, from its page.
+            compose.onNodeWithContentDescription("Albums").performClick()
+            compose.onNodeWithText("Gold").performClick()
+            waitForDescription(add)
+            compose.onNodeWithContentDescription(add).performClick()
+            waitForText("2 songs added to favorites")
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForText("2 albums")
+
+            compose.onNodeWithContentDescription("Favorites").performClick()
+            waitForText("3 songs")
+            compose.onNodeWithText("Delta").assertDoesNotExist()
+            assertTrue(top("Alpha") < top("Beta") && top("Beta") < rowGamma().fetchSemanticsNode().positionInRoot.y) // The album was hearted last.
+
+            // A selection takes several off at once, and undoing brings exactly those back.
+            compose.onNodeWithText("Alpha").performTouchInput { longClick() }
+            rowGamma().performClick()
+            compose.onNodeWithContentDescription(remove).performClick()
+            waitForText("2 songs removed from favorites")
+            waitForText("1 song")
+            compose.onNodeWithText(app.getString(R.string.favorite_undo)).performClick()
+            waitForText("3 songs")
+            assertTrue(top("Alpha") < top("Beta") && top("Beta") < rowGamma().fetchSemanticsNode().positionInRoot.y)
+
+            // Playing from the tab queues the favorites only.
+            compose.onNodeWithText("Beta").performClick()
+            compose.waitUntil(TIMEOUT_MS) {
+                shadowOf(Looper.getMainLooper()).idle()
+                service.get().sessions.single().player.mediaItemCount == 3
+            }
+        }
+    }
+
+    private fun waitForDescription(text: String) =
+        compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithContentDescription(text).fetchSemanticsNodes().size == 1 }
 
     private fun waitForQueueConfirmation(messageId: Int, expectedSongs: Int) {
         val message = app.getString(messageId)

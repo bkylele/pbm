@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 /** What a gesture on a player screen can do. [None] means the gesture isn't detected at all. */
 enum class PlayerGestureAction {
     None, PlayPause, Next, Previous, ShowAlbum, ShowArtist, OpenPlayer, ClosePlayer,
-    QueueBack, QueueFront, SeekBackTenSeconds, SeekForwardTenSeconds,
+    QueueBack, QueueFront, SeekBackTenSeconds, SeekForwardTenSeconds, Favorite,
 }
 
 /** The action's name, as the gesture settings list it and screen readers offer it. */
@@ -49,6 +49,7 @@ internal fun PlayerGestureAction.label(): String = when (this) {
     PlayerGestureAction.QueueFront -> "Play next"
     PlayerGestureAction.SeekBackTenSeconds -> stringResource(R.string.player_seek_back_ten_seconds)
     PlayerGestureAction.SeekForwardTenSeconds -> stringResource(R.string.player_seek_forward_ten_seconds)
+    PlayerGestureAction.Favorite -> stringResource(R.string.favorite_toggle)
 }
 
 /**
@@ -96,6 +97,7 @@ fun performPlayerGesture(
         PlayerGestureAction.Previous -> actions.skipToPrevious()
         PlayerGestureAction.SeekBackTenSeconds -> actions.seekBy(-10_000L)
         PlayerGestureAction.SeekForwardTenSeconds -> actions.seekBy(10_000L)
+        PlayerGestureAction.Favorite -> actions.toggleFavorite()
         PlayerGestureAction.ShowAlbum -> onShowAlbum()
         PlayerGestureAction.ShowArtist -> onShowArtist()
         PlayerGestureAction.OpenPlayer -> onOpenPlayer()

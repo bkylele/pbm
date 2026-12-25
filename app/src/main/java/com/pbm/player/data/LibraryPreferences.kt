@@ -34,13 +34,22 @@ class LibraryPreferences(context: Context) {
         get() = prefs.getSortOrder("artist_sort", ArtistSortKey.Name)
         set(value) = prefs.putSortOrder("artist_sort", value)
 
+    /** Songs hearted last come first, until the user picks another order. */
+    var favoriteSort: SortOrder<FavoriteSortKey>
+        get() = prefs.getSortOrder("favorite_sort", FavoriteSortKey.DateHearted, reversedByDefault = true)
+        set(value) = prefs.putSortOrder("favorite_sort", value)
+
     private companion object {
         const val KEY_FOLDER_URI = "folder_uri"
 
         /** Reads an order saved by [putSortOrder]; an unknown key (e.g. a removed one) gives [default]. */
-        inline fun <reified K : Enum<K>> SharedPreferences.getSortOrder(name: String, default: K): SortOrder<K> {
+        inline fun <reified K : Enum<K>> SharedPreferences.getSortOrder(
+            name: String,
+            default: K,
+            reversedByDefault: Boolean = false,
+        ): SortOrder<K> {
             val key = enumValues<K>().firstOrNull { it.name == getString(name, null) } ?: default
-            return SortOrder(key, reversed = getBoolean("${name}_reversed", false))
+            return SortOrder(key, reversed = getBoolean("${name}_reversed", reversedByDefault))
         }
 
         fun <K : Enum<K>> SharedPreferences.putSortOrder(name: String, order: SortOrder<K>) = edit {
