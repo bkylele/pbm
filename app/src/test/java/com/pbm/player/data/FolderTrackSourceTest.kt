@@ -309,6 +309,19 @@ class FolderTrackSourceTest {
         assertNull(FolderTrackSource.parseYear(null, null))
     }
 
+    @Test
+    fun findsTheLyricsFileNamedLikeTheSongAlsoOnARescan() {
+        listOf("a.mp3", "b.mp3").forEach { FakeDocuments.modified("root/$it", 1_000) }
+        FakeDocuments.dir("root", "Music", "a.mp3" to MP3, "A.LRC" to "audio/x-lrc", "b.mp3" to MP3, "other.lrc" to "text/plain", "CD1" to DIR)
+        FakeDocuments.dir("root/CD1", "CD1", "b.mp3" to MP3)
+        fun lyrics(tracks: List<Track>) = tracks.associate { it.path to it.lyricsUri }
+        val first = load()
+        assertEquals(mapOf("CD1/b.mp3" to null, "a.mp3" to docUri("root/A.LRC"), "b.mp3" to null), lyrics(first))
+        // Added and removed lyrics are noticed though the songs themselves are unchanged.
+        FakeDocuments.dir("root", "Music", "a.mp3" to MP3, "b.mp3" to MP3, "b.lrc" to "application/octet-stream")
+        assertEquals(mapOf("a.mp3" to null, "b.mp3" to docUri("root/b.lrc")), lyrics(load(first)))
+    }
+
     private companion object {
         const val MP3 = "audio/mpeg"
         const val DIR = Document.MIME_TYPE_DIR

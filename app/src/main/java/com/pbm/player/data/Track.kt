@@ -34,6 +34,8 @@ data class Track(
     val dateAddedMs: Long = 0L,
     /** An image file that shows this song's album (for example the folder's cover.jpg), if any. */
     val artworkUri: Uri? = null,
+    /** The `.lrc` file beside the song that holds its lyrics, if any. */
+    val lyricsUri: Uri? = null,
     /**
      * The file's last-modified time (epoch ms) when its tags were read; 0 when unknown. With
      * [sizeBytes] it tells a rescan that the file is unchanged and its tags needn't be read

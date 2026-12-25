@@ -96,6 +96,7 @@ import com.pbm.player.ui.player.isSplitPlayerWindow
 import com.pbm.player.ui.player.message
 import com.pbm.player.ui.player.performPlayerGesture
 import com.pbm.player.ui.player.rememberDisplayFeatures
+import com.pbm.player.ui.player.rememberLyrics
 import com.pbm.player.ui.player.rememberPlayerSplitState
 import com.pbm.player.ui.player.tabletopFoldBounds
 import com.pbm.player.ui.settings.AppearanceSettingsScreen
@@ -527,6 +528,7 @@ fun MusicApp(
                     tabletopQueue = if (queueOpen && fold != null) { { queue(true) } } else null,
                     splitQueue = if (nowPlayingSplit) queuePane else null,
                     splitState = playerSplit,
+                    lyrics = rememberLyrics(currentTrackId, musicLibrary),
                     // Songs from outside the library (e.g. a queue from another folder) have no page: nothing happens.
                     onShowAlbum = {
                         playerState.value.currentTrackId?.let(libraryState.value.library::albumOf)

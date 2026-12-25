@@ -110,6 +110,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(SkipFailedTracks(player, (application as PbmApplication).playbackFailures))
         player.addListener(SaveQueue(player))
         player.addListener(playbackCache.preloadUpcoming(scope))
+        (application as PbmApplication).tagLyrics.follow(player)
         val crossfadePlanner = CrossfadePlanner(player, sound)
         player.addListener(crossfadePlanner)
         soundSettings = preferences.follow {

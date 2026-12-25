@@ -10,6 +10,7 @@ import com.pbm.player.diagnostics.CrashLog
 import com.pbm.player.playback.PlaybackFailures
 import com.pbm.player.playback.PlaybackHistory
 import com.pbm.player.playback.PlaybackPreloadCache
+import com.pbm.player.playback.TagLyrics
 import com.pbm.player.ui.components.artworkImageLoader
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,8 @@ class PbmApplication : Application(), SingletonImageLoader.Factory {
     internal val playbackFailures = PlaybackFailures()
     /** Names PBM's sound towards the phone, the same as long as the app runs. */
     internal val audioSessionId by lazy { getSystemService(AudioManager::class.java).generateAudioSessionId() }
+    /** The lyrics in the current song's file. */
+    internal val tagLyrics = TagLyrics()
     /** The hearted songs, shared by every screen and the playback service. */
     internal val favorites by lazy { FavoritesStore(this) }
     /** Completed once the previous run's exit reasons are on disk, so the crash dialog can't miss them. */

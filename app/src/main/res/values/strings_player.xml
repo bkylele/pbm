@@ -68,4 +68,7 @@
     <string name="playback_failed_last">The last was “%1$s”.</string>
     <string name="playback_failed_stopped">Playback stopped. Check that the music folder or memory card is still there.</string>
     <string name="playback_failed_phone">Playback stopped: the phone couldn\'t start its audio output.</string>
+
+    <string name="lyrics_title">Lyrics</string>
+    <string name="lyrics_play_from_here">Continue from this line</string>
 </resources>

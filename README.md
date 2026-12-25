@@ -121,6 +121,11 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   it would distort.
 - **Equalizer** (Settings → Sound) with ten bands and twelve presets, plus a link to
   the phone's own sound effects if it has any. Equalizer apps can find PBM too.
+- **Lyrics.** Songs with lyrics get a button at the top right of Now Playing that shows
+  them in place of the cover, with play and skip buttons for as long as they are there.
+  They come from a `.lrc` file named like the song and beside it, else from the song's
+  own tags (MP3, FLAC, Ogg, Opus and M4A). Lyrics with times follow the music: scroll to
+  read ahead, tap a line to continue from there.
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaSessionService`).
 - **Queue jumps.** Tap an upcoming row to put the current song and every
@@ -310,6 +315,7 @@ data/        where songs come from, and how they are organized
   ArtworkSource          where a picture comes from: an image file or a song's tags
   Waveform               a song's loudness over time, decoded at a few hundred moments
                          and kept in the cache folder (waveform seek bar)
+  Lyrics                 reads lyrics with times (the LRC format) and without
   DateAdded              keeps each song's "date added" across rescans
   TrackCache             last scan, for an instant library on launch
   LibraryPreferences     persisted library settings (folder, sort orders)
@@ -326,6 +332,8 @@ playback/    the player
   ManualQueue            service edits for requests and upcoming playlist occurrences
   PlaybackHistory        editable snapshots of played occurrences
   PlaybackFailures       SkipFailedTracks, and what it skipped until the user was told
+  TagLyrics              the lyrics in the current song's file, which the player reads
+                         anyway, for the UI
   CurrentFirstShuffleOrder  shuffle order that starts at the chosen song
   sound/                 what happens to the sound between ExoPlayer and the phone:
                          CrossfadeSink (two outputs that can overlap), SoundQueue,
@@ -522,6 +530,11 @@ clickable `ListItem`, which sets up eight animations per row.
 - `CrossfadePlanTest`: which songs continue an album. `ReplayGainTest`,
   `SoundProcessorTest`: reading the gains of every file type, and what leveling and
   the equalizer do to the sound. `SoundSettingsTest`: the settings pages.
+- `LyricsTest`, `TagLyricsTest`: lyrics files with times, offsets, repeated lines and
+  older text encodings, and the lyrics tags of every file type, one of them through a
+  real ExoPlayer. `LyricsViewTest`: the line being sung stays in the middle, reading
+  ahead, tapping a line, and the button on Now Playing; `AppFlowTest` shows a `.lrc` file
+  in the whole app.
 - `PlaybackFailureMessageTest`: the message about songs that couldn't be played;
   several failures make one message.
 - `DateAddedTest`: songs keep their "date added" across rescans.
@@ -759,6 +772,7 @@ Reported on a phone with a 2000+ song library.
 - [x] **Select songs on album and artist pages.** Library song rows have square
   edges, and adding a collection or selection to the queue shows confirmation.
 - [x] **Favorites.** Heart songs, whole albums and selections; a tab with only them.
+- [x] **Lyrics** from `.lrc` files and tags, following the music.
 - [ ] **More sort keys** (duration, file name…).
   Start here: add the key to the enum in `LibrarySort`, its comparator in
   `sortSongs` / `sortAlbums` / `sortArtists`, and its label in `LibraryLabels`.
@@ -1094,3 +1108,7 @@ Each is independent.
 51. In **Equalizer**, try **Bass boost** and move single bands while music plays: the sound
     follows without clicks and doesn't distort. If **Phone's sound effects** is there, it
     opens, and what you change there is heard in PBM (also over Bluetooth).
+52. Put a `.lrc` file beside a song, refresh the library and open its **Lyrics** on Now
+    Playing: the lines light up as they are sung. Scroll away and wait, tap a line,
+    rotate the phone, and go on to a song without lyrics and back. Also try a song whose
+    lyrics are in its tags.

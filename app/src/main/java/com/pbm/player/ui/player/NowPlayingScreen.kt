@@ -2,18 +2,22 @@ package com.pbm.player.ui.player
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -74,11 +80,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.pbm.player.R
+import com.pbm.player.data.Lyrics
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
@@ -146,6 +155,8 @@ fun NowPlayingScreen(
     /** The queue beside the player on an unfolded phone; it shows the given actions in its header. */
     splitQueue: (@Composable (headerActions: @Composable RowScope.() -> Unit) -> Unit)? = null,
     splitState: PlayerSplitState? = null,
+    /** The current song's lyrics, if it has any: a button then shows them in place of the artwork. */
+    lyrics: Lyrics? = null,
 ) {
     val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
         { action: PlayerGestureAction ->
@@ -177,6 +188,17 @@ fun NowPlayingScreen(
     val split = if (splitQueue != null) splitState ?: rememberPlayerSplitState() else null
     val playerVisible by remember(split) { derivedStateOf { split?.isPlayerVisible != false } }
     var detailsBeside by remember { mutableStateOf(false) }
+    // Kept from song to song: one without lyrics shows its cover in between.
+    var showsLyrics by rememberSaveable { mutableStateOf(false) }
+    val shownLyrics = lyrics.takeIf { showsLyrics }
+    // Taps and swipes on the cover play, pause and skip. While it is away, buttons do.
+    val shownButtons = if (shownLyrics == null) buttons else {
+        buttons.copy(nowPlayingPlayPause = true, nowPlayingSkipPrevious = true, nowPlayingSkipNext = true)
+    }
+    val barActions: @Composable RowScope.() -> Unit = {
+        if (lyrics != null) LyricsButton(showsLyrics) { showsLyrics = it }
+        topBarActions()
+    }
     val content = @Composable content@{ screen: Modifier ->
         val screenModifier = screen.safeDrawingPadding()
 
@@ -195,9 +217,10 @@ fun NowPlayingScreen(
                 showFavorite = buttons.nowPlayingFavorite,
                 relativeSeeking = relativeSeeking,
                 style = style,
-                topBarActions = topBarActions,
+                topBarActions = barActions,
                 queue = tabletopQueue,
                 modifier = screenModifier,
+                lyrics = shownLyrics,
             )
             return@content
         }
@@ -212,13 +235,14 @@ fun NowPlayingScreen(
                 modifier = screen,
                 start = {
                     NowPlayingPlayer(
-                        state, positionMs, actions, gestures, buttons, onAction, onCollapse, showQueue, showArtwork,
+                        state, positionMs, actions, gestures, shownButtons, onAction, onCollapse, showQueue, showArtwork,
                         showTrackDetails, relativeSeeking, style,
                         topBarActions = {
-                            topBarActions()
+                            barActions()
                             SplitRestoreButton(split, queueReturns = true, onClick = showBoth)
                         },
                         modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+                        lyrics = shownLyrics,
                         besideQueue = true,
                     )
                 },
@@ -254,8 +278,8 @@ fun NowPlayingScreen(
         }
 
         NowPlayingPlayer(
-            state, positionMs, actions, gestures, buttons, onAction, onCollapse, onOpenQueue, showArtwork,
-            showTrackDetails, relativeSeeking, style, topBarActions, screenModifier,
+            state, positionMs, actions, gestures, shownButtons, onAction, onCollapse, onOpenQueue, showArtwork,
+            showTrackDetails, relativeSeeking, style, barActions, screenModifier, shownLyrics,
             onDetailsBeside = { detailsBeside = it },
         )
     }
@@ -266,7 +290,7 @@ fun NowPlayingScreen(
             // A layer of its own: when the background moves, nothing else is drawn again.
             Modifier.matchParentSize().graphicsLayer(),
             // Beside a queue or above and below a fold, the details aren't in their usual place.
-            textEverywhere = !showArtwork || splitQueue != null || tabletopFold != null,
+            textEverywhere = !showArtwork || shownLyrics != null || splitQueue != null || tabletopFold != null,
             detailsBeside = { detailsBeside },
         )
         content(Modifier.fillMaxSize())
@@ -293,6 +317,8 @@ private fun NowPlayingPlayer(
     style: PlayerStyle,
     topBarActions: @Composable RowScope.() -> Unit,
     modifier: Modifier,
+    /** Shown instead of the artwork. */
+    lyrics: Lyrics? = null,
     besideQueue: Boolean = false,
     onDetailsBeside: (Boolean) -> Unit = {},
 ) {
@@ -314,15 +340,17 @@ private fun NowPlayingPlayer(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (showArtwork) {
-                        NowPlayingArtwork(
-                            state, gestures, onAction,
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            coverModifier = Modifier.fillMaxHeight().aspectRatio(1f),
-                            positionMs = positionMs,
-                            style = style,
-                            fadeSides = true,
-                        )
+                    if (showArtwork || lyrics != null) {
+                        LyricsOrArtwork(lyrics, positionMs, state.isPlaying, actions, Modifier.weight(1f).fillMaxHeight(), Modifier.fillMaxSize()) {
+                            NowPlayingArtwork(
+                                state, gestures, onAction,
+                                modifier = Modifier.fillMaxSize(),
+                                coverModifier = Modifier.fillMaxHeight().aspectRatio(1f),
+                                positionMs = positionMs,
+                                style = style,
+                                fadeSides = true,
+                            )
+                        }
                     }
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                         // Scrolls instead of clipping in very short windows (e.g. split screen).
@@ -338,20 +366,21 @@ private fun NowPlayingPlayer(
                 // edge. On short screens the artwork shrinks so the controls still fit.
                 Column(modifier = Modifier.fillMaxSize()) {
                     Spacer(Modifier.size(16.dp))
-                    if (showArtwork) Box(
+                    if (showArtwork || lyrics != null) LyricsOrArtwork(
+                        lyrics, positionMs, state.isPlaying, actions,
                         modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                        contentAlignment = Alignment.TopCenter,
+                        lyricsModifier = Modifier.asHighAsTheCover(COVER_MARGIN).padding(horizontal = 12.dp),
                     ) {
                         NowPlayingArtwork(
                             state, gestures, onAction,
                             modifier = Modifier.fillMaxWidth(),
-                            coverModifier = Modifier.padding(horizontal = 32.dp).aspectRatio(1f),
+                            coverModifier = Modifier.padding(horizontal = COVER_MARGIN).aspectRatio(1f),
                             positionMs = positionMs,
                             style = style,
                             fadeSides = besideQueue,
                         )
                     }
-                    if (showArtwork) Spacer(Modifier.size(32.dp))
+                    if (showArtwork || lyrics != null) Spacer(Modifier.size(32.dp))
                     NowPlayingDetails(
                         state, positionMs, actions, buttons, showTrackDetails, onOpenQueue, relativeSeeking, style,
                         Modifier.padding(horizontal = 24.dp),
@@ -362,6 +391,40 @@ private fun NowPlayingPlayer(
         }
     }
 }
+
+/** The [artwork], or the [lyrics] in its place, so that the controls below stay where they are. */
+@Composable
+private fun LyricsOrArtwork(
+    lyrics: Lyrics?,
+    positionMs: () -> Long,
+    isPlaying: Boolean,
+    actions: PlayerActions,
+    modifier: Modifier,
+    lyricsModifier: Modifier,
+    artwork: @Composable () -> Unit,
+) {
+    AnimatedContent(
+        targetState = lyrics,
+        modifier = modifier,
+        transitionSpec = {
+            (fadeIn(tween(LYRICS_SWITCH_MS)) togetherWith fadeOut(tween(LYRICS_SWITCH_MS))).using(SizeTransform(clip = false))
+        },
+        contentAlignment = Alignment.TopCenter,
+        label = "lyrics",
+    ) { shown ->
+        if (shown != null) LyricsView(shown, positionMs, isPlaying, actions::seekTo, lyricsModifier) else artwork()
+    }
+}
+
+/** The full width, and the height of a square cover with a [margin] on either side. */
+private fun Modifier.asHighAsTheCover(margin: Dp) = layout { measurable, constraints ->
+    val height = (constraints.maxWidth - 2 * margin.roundToPx()).coerceIn(0, constraints.maxHeight)
+    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+private val COVER_MARGIN = 32.dp
+private const val LYRICS_SWITCH_MS = 300
 
 /** How far the artwork's color reaches into the unfolded queue before fading into the queue's color. */
 private val SPLIT_TINT_BLEND = 96.dp

@@ -63,6 +63,9 @@ class MusicLibrary(
     /** The album of the song with [Track.id] [trackId] (e.g. the one playing), or null if it isn't in this library. */
     fun albumOf(trackId: String): Album? = albumsByTrackId[trackId]
 
+    /** The song with [Track.id] [id], or null. */
+    fun track(id: String): Track? = albumOf(id)?.tracks?.firstOrNull { it.id == id }
+
     companion object {
         val EMPTY = MusicLibrary(emptyList())
     }

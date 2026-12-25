@@ -64,6 +64,7 @@ internal fun List<Track>.toJsonArray(): JSONArray = JSONArray().also { array ->
                 .put("path", track.path.takeIf { it.isNotEmpty() })
                 .put("dateAddedMs", track.dateAddedMs.takeIf { it != 0L })
                 .put("artworkUri", track.artworkUri?.toString())
+                .put("lyricsUri", track.lyricsUri?.toString())
                 .put("modifiedMs", track.modifiedMs.takeIf { it != 0L })
                 .put("sizeBytes", track.sizeBytes.takeIf { it != -1L }),
         )
@@ -88,6 +89,7 @@ internal fun JSONArray.toTracks(): List<Track> = List(length()) { i ->
         path = json.optStringOrNull("path").orEmpty(),
         dateAddedMs = json.optLong("dateAddedMs", 0L),
         artworkUri = json.optStringOrNull("artworkUri")?.toUri(),
+        lyricsUri = json.optStringOrNull("lyricsUri")?.toUri(),
         modifiedMs = json.optLong("modifiedMs", 0L),
         sizeBytes = json.optLong("sizeBytes", -1L),
     )

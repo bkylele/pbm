@@ -44,6 +44,7 @@ import androidx.window.layout.DisplayFeature
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.pbm.player.R
+import com.pbm.player.data.Lyrics
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.ui.player.style.PlayerStyle
@@ -83,6 +84,8 @@ internal fun TabletopNowPlaying(
     topBarActions: @Composable RowScope.() -> Unit,
     queue: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
+    /** Shown instead of the artwork. */
+    lyrics: Lyrics? = null,
 ) {
     TabletopPanes(
         fold = fold,
@@ -93,7 +96,9 @@ internal fun TabletopNowPlaying(
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (showArtwork) {
+                if (lyrics != null) {
+                    LyricsView(lyrics, positionMs, state.isPlaying, actions::seekTo, Modifier.weight(1.6f).fillMaxHeight())
+                } else if (showArtwork) {
                     NowPlayingArtwork(
                         state, gestures, onAction,
                         modifier = Modifier.weight(1f).fillMaxHeight(),

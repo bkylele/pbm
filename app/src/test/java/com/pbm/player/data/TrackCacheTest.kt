@@ -36,6 +36,7 @@ class TrackCacheTest {
             path = "Artist/Album/a.mp3",
             dateAddedMs = 1_700_000_000_000L,
             artworkUri = Uri.parse("content://docs/tree/primary%3AMusic/document/primary%3AMusic%2Fcover.jpg"),
+            lyricsUri = Uri.parse("content://docs/tree/primary%3AMusic/document/primary%3AMusic%2Fsong.lrc"),
             modifiedMs = 1_690_000_000_000L,
             sizeBytes = 4_321_000L,
         ),

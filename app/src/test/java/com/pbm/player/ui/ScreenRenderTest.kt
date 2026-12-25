@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.FavoriteSongs
+import com.pbm.player.data.Lyrics
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
@@ -523,6 +524,19 @@ class ScreenRenderTest {
             listOf("toggleShuffle", "cycleRepeatMode", "toggleFavorite", "togglePlayPause", "skipToNext", "skipToPrevious"),
             actions.calls,
         )
+    }
+
+    @Test
+    fun nowPlayingWithLyrics() {
+        val text = listOf("Night falls over the harbor", "Lamps along the pier", "", "Count the waves until the morning", "Every one of them is near", "Hold the line and pull it closer", "Let the quiet water steer", "Slowly now", "Home is right here")
+        val lyrics = Lyrics(text.mapIndexed { index, line -> Lyrics.Line(index * 12_000L, line) }, isSynced = true)
+        compose.setContent {
+            PbmTheme(darkTheme = true, dynamicColor = false) {
+                Surface { NowPlayingScreen(playing, NoOpPlayerActions, onCollapse = {}, positionMs = { 49_000 }, lyrics = lyrics) }
+            }
+        }
+        compose.onNodeWithContentDescription("Lyrics").performClick()
+        snapshot("now_playing_lyrics", waitForImages = true)
     }
 
     @Test

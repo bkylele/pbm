@@ -37,6 +37,9 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
          * whole tree is listed, before anything reads it; one object shared by all those songs.
          */
         var coverUri: Uri? = null
+
+        /** The lyrics files in this folder, by lowercase name without the extension. */
+        val lyrics = HashMap<String, String>()
     }
 
     private class Entry(
@@ -90,13 +93,22 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
 
     /**
      * [this] with the details that come from listing rather than from the file's tags: the
-     * path (the file may have moved) and the folder's cover image (it may have been added).
+     * path (the file may have moved), the folder's cover image and the song's lyrics file (they
+     * may have been added).
      * Returns the same object when nothing changed, so an unchanged library compares cheaply.
      */
     private fun Track.withListing(entry: Entry): Track {
         val artwork = entry.folder.coverUri
-        return if (path == entry.path && artworkUri == artwork) this else copy(path = entry.path, artworkUri = artwork)
+        val lyrics = findLyrics(entry)
+        return if (path == entry.path && artworkUri == artwork && lyricsUri == lyrics) this else {
+            copy(path = entry.path, artworkUri = artwork, lyricsUri = lyrics)
+        }
     }
+
+    /** The lyrics file named like the song, such as "01 Song.lrc" beside "01 Song.mp3". */
+    private fun findLyrics(entry: Entry): Uri? = entry.folder.lyrics.takeIf { it.isNotEmpty() }
+        ?.get(entry.name.substringBeforeLast('.').lowercase())
+        ?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it) }
 
     /** Display name of the picked folder, or null if it cannot be read. */
     override suspend fun name(): String? = withContext(Dispatchers.IO) {
@@ -165,6 +177,8 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
                 if (name.startsWith(".")) continue
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                     pending.add(Triple(id, "$prefix$name/", Folder(name, folder)))
+                } else if (name.endsWith(LYRICS_EXTENSION, ignoreCase = true)) {
+                    folder.lyrics[name.dropLast(LYRICS_EXTENSION.length).lowercase()] = id
                 } else if (isAudioFile(name, mime)) {
                     val modified = if (it.isNull(3)) 0L else it.getLong(3)
                     val size = if (it.isNull(4)) -1L else it.getLong(4)
@@ -233,6 +247,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
             path = entry.path,
             dateAddedMs = entry.lastModifiedMs,
             artworkUri = entry.folder.coverUri,
+            lyricsUri = findLyrics(entry),
             // Without the file's time a rescan reads it again: a failed read (say the file was
             // busy) gets another chance instead of keeping the fallback values for good.
             modifiedMs = if (readOk) entry.lastModifiedMs else 0L,
@@ -252,6 +267,8 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         private val AUDIO_EXTENSIONS = setOf(
             "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "wav", "mka", "amr",
         )
+
+        private const val LYRICS_EXTENSION = ".lrc"
 
         /**
          * Folder-by-folder, case-insensitive order ("Album/x" before "Album 2/y", like a file

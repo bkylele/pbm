@@ -115,6 +115,22 @@ class AppFlowTest {
     }
 
     @Test
+    fun aSongsLyricsFileShowsOnNowPlaying() {
+        FakeDocuments.dir("music", "My Music", "Alpha.mp3" to "audio/mpeg", "Beta.flac" to "audio/flac", "Beta.lrc" to "text/plain")
+        FakeDocuments.content("music/Beta.lrc", File(app.cacheDir, "Beta.lrc").apply { writeText("[00:00.00]The first line\n[00:20.00]The second") })
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Beta").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Album artwork").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasContentDescription("Lyrics")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Lyrics").performClick()
+            compose.onNodeWithText("The first line").assertIsDisplayed()
+            compose.onNodeWithText("The second").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun browsePlayExpandAndCollapse() {
         ActivityScenario.launch(MainActivity::class.java).use {
             // The saved folder is scanned on launch.
