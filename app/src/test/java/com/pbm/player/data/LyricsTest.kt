@@ -47,6 +47,12 @@ class LyricsTest {
     }
 
     @Test
+    fun namesOfVersesAreNotTakenForWhatDescribesTheFile() {
+        val lyrics = parseLyrics("[ti:A Song]\n[re:Some Editor]\n[Intro: Someone]\nLa la\n[Chorus: Someone & Another]\nNa na")!!
+        assertEquals(listOf("[Intro: Someone]", "La la", "[Chorus: Someone & Another]", "Na na"), lyrics.lines.map { it.text })
+    }
+
+    @Test
     fun nothingButInfoOrEmptyLinesAreNoLyrics() {
         assertNull(parseLyrics(""))
         assertNull(parseLyrics(" \n\n"))

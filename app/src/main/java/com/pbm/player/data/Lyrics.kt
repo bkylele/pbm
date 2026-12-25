@@ -106,7 +106,9 @@ private fun MatchResult.milliseconds(): Long {
 
 private val LINE_TIME = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
 private val WORD_TIME = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>""")
-private val INFO = Regex("""\[([A-Za-z#]+):([^\]]*)]""")
+
+/** Only the names that programs write: "[Chorus: Someone]" is part of the lyrics. */
+private val INFO = Regex("""\[(ti|ar|al|au|lr|by|re|ve|tool|la|id|#|offset|length):([^\]]*)]""", RegexOption.IGNORE_CASE)
 
 /** Far more than any song's lyrics; keeps a mislabeled file from filling the memory. */
 private const val MAX_LYRICS_BYTES = 512 * 1024
