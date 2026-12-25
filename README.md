@@ -129,7 +129,7 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
 - **Android Auto.** Browse favorites, albums, artists and songs on the car's screen,
   search them, and shuffle any list. Long lists are split by letter. Songs keep playing
   through the list they were picked from, like in the app. **Voice:** "play Parachutes on
-  PBM" works in the car and with the phone's assistant. Only cars and apps the phone
+  PBM" works in the car and with the phone's assistant; PBM says so if it doesn't have it. Only cars and apps the phone
   trusts can see the library. Android Auto shows apps that aren't from the Play Store
   only after you allow them: in its settings, tap **Version** ten times, then the menu →
   **Developer settings** → **Unknown sources**.
@@ -225,6 +225,14 @@ generated covers (placeholder artwork where a song has none).
 | Now playing (dark) | Now playing paused (dark) | Playback settings |
 |---|---|---|
 | <img src="docs/screenshots/now_playing.png" width="240"> | <img src="docs/screenshots/now_playing_paused.png" width="240"> | <img src="docs/screenshots/settings_playback.png" width="240"> |
+
+| Lyrics (dark) | Sound settings | Equalizer (dark) |
+|---|---|---|
+| <img src="docs/screenshots/now_playing_lyrics.png" width="240"> | <img src="docs/screenshots/settings_sound.png" width="240"> | <img src="docs/screenshots/settings_equalizer.png" width="240"> |
+
+The widget in some of its sizes, [light](docs/screenshots/widget_light.png) and
+[dark](docs/screenshots/widget_dark.png). [Backup](docs/screenshots/settings_general.png) in the
+general settings.
 
 [Player styles](docs/screenshots/player_styles.png): cover shapes, seek bars and
 backgrounds. [Choosing one](docs/screenshots/player_style_settings.png), with the
@@ -364,6 +372,7 @@ playback/    the player
   MediaItems             Track <-> Media3 MediaItem mapping
   PlayerUiState          snapshot of the player for the UI
   PlayerActions          every command the UI can send
+  PlayOrPause            what PBM's own play buttons do (app and widget)
   PlayerViewModel        MediaController bridge: state + PlayerActions
 
 ui/
@@ -385,7 +394,8 @@ ui/
                          PlayClock (motion while music plays)
   settings/              settings screens, the player style page with its live
                          preview, persisted player preferences, and Backup
-                         (settings, sort orders and favorites in one file)
+                         (settings, sort orders and favorites in one file; run by
+                         BackupViewModel, so turning the phone doesn't interrupt it)
   components/            Artwork (any image model -> picture or placeholder),
                          ArtworkLoader (Coil setup for ArtworkSource, small
                          copies of embedded pictures on disk),
@@ -572,13 +582,16 @@ clickable `ListItem`, which sets up eight animations per row.
   list is longer than what Android lets through at once and no song is missing; search,
   and what spoken requests play. `CarBrowsingTest`: a Media3 browser on the real service
   browses, plays, shuffles, searches and hears of new favorites; strangers see nothing;
-  covers. `AppFlowTest` plays what the phone's assistant was asked for.
+  covers; Android's own browser, which cars use, connects without freezing the app.
+  `AppFlowTest` plays what the phone's assistant was asked for, or says that PBM doesn't have it.
 - `PlayerWidgetTest`: the widget with the real service: its buttons play, pause and skip,
-  also right after the player started, and it shows the last song when nothing runs.
+  also right after the player started and after the queue's end, and it shows the last
+  song when nothing runs.
   `WidgetRenderTest` draws every size in light, dark and wallpaper colors and with the
   largest text, and checks that nothing is cut off.
 - `BackupTest`: every setting, sort order and favorite comes back from a backup file, also
   when the songs moved; other files and broken values change nothing they shouldn't.
+  `AppFlowTest` saves and restores one with the file picker, also while the phone is turned.
 - `PlaybackFailureMessageTest`: the message about songs that couldn't be played;
   several failures make one message.
 - `DateAddedTest`: songs keep their "date added" across rescans.
@@ -956,7 +969,10 @@ Each is independent.
   player and queue (item 27), the fixes from the code review (items 28–35),
   shuffling albums (item 36), opening the app with a song missing (item 37),
   covers after a restart (item 38), scrolling (item 39), the player styles
-  (items 40–44) and the queue's return button (item 45).
+  (items 40–44), the queue's return button (item 45), favorites (item 46), the
+  message about songs that can't be played (item 47), crossfade, volume leveling and
+  the equalizer (items 48–51), lyrics (item 52), Android Auto and voice requests
+  (items 53–54), the widget (item 55) and the backup (item 56).
 - [x] **Tell releases apart.** Every release up to v0.1.6 called itself 0.1.0
   (code 1), so crash reports couldn't say which one crashed. The version now
   comes from the release tag (see "Build and run").

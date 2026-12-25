@@ -70,3 +70,6 @@ known bugs are in the README's TODO section.
   would fit in the larger sizes; a tap elsewhere opens PBM.
 - **Is it all right that Android Auto splits long lists?** Above 200 entries they are split by
   letter, because a car shows long lists only in part and scrolling them isn't safe.
+- **What if Android closes PBM in the middle of a song?** Nothing of PBM runs then, so the widget
+  keeps its pause button until PBM starts again. Tapping it goes on with the music, which is
+  what one would want in the silence.
