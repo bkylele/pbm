@@ -11,11 +11,12 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import com.pbm.player.MainActivity
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
+import com.pbm.player.playback.browse.LibraryCallback
 import com.pbm.player.playback.sound.CrossfadeLoadControl
 import com.pbm.player.playback.sound.CrossfadePlanner
 import com.pbm.player.playback.sound.SoundControls
@@ -33,8 +34,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Owns the actual player. Running it in a [MediaSessionService] gives background playback, the
- * media notification, lock-screen controls and headset/Bluetooth buttons for free.
+ * Owns the actual player. Running it in a [MediaLibraryService] gives background playback, the
+ * media notification, lock-screen controls and headset/Bluetooth buttons for free, and lets cars
+ * browse the library ([LibraryCallback]).
  *
  * Besides playing, the service:
  * - shuffles starting from the chosen song ([CurrentFirstShuffleOrder]),
@@ -46,10 +48,11 @@ import kotlinx.coroutines.launch
  * custom session commands via a `MediaSession.Callback`, or tune the [ExoPlayer] (gapless,
  * crossfade, equalizer audio processors, ...).
  */
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var mediaSession: MediaSession? = null
-    private var manualQueue: ManualQueue? = null
+    private var mediaSession: MediaLibrarySession? = null
+    @VisibleForTesting internal var manualQueue: ManualQueue? = null
+        private set
     private val scope = MainScope()
     private lateinit var queueStore: QueueStore
     private val history get() = (application as PbmApplication).playbackHistory
@@ -124,15 +127,17 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        mediaSession = MediaSession.Builder(this, player)
-            .setCallback(manualQueue)
+        val app = application as PbmApplication
+        val callback = LibraryCallback(this, scope, app.browsing, manualQueue, onPlayFrom = { app.playbackContextName.value = it })
+        mediaSession = MediaLibrarySession.Builder(this, player, callback)
             .setSessionActivity(openApp)
             .build()
+            .also(callback::follow)
 
         restoreQueue(player)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = mediaSession
 
     /**
      * Called when the user swipes the app away from recent apps. Media3's default keeps the

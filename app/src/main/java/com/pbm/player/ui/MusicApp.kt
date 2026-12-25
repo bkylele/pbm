@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -159,6 +160,7 @@ fun MusicApp(
     playerButtons: PlayerButtons? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val settingsPreferences = remember(context) { SettingsPreferences(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
@@ -233,7 +235,7 @@ fun MusicApp(
                 if (failure == null) return@collectLatest
                 delay(FAILURE_SETTLE_MS) // Several songs can fail at once: say it once.
                 snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(failure.message(context.resources), duration = SnackbarDuration.Long)
+                snackbarHostState.showSnackbar(failure.message(resources), duration = SnackbarDuration.Long)
                 playbackFailures.seen(failure)
             }
         }
@@ -297,7 +299,7 @@ fun MusicApp(
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val message = if (favorite) R.plurals.favorites_added else R.plurals.favorites_removed
                 val result = snackbarHostState.showSnackbar(
-                    context.resources.getQuantityString(message, changed.size, changed.size),
+                    resources.getQuantityString(message, changed.size, changed.size),
                     actionLabel = undoLabel,
                     duration = SnackbarDuration.Short,
                 )

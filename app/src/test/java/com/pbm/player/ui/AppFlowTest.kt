@@ -1,17 +1,21 @@
 package com.pbm.player.ui
 
 import android.app.Application
+import android.app.SearchManager
 import android.content.Context
+import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -24,7 +28,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -37,23 +40,24 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
 import com.pbm.player.MainActivity
+import com.pbm.player.PbmApplication
 import com.pbm.player.R
 import com.pbm.player.data.LibraryPreferences
+import com.pbm.player.data.Track
 import com.pbm.player.playback.PlaybackService
+import com.pbm.player.playback.toMediaItem
 import com.pbm.player.testing.FakeDocuments
 import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
-import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import com.pbm.player.ui.components.MOTION_MEDIUM
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.test.swipe
-import androidx.lifecycle.Lifecycle
-import com.pbm.player.PbmApplication
-import com.pbm.player.data.Track
-import com.pbm.player.playback.toMediaItem
+import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.QUEUE_LIST_TAG
 import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
@@ -127,6 +131,21 @@ class AppFlowTest {
             compose.onNodeWithContentDescription("Lyrics").performClick()
             compose.onNodeWithText("The first line").assertIsDisplayed()
             compose.onNodeWithText("The second").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun playsWhatAnAssistantWasAskedFor() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
+            val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, "beta").setPackage(app.packageName)
+            assertEquals(MainActivity::class.java.name, app.packageManager.resolveActivity(intent, 0)?.activityInfo?.name)
+            scenario.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
+            compose.waitUntil(TIMEOUT_MS) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithText("Beta").assertCountEquals(2) // In the list and in the mini player.
         }
     }
 

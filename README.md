@@ -126,8 +126,15 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   They come from a `.lrc` file named like the song and beside it, else from the song's
   own tags (MP3, FLAC, Ogg, Opus and M4A). Lyrics with times follow the music: scroll to
   read ahead, tap a line to continue from there.
+- **Android Auto.** Browse favorites, albums, artists and songs on the car's screen,
+  search them, and shuffle any list. Long lists are split by letter. Songs keep playing
+  through the list they were picked from, like in the app. **Voice:** "play Parachutes on
+  PBM" works in the car and with the phone's assistant. Only cars and apps the phone
+  trusts can see the library. Android Auto shows apps that aren't from the Play Store
+  only after you allow them: in its settings, tap **Version** ten times, then the menu →
+  **Developer settings** → **Unknown sources**.
 - Background playback with the system media notification, lock-screen,
-  headset and Bluetooth controls (Media3 `MediaSessionService`).
+  headset and Bluetooth controls (Media3 `MediaLibraryService`).
 - **Queue jumps.** Tap an upcoming row to put the current song and every
   skipped row into **Played** in playback order. Skipped requests are consumed.
   Tap farther back in **Played** to replay the selected row and put every
@@ -318,13 +325,15 @@ data/        where songs come from, and how they are organized
   Lyrics                 reads lyrics with times (the LRC format) and without
   DateAdded              keeps each song's "date added" across rescans
   TrackCache             last scan, for an instant library on launch
+  SharedLibrary          the library outside the app's screens: what they show or, while
+                         only the player runs, the last scan
   LibraryPreferences     persisted library settings (folder, sort orders)
   Favorites              FavoriteSongs (the hearted songs, immutable) and
                          FavoritesStore (the app's one list, in favorites.json)
   JsonFiles              JSON + atomic file helpers shared by the caches
 
 playback/    the player
-  PlaybackService        MediaSessionService that owns the ExoPlayer; saves and
+  PlaybackService        MediaLibraryService that owns the ExoPlayer; saves and
                          restores the queue, skips unplayable files; the system
                          media controls get playback commands but not the queue,
                          so a huge queue can't stall the UI
@@ -339,6 +348,9 @@ playback/    the player
                          CrossfadeSink (two outputs that can overlap), SoundQueue,
                          CrossfadePlanner (which songs, how long), SoundProcessor
                          (volume leveling and equalizer), ReplayGain, Equalizer
+  browse/                the library for cars and assistants: BrowseTree (folders, songs,
+                         search, what a pick or a spoken request plays), LibraryCallback
+                         (who may see it), ArtworkProvider (covers for the car)
   MediaItems             Track <-> Media3 MediaItem mapping
   PlayerUiState          snapshot of the player for the UI
   PlayerActions          every command the UI can send
@@ -535,6 +547,11 @@ clickable `ListItem`, which sets up eight animations per row.
   real ExoPlayer. `LyricsViewTest`: the line being sung stays in the middle, reading
   ahead, tapping a line, and the button on Now Playing; `AppFlowTest` shows a `.lrc` file
   in the whole app.
+- `BrowseTreeTest`: what a car shows, for a small library and for 3,200 songs, where no
+  list is longer than what Android lets through at once and no song is missing; search,
+  and what spoken requests play. `CarBrowsingTest`: a Media3 browser on the real service
+  browses, plays, shuffles, searches and hears of new favorites; strangers see nothing;
+  covers. `AppFlowTest` plays what the phone's assistant was asked for.
 - `PlaybackFailureMessageTest`: the message about songs that couldn't be played;
   several failures make one message.
 - `DateAddedTest`: songs keep their "date added" across rescans.
@@ -855,11 +872,9 @@ Reported on a phone with a 2000+ song library.
   standard buttons.
   Start here: `PlaybackService` (`setMediaNotificationProvider`) and
   `ManualQueue`, the session's callback.
-- [ ] **Limit which apps can control playback.** Only PBM can edit the queue's
-  sections, but any app can still connect to the exported `PlaybackService` and
-  play, pause or replace the songs (Media3's default).
-  Start here: `ManualQueue.onConnect`; keep the system media controls and
-  Bluetooth working.
+- [x] **Android Auto**: browsing, search and voice requests.
+- [x] **Limit which apps can control playback.** Media3 lets only the system, cars and
+  apps with access to notifications control PBM; others can see what plays, no more.
 
 ### From the code review (December 2026)
 
@@ -1112,3 +1127,9 @@ Each is independent.
     Playing: the lines light up as they are sung. Scroll away and wait, tap a line,
     rotate the phone, and go on to a song without lyrics and back. Also try a song whose
     lyrics are in its tags.
+53. With Android Auto (allow **Unknown sources** first, see Features) or its Desktop Head
+    Unit: open PBM with the app closed on the phone. All four tabs have covers, a long
+    list is split by letter, a song goes on through its album, **Shuffle** and search
+    work, and so does "play <album> on PBM". Heart a song on the phone: it shows up.
+54. Ask the phone's assistant to play an album, an artist and a song "on PBM", also while
+    PBM is closed.

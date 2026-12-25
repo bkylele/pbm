@@ -10,12 +10,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Album
 import com.pbm.player.data.Track
@@ -51,6 +52,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
     private val history = (application as PbmApplication).playbackHistory
     private val favorites = (application as PbmApplication).favorites
+    private val contextName = (application as PbmApplication).playbackContextName
 
     private val _position = MutableStateFlow(0L)
 
@@ -133,6 +135,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             history.visits.collect { visits -> _state.update { it.copy(playbackHistory = visits.rows) } }
         }
         viewModelScope.launch {
+            contextName.collect { name -> _state.update { it.copy(upcomingContextName = name) } }
+        }
+        viewModelScope.launch {
             favorites.state.collect { _state.update { it.copy(isFavorite = isFavorite(it.currentTrackId)) } }
         }
     }
@@ -140,6 +145,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     // region PlayerActions
 
     override fun setPlaybackContextName(name: String) {
+        contextName.value = name
         _state.update { it.copy(upcomingContextName = name) }
     }
 
@@ -158,6 +164,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             it.prepare()
             it.play()
         }
+    }
+
+    /**
+     * Plays what an assistant was asked for; the service looks it up in the library, see
+     * `BrowseTree.playRequestFor`. If there is nothing like it, what was playing stays.
+     */
+    fun playFromSearch(query: String, extras: Bundle?) = withController {
+        val said = MediaItem.RequestMetadata.Builder().setSearchQuery(query).setExtras(extras).build()
+        it.setMediaItem(MediaItem.Builder().setRequestMetadata(said).build())
+        it.prepare()
+        it.play()
     }
 
     override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean) {
@@ -245,6 +262,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun dismissPlayback() {
+        contextName.value = null
         _state.update { it.copy(upcomingContextName = null) }
         withController {
             it.pause()
@@ -356,7 +374,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
             } else old.upcomingArtwork,
             next = queueEntryAt(player, player.nextMediaItemIndex),
             previous = queueEntryAt(player, player.previousMediaItemIndex),
-            upcomingContextName = old.upcomingContextName,
+            upcomingContextName = contextName.value,
             currentTrackId = currentItem?.mediaId,
             currentEntryId = entryId,
             title = metadata.title?.toString(),

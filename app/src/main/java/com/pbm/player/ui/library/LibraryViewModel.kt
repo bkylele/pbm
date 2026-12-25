@@ -74,6 +74,7 @@ class LibraryViewModel(
 
     private val preferences = LibraryPreferences(application)
     private val favorites = (application as PbmApplication).favorites
+    private val sharedLibrary = (application as PbmApplication).library
     private val cache = TrackCache(application)
 
     /**
@@ -271,6 +272,8 @@ class LibraryViewModel(
         val library = libraryMemo.get(Triple(input.tracks, input.artistRules, input.titleSortPrefixes)) {
             MusicLibrary(input.tracks, input.artistRules, input.titleSortPrefixes)
         }
+        // Not while the first songs are being read: others can show the last scan until then.
+        if (input.tracks.isNotEmpty() || !input.isLoading) sharedLibrary.show(library)
         val names = library.artistNames
         val titles = library.titleSortPrefixes
         val songs = songsMemo.get(library to input.songSort) {

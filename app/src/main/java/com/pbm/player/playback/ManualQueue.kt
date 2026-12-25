@@ -109,7 +109,7 @@ internal class ManualQueue(
                 .build()
         }
         if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
-        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
             .add(QueueCommands.add).add(QueueCommands.addAll).add(QueueCommands.move).add(QueueCommands.moveContext)
             .add(QueueCommands.moveHistory).add(QueueCommands.moveToEnd)
             .add(QueueCommands.transfer).add(QueueCommands.queueEntry)
@@ -426,11 +426,30 @@ internal class ManualQueue(
             items[startIndex] = selected.buildUpon().setRequestMetadata(MediaItem.RequestMetadata.EMPTY).build()
             return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, startIndex, startPositionMs))
         }
-        // The current request, if any, has already started playing. Carry the unplayed requests
-        // over to the new context, immediately after the selected song.
+        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(withRequests(mediaItems, startIndex), startIndex, startPositionMs))
+    }
+
+    /**
+     * The current request, if any, has already started playing. Carry the unplayed requests
+     * over to the new context, immediately after the selected song.
+     */
+    private fun withRequests(items: List<MediaItem>, startIndex: Int): List<MediaItem> {
         val pending = pendingIndices().map(player::getMediaItemAt)
-        val items = if (pending.isEmpty()) mediaItems else mediaItems.toMutableList().apply { addAll(startIndex + 1, pending) }
-        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, startIndex, startPositionMs))
+        return if (pending.isEmpty()) items else items.toMutableList().apply { addAll(startIndex + 1, pending) }
+    }
+
+    /**
+     * What the player gets when a list is started from outside the app (a car): the same as when
+     * the app starts it. Shuffled, it begins with any song, and with [clearQueue] nothing else is left.
+     */
+    fun startFrom(items: List<MediaItem>, startIndex: Int, shuffle: Boolean, clearQueue: Boolean): MediaSession.MediaItemsWithStartPosition {
+        val start = if (shuffle) items.indices.random() else startIndex
+        if (shuffle) player.shuffleModeEnabled = true
+        if (shuffle && clearQueue) {
+            historyResetEntryId = items[start].contextEntryId
+            return MediaSession.MediaItemsWithStartPosition(items, start, 0L)
+        }
+        return MediaSession.MediaItemsWithStartPosition(withRequests(items, start), start, 0L)
     }
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {

@@ -1,0 +1,363 @@
+package com.pbm.player.playback.browse
+
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import androidx.annotation.DrawableRes
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaConstants
+import com.pbm.player.R
+import com.pbm.player.data.Album
+import com.pbm.player.data.AlbumSortKey
+import com.pbm.player.data.Artist
+import com.pbm.player.data.ArtistSortKey
+import com.pbm.player.data.FavoriteSongs
+import com.pbm.player.data.MusicLibrary
+import com.pbm.player.data.SongSortKey
+import com.pbm.player.data.SortOrder
+import com.pbm.player.data.Track
+import com.pbm.player.data.key
+import com.pbm.player.data.sectionLabel
+import com.pbm.player.data.sortSongs
+
+/** Songs to play from [startIndex], or in random order. [name] says where they are from. */
+internal data class PlayRequest(val tracks: List<Track>, val startIndex: Int = 0, val shuffle: Boolean = false, val name: String? = null)
+
+/**
+ * The library as a tree of folders and songs, the way a car's screen or an assistant asks for it:
+ * four tabs (favorites, albums, artists, songs), and below them albums, artists and songs.
+ *
+ * No list is longer than [MAX_LIST]: Media3 cuts off what doesn't fit into 256 KB without a word,
+ * and nobody scrolls through 3,000 songs while driving. Longer ones are split by first letter.
+ *
+ * Ids are paths, for example "songs/B" or "album/<id>"; a song's id also says from which list it
+ * is, because that list goes on playing after it: "play:<song>:album/<id>".
+ */
+@OptIn(UnstableApi::class)
+internal class BrowseTree(
+    private val context: Context,
+    private val library: MusicLibrary,
+    private val favorites: FavoriteSongs,
+) {
+    private val songs by lazy {
+        sortSongs(library.tracks, SortOrder(SongSortKey.Title), library.artistNames, library.titleSortPrefixes)
+    }
+    private val hearted by lazy { favorites.among(library.tracks) }
+    private val tracksByKey by lazy { library.tracks.associateBy { it.key } }
+
+    private val songSections by lazy {
+        sections(songs) { sectionLabel(it, SongSortKey.Title, library.artistNames, library.titleSortPrefixes) }
+    }
+    private val albumSections by lazy {
+        sections(library.albums) { sectionLabel(it, AlbumSortKey.Title, library.artistNames, library.titleSortPrefixes) }
+    }
+    private val artistSections by lazy { sections(library.artists) { sectionLabel(it, ArtistSortKey.Name, library.artistNames) } }
+    private val favoriteSections by lazy { sections(hearted) { null } }
+
+    fun track(key: String): Track? = tracksByKey[key]
+
+    /** The entry with this [id] itself, or null if there is none (any more). */
+    fun item(id: String): MediaItem? {
+        if (id == ROOT) return folder(ROOT, context.getString(R.string.app_name))
+        if (id.startsWith(PLAY)) return playRequest(id)?.let { songItem(it.tracks[it.startIndex], id.substringAfter(':').substringAfter(':')) }
+        if (id.startsWith(SHUFFLE)) return shuffleItem(id.removePrefix(SHUFFLE))
+        val path = id.toPath()
+        if (path.size == 1) return tabs().firstOrNull { it.mediaId == id }
+        return when (path[0]) {
+            ALBUM -> library.album(path[1])?.let(::albumItem)
+            ARTIST -> library.artist(path[1])?.let(::artistItem)
+            else -> if (children(id) == null) null else folder(id, path[1])
+        }
+    }
+
+    /** What is in the folder [id], or null if there is no such folder (any more). */
+    fun children(id: String): List<MediaItem>? {
+        if (id == ROOT) return tabs()
+        val path = id.toPath()
+        val section = path.getOrNull(1)
+        return when (path[0]) {
+            FAVORITES -> list(FAVORITES, section, hearted, favoriteSections, shuffle = true) { songItem(it, FAVORITES) }
+            SONGS -> list(SONGS, section, songs, songSections, shuffle = true) { songItem(it, SONGS) }
+            ALBUMS -> list(ALBUMS, section, library.albums, albumSections, shuffle = false, ::albumItem)
+            ARTISTS -> list(ARTISTS, section, library.artists, artistSections, shuffle = false, ::artistItem)
+            ALBUM -> section?.let(library::album)?.let { album -> album.tracks.take(MAX_LIST).map { songItem(it, id, showAlbum = false) } }
+            ARTIST -> section?.let(library::artist)?.let { artist -> listOf(shuffleItem(id)) + artist.albums.take(MAX_LIST).map(::albumItem) }
+            else -> null
+        }
+    }
+
+    /** The songs, albums and artists that match what was typed or said. */
+    fun search(query: String): List<MediaItem> {
+        if (query.isBlank()) return emptyList()
+        val text = query.trim()
+        val artists = library.artists.filter { it.name.has(text) }.take(MAX_FOUND_ARTISTS)
+        val albums = library.albums.filter { it.title.has(text) }.take(MAX_FOUND_ALBUMS)
+        val found = matching(text)
+        return artists.map { artistItem(it, group = R.string.library_tab_artists) } +
+            albums.map { albumItem(it, group = R.string.library_tab_albums) } +
+            found.take(MAX_LIST - artists.size - albums.size)
+                .map { songItem(it, pathOf(SEARCH, text), group = R.string.library_tab_songs) }
+    }
+
+    /** What to play when the entry [id] was picked, or null if it is gone or can't be played. */
+    fun playRequest(id: String): PlayRequest? {
+        val request = when {
+            id.startsWith(SHUFFLE) -> id.removePrefix(SHUFFLE).let { parent -> PlayRequest(tracksIn(parent), shuffle = true, name = nameOf(parent)) }
+            id.startsWith(PLAY) -> {
+                val (key, parent) = id.removePrefix(PLAY).split(':', limit = 2).takeIf { it.size == 2 } ?: return null
+                val tracks = tracksIn(parent)
+                val index = tracks.indexOfFirst { it.key == key }
+                // The song may have left the list, say the favorites, but still be there.
+                if (index >= 0) PlayRequest(tracks, index, name = nameOf(parent)) else PlayRequest(listOfNotNull(track(key)))
+            }
+            else -> PlayRequest(tracksIn(id), name = nameOf(id))
+        }
+        return request.takeIf { it.tracks.isNotEmpty() }
+    }
+
+    /**
+     * What to play for a spoken [query] such as "Abbey Road" or "Yellow by Coldplay". Assistants
+     * that understood more pass the title, album and artist in [extras]. Nothing in particular
+     * ("play some music") is everything in random order. Null when nothing matches.
+     */
+    fun playRequestFor(query: String?, extras: Bundle?): PlayRequest? {
+        val text = query?.trim().orEmpty()
+        val title = extras?.getString(MediaStore.EXTRA_MEDIA_TITLE)
+        val album = extras?.getString(MediaStore.EXTRA_MEDIA_ALBUM)
+        val artist = extras?.getString(MediaStore.EXTRA_MEDIA_ARTIST)
+        if (title != null || album != null || artist != null) {
+            val found = library.albums.asSequence().flatMap { it.tracks }.filter {
+                (title == null || it.title.has(title)) && (album == null || it.album.has(album)) &&
+                    (artist == null || it.artist.has(artist) || it.albumArtist.has(artist))
+            }.sortedByDescending { it.title.equals(title, ignoreCase = true) }.toList()
+            if (found.isNotEmpty()) return PlayRequest(found, shuffle = title == null && album == null)
+        }
+        if (text.isEmpty()) return playRequest(SHUFFLE + SONGS)
+
+        fun String?.isIt() = equals(text, ignoreCase = true)
+        fun play(artist: Artist) = PlayRequest(artist.tracks, shuffle = true, name = artist.name)
+        fun play(album: Album) = PlayRequest(album.tracks, name = album.title)
+        library.artists.firstOrNull { it.name.isIt() }?.let { return play(it) }
+        library.albums.firstOrNull { it.title.isIt() }?.let { return play(it) }
+        songs.filter { it.title.isIt() }.takeIf { it.isNotEmpty() }?.let { return PlayRequest(it) }
+        library.artists.firstOrNull { it.name.has(text) }?.let { return play(it) }
+        library.albums.firstOrNull { it.title.has(text) }?.let { return play(it) }
+        return matching(text).takeIf { it.isNotEmpty() }?.let { PlayRequest(it) }
+    }
+
+    /** Songs with [text] in their title, artist or album, or else those with every one of its words somewhere. */
+    private fun matching(text: String): List<Track> {
+        val whole = songs.filter { it.title.has(text) || it.artist.has(text) || it.album.has(text) }
+        if (whole.isNotEmpty()) return whole.sortedByDescending { it.title.has(text) }
+        val words = text.split(' ').filter { it.isNotBlank() && !it.equals("by", ignoreCase = true) }
+        return if (words.isEmpty()) emptyList() else songs.filter { track ->
+            words.all { track.title.has(it) || track.artist.has(it) || track.album.has(it) }
+        }
+    }
+
+    private fun tracksIn(parent: String): List<Track> {
+        val path = parent.toPath()
+        return when (path[0]) {
+            FAVORITES -> hearted
+            SONGS -> songs
+            ALBUM -> path.getOrNull(1)?.let(library::album)?.tracks.orEmpty()
+            ARTIST -> path.getOrNull(1)?.let(library::artist)?.tracks.orEmpty()
+            SEARCH -> path.getOrNull(1)?.let(::matching).orEmpty()
+            else -> emptyList()
+        }
+    }
+
+    private fun nameOf(parent: String): String? {
+        val path = parent.toPath()
+        return when (path[0]) {
+            FAVORITES -> context.getString(R.string.library_tab_favorites)
+            SONGS -> context.getString(R.string.library_tab_songs)
+            ALBUM -> path.getOrNull(1)?.let(library::album)?.let { it.title ?: context.getString(R.string.library_unknown_album) }
+            ARTIST -> path.getOrNull(1)?.let(library::artist)?.let { it.name ?: context.getString(R.string.library_unknown_artist) }
+            else -> path.getOrNull(1)
+        }
+    }
+
+    // region Lists split by letter
+
+    private class Section(val title: String, val items: IntRange)
+
+    /** Nothing if [items] fit into one list. Otherwise parts by [label], as long as a list may be at most. */
+    private fun <T> sections(items: List<T>, label: (T) -> String?): List<Section> {
+        if (items.size <= MAX_LIST) return emptyList()
+        val sections = ArrayList<Section>()
+        var start = 0
+        while (start < items.size) {
+            val letter = label(items[start])
+            var end = start
+            while (end < items.size && label(items[end]) == letter) end++
+            if (end - start <= MAX_LIST) {
+                sections += Section(letter ?: "${start + 1}–$end", start until end)
+            } else {
+                for (from in start until end step MAX_LIST) {
+                    val to = minOf(from + MAX_LIST, end)
+                    sections += Section(listOfNotNull(letter, "${from - start + 1}–${to - start}").joinToString(" "), from until to)
+                }
+            }
+            start = end
+        }
+        return sections
+    }
+
+    private fun <T> list(
+        tab: String,
+        section: String?,
+        items: List<T>,
+        sections: List<Section>,
+        shuffle: Boolean,
+        item: (T) -> MediaItem,
+    ): List<MediaItem>? {
+        if (section != null) return sections.firstOrNull { it.title == section }?.let { items.slice(it.items).map(item) }
+        val shown = if (sections.isEmpty()) items.map(item) else sections.take(MAX_LIST).map { part ->
+            val size = part.items.last - part.items.first + 1
+            folder(pathOf(tab, part.title), part.title, subtitle = countOf(tab, size), childStyle = childStyle(tab))
+        }
+        return if (shuffle && items.isNotEmpty()) listOf(shuffleItem(tab)) + shown else shown
+    }
+
+    private fun countOf(tab: String, count: Int): String = context.resources.getQuantityString(
+        when (tab) {
+            ALBUMS -> R.plurals.library_album_count
+            ARTISTS -> R.plurals.library_artist_count
+            else -> R.plurals.library_song_count
+        },
+        count, count,
+    )
+
+    // endregion
+
+    // region Entries
+
+    private fun tabs(): List<MediaItem> = listOf(
+        folder(FAVORITES, context.getString(R.string.library_tab_favorites), icon = R.drawable.ic_browse_favorites),
+        folder(ALBUMS, context.getString(R.string.library_tab_albums), icon = R.drawable.ic_browse_albums, childStyle = albumStyle(library.albums.size)),
+        folder(ARTISTS, context.getString(R.string.library_tab_artists), icon = R.drawable.ic_browse_artists),
+        folder(SONGS, context.getString(R.string.library_tab_songs), icon = R.drawable.ic_browse_songs),
+    )
+
+    /** Covers side by side, unless the tab only holds letters. */
+    private fun albumStyle(count: Int) = if (count <= MAX_LIST) MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM else null
+    private fun childStyle(tab: String) = if (tab == ALBUMS) MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM else null
+
+    private fun folder(
+        id: String,
+        title: String,
+        subtitle: String? = null,
+        @DrawableRes icon: Int? = null,
+        childStyle: Int? = null,
+    ) = item(id, title, subtitle, icon?.let(::iconUri), MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, isFolder = true) {
+        if (childStyle != null) putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, childStyle)
+    }
+
+    private fun albumItem(album: Album) = albumItem(album, group = null)
+    private fun albumItem(album: Album, group: Int?) = item(
+        id = pathOf(ALBUM, album.id),
+        title = album.title ?: context.getString(R.string.library_unknown_album),
+        subtitle = if (album.hasVariousArtists) context.getString(R.string.library_various_artists) else album.artist,
+        artwork = artworkUri(album),
+        type = MediaMetadata.MEDIA_TYPE_ALBUM,
+        isFolder = true,
+        group = group,
+    )
+
+    private fun artistItem(artist: Artist) = artistItem(artist, group = null)
+    private fun artistItem(artist: Artist, group: Int?) = item(
+        id = pathOf(ARTIST, artist.id),
+        title = artist.name ?: context.getString(R.string.library_unknown_artist),
+        subtitle = countOf(SONGS, artist.tracks.size),
+        artwork = artist.albums.firstOrNull()?.let(::artworkUri),
+        type = MediaMetadata.MEDIA_TYPE_ARTIST,
+        isFolder = true,
+        group = group,
+    ) { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM) }
+
+    private fun songItem(track: Track, parent: String, showAlbum: Boolean = true, group: Int? = null) = item(
+        id = PLAY + track.key + ":" + parent,
+        title = track.title,
+        subtitle = track.artist ?: context.getString(R.string.library_unknown_artist),
+        artwork = if (showAlbum) ArtworkProvider.uriFor(context, track.key) else null,
+        type = MediaMetadata.MEDIA_TYPE_MUSIC,
+        isFolder = false,
+        group = group,
+    )
+
+    private fun shuffleItem(parent: String) = item(
+        id = SHUFFLE + parent,
+        title = context.getString(R.string.library_shuffle),
+        subtitle = null,
+        artwork = iconUri(R.drawable.ic_browse_shuffle),
+        type = MediaMetadata.MEDIA_TYPE_PLAYLIST,
+        isFolder = false,
+    )
+
+    private fun item(
+        id: String,
+        title: String,
+        subtitle: String?,
+        artwork: Uri?,
+        type: Int,
+        isFolder: Boolean,
+        group: Int? = null,
+        extras: Bundle.() -> Unit = {},
+    ): MediaItem = MediaItem.Builder()
+        .setMediaId(id)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(subtitle)
+                .setSubtitle(subtitle)
+                .setArtworkUri(artwork)
+                .setMediaType(type)
+                .setIsBrowsable(isFolder)
+                .setIsPlayable(!isFolder)
+                .setExtras(
+                    Bundle().apply {
+                        if (group != null) putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, context.getString(group))
+                        extras()
+                    },
+                )
+                .build(),
+        )
+        .build()
+
+    private fun artworkUri(album: Album): Uri? =
+        album.tracks.firstOrNull { it.artwork == album.artwork }?.let { ArtworkProvider.uriFor(context, it.key) }
+
+    private fun iconUri(@DrawableRes icon: Int): Uri =
+        Uri.Builder().scheme(ContentResolver.SCHEME_ANDROID_RESOURCE).authority(context.packageName).appendPath("$icon").build()
+
+    // endregion
+
+    internal companion object {
+        const val ROOT = "root"
+        const val FAVORITES = "favorites"
+        const val ALBUMS = "albums"
+        const val ARTISTS = "artists"
+        const val SONGS = "songs"
+        const val ALBUM = "album"
+        const val ARTIST = "artist"
+        const val SEARCH = "search"
+        const val PLAY = "play:"
+        const val SHUFFLE = "shuffle:"
+        val TABS = listOf(FAVORITES, ALBUMS, ARTISTS, SONGS)
+
+        /** Fits into what Media3 sends at once, with room for long titles. */
+        const val MAX_LIST = 200
+        private const val MAX_FOUND_ARTISTS = 10
+        private const val MAX_FOUND_ALBUMS = 30
+
+        fun pathOf(kind: String, name: String) = kind + "/" + Uri.encode(name)
+        private fun String.toPath() = split('/').map(Uri::decode)
+        private fun String?.has(text: String) = this?.contains(text, ignoreCase = true) == true
+    }
+}
