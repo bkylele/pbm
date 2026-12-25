@@ -56,6 +56,8 @@
     <string name="player_split_larger_queue">Larger queue</string>
 
     <!-- Songs that couldn't be played. The reason follows. -->
+    <string name="search_not_found">PBM didn\'t find “%1$s”</string>
+    <string name="search_no_music">PBM has no songs to play yet</string>
     <string name="playback_failed_song">Couldn\'t play “%1$s”. %2$s</string>
     <plurals name="playback_failed_songs">
         <item quantity="one">Couldn\'t play %1$d song. %2$s</item>

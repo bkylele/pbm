@@ -7,15 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
-import androidx.annotation.OptIn
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.pbm.player.PbmApplication
 import com.pbm.player.playback.PlaybackService
+import com.pbm.player.playback.playOrPause
 import java.util.concurrent.ExecutionException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.MainScope
@@ -60,7 +58,6 @@ class PlayerWidget : AppWidgetProvider() {
         }
     }
 
-    @OptIn(UnstableApi::class)
     private suspend fun press(context: Context, button: Button) {
         val connection = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
         try {
@@ -68,7 +65,7 @@ class PlayerWidget : AppWidgetProvider() {
             // If the service has just started, it is still reading the last queue.
             player.waitUntil { mediaItemCount > 0 }
             when (button) {
-                Button.PlayPause -> Util.handlePlayPauseButtonAction(player)
+                Button.PlayPause -> player.playOrPause()
                 Button.Previous -> player.seekToPrevious()
                 Button.Next -> player.seekToNext()
             }

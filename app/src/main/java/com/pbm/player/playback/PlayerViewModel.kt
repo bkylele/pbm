@@ -52,6 +52,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
     private val history = (application as PbmApplication).playbackHistory
     private val favorites = (application as PbmApplication).favorites
+    private val browsing = (application as PbmApplication).browsing
     private val contextName = (application as PbmApplication).playbackContextName
 
     private val _position = MutableStateFlow(0L)
@@ -63,6 +64,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
      * the whole [PlayerUiState].
      */
     val position: StateFlow<Long> = _position.asStateFlow()
+
+    private val _notFound = MutableStateFlow<String?>(null)
+
+    /** What an assistant was asked for in vain, until the user was told ([notFoundShown]). */
+    val notFound: StateFlow<String?> = _notFound.asStateFlow()
+    private var search: Job? = null
 
     /** Mirrors [PlayerUiState.isPlaying]; separate so the position ticker doesn't subscribe to [state]. */
     private val isPlaying = MutableStateFlow(false)
@@ -168,13 +175,27 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     /**
      * Plays what an assistant was asked for; the service looks it up in the library, see
-     * `BrowseTree.playRequestFor`. If there is nothing like it, what was playing stays.
+     * `BrowseTree.playRequestFor`. If there is nothing like it, the player stays as it is and
+     * [notFound] says so.
      */
-    fun playFromSearch(query: String, extras: Bundle?) = withController {
-        val said = MediaItem.RequestMetadata.Builder().setSearchQuery(query).setExtras(extras).build()
-        it.setMediaItem(MediaItem.Builder().setRequestMetadata(said).build())
-        it.prepare()
-        it.play()
+    fun playFromSearch(query: String, extras: Bundle?) {
+        search?.cancel()
+        search = viewModelScope.launch {
+            // Asked first, because the player would go on with its old queue if the service refused.
+            val found = withContext(Dispatchers.Default) { browsing.tree().playRequestFor(query, extras) != null }
+            _notFound.value = query.takeUnless { found }
+            if (found) withController {
+                val said = MediaItem.RequestMetadata.Builder().setSearchQuery(query).setExtras(extras).build()
+                it.setMediaItem(MediaItem.Builder().setRequestMetadata(said).build())
+                it.prepare()
+                it.play()
+            }
+        }
+    }
+
+    /** The user was told that there is no [query]. */
+    fun notFoundShown(query: String) {
+        _notFound.compareAndSet(query, null)
     }
 
     override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean) {
@@ -270,17 +291,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    override fun togglePlayPause() = withController { player ->
-        if (player.playbackState == Player.STATE_ENDED) {
-            // The queue finished: start it over from the top (like Spotify / YouTube Music)
-            // instead of replaying only the last song.
-            val first = player.currentTimeline.getFirstWindowIndex(player.shuffleModeEnabled)
-            if (first != C.INDEX_UNSET) player.seekTo(first, 0L)
-            player.play()
-        } else {
-            Util.handlePlayPauseButtonAction(player)
-        }
-    }
+    override fun togglePlayPause() = withController { it.playOrPause() }
 
     override fun skipToNext() = withController {
         queueJump = null

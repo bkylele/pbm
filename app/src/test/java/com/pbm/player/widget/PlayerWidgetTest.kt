@@ -146,6 +146,20 @@ class PlayerWidgetTest {
         assertFalse(player.playWhenReady)
     }
 
+    /** Like the app's own button. Android's would only play the last song again. */
+    @Test
+    fun playStartsAFinishedQueueFromTheTop() {
+        val player = start()
+        player.setMediaItems(tracks.map { it.toMediaItem() }, 2, 3_900)
+        player.prepare()
+        player.play()
+        val widget = addWidget()
+        waitUntil { player.playbackState == Player.STATE_ENDED && songOn(widget) == "Song 2" && !saysPlaying(widget) }
+        press(widget, R.id.widget_play)
+        waitUntil { player.isPlaying && saysPlaying(widget) }
+        assertEquals(0, player.currentMediaItemIndex)
+    }
+
     @Test
     fun followsThePlayerAndRemembersTheSongWhenItEnds() {
         val player = start()

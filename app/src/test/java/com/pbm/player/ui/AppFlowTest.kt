@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Bundle
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -45,6 +46,8 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.media3.common.Player
+import androidx.media3.session.MediaSession
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pbm.player.MainActivity
@@ -57,6 +60,7 @@ import com.pbm.player.data.Track
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.playback.toMediaItem
 import com.pbm.player.testing.FakeDocuments
+import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.components.MOTION_MEDIUM
@@ -70,10 +74,14 @@ import com.pbm.player.ui.player.style.PlayerStyle
 import com.pbm.player.ui.player.style.SeekBarStyle
 import com.pbm.player.ui.player.style.SkipAnimation
 import com.pbm.player.ui.settings.SettingsPreferences
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -195,6 +203,69 @@ class AppFlowTest {
     }
 
     @Test
+    fun saysWhenItDoesNotHaveWhatAnAssistantWasAskedFor() {
+        listOf("Alpha.mp3", "Beta.flac").forEach { FakeDocuments.content("music/$it", silentSong(File(app.cacheDir, "$it.wav"))) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
+            val session = service.get().onGetSession(MediaSession.ControllerInfo.createTestOnlyControllerInfo(app.packageName, 1, 1, 0, 0, true, Bundle.EMPTY, true))!!
+            compose.onNodeWithText("Beta").performClick()
+            fun waitForPlayer(condition: Player.() -> Boolean) = compose.waitUntil(TIMEOUT_MS) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+                session.player.condition()
+            }
+            waitForPlayer { isPlaying }
+            session.player.pause()
+            waitForPlayer { !isPlaying }
+            fun say(query: String, extras: Bundle = Bundle()) {
+                val intent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, query).putExtras(extras)
+                scenario.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, intent) }
+            }
+            say("Zebra")
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("PBM didn't find “Zebra”")).fetchSemanticsNodes().isNotEmpty() }
+            assertFalse("what was paused stays paused", session.player.playWhenReady)
+            assertEquals("Beta", session.player.mediaMetadata.title)
+            say("alpha")
+            waitForPlayer { isPlaying && mediaMetadata.title == "Alpha" }
+        }
+    }
+
+    /** A cloud drive can take its time, and Android makes the screen anew when the phone is turned. */
+    @Test
+    fun aBackupRestoredWhileThePhoneIsTurnedIsNotUndone() {
+        val file = Uri.parse("content://cloud/backup.json")
+        val saved = """{"app": "PBM", "version": 1, "settings": {"relative_seeking": true}, "sorting": {"song_sort_reversed": true}}"""
+        val slow = CountDownLatch(1)
+        shadowOf(app.contentResolver).registerInputStream(file, object : ByteArrayInputStream(saved.toByteArray()) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                slow.await(20, TimeUnit.SECONDS)
+                return super.read(b, off, len)
+            }
+        })
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("General").performClick()
+            compose.onNodeWithText("Restore").performClick()
+            compose.waitForIdle()
+            scenario.onActivity { shadowOf(it).receiveResult(shadowOf(it).nextStartedActivityForResult.intent, Activity.RESULT_OK, Intent().setData(file)) }
+            scenario.recreate()
+            slow.countDown()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Restored your settings and 0 favorites")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Playback").performClick()
+            compose.onNodeWithText("Relative seeking").assertIsOn()
+            // Changing another setting must not bring the old ones back.
+            compose.onNodeWithText("Keep playing after closing the app").performClick()
+            assertTrue(SettingsPreferences(app).read().run { relativeSeeking && keepPlayingWhenClosed })
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("Beta")).fetchSemanticsNodes().isNotEmpty() }
+            fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+            assertTrue("the songs are sorted anew", top("Beta") < top("Alpha"))
+        }
+    }
+
+    @Test
     fun browsePlayExpandAndCollapse() {
         ActivityScenario.launch(MainActivity::class.java).use {
             // The saved folder is scanned on launch.
@@ -258,6 +329,9 @@ class AppFlowTest {
     fun draggingTheMiniPlayerRevealsTheSongsBehindIt() {
         val songs = List(30) { "Song ${(it + 1).toString().padStart(2, '0')}.mp3" to "audio/mpeg" }
         FakeDocuments.dir("music", "My Music", *songs.toTypedArray())
+        // Songs that play, or a message about ones that don't would cover the picture.
+        val song = silentSong(File(app.cacheDir, "long.wav"), durationSeconds = 240)
+        songs.forEach { (name, _) -> FakeDocuments.content("music/$name", song) }
         ActivityScenario.launch(MainActivity::class.java).use {
             waitForText("30 songs")
             val inMiniPlayer = hasTestTag(MINI_PLAYER_TAG) or hasAnyAncestor(hasTestTag(MINI_PLAYER_TAG))

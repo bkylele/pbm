@@ -39,7 +39,7 @@ class GeneralSettingsTest {
     @Config(fontScale = 2f, qualifiers = "w320dp-h640dp")
     fun backupsAreOfferedOnASmallScreenWithLargeText() {
         val pressed = mutableListOf<String>()
-        compose.setContent { PbmTheme { GeneralSettingsScreen("Music", {}, {}, { pressed += "save" }, { pressed += "restore" }) } }
+        compose.setContent { PbmTheme { GeneralSettingsScreen("Music", {}, {}, onSaveBackup = { pressed += "save" }, onRestoreBackup = { pressed += "restore" }) } }
         compose.onNodeWithText("Save to file").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Restore").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(listOf("save", "restore"), pressed)

@@ -84,9 +84,9 @@ fun GeneralSettingsScreen(
     folderName: String?,
     onChooseFolder: () -> Unit,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     onSaveBackup: () -> Unit = {},
     onRestoreBackup: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     SettingsPage(stringResource(R.string.settings_general), onBack, modifier) {
         LazyColumn {

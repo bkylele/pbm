@@ -102,6 +102,7 @@ import com.pbm.player.ui.player.rememberPlayerSplitState
 import com.pbm.player.ui.player.tabletopFoldBounds
 import com.pbm.player.ui.settings.AppearanceSettingsScreen
 import com.pbm.player.ui.settings.Backup
+import com.pbm.player.ui.settings.BackupViewModel
 import com.pbm.player.ui.settings.EqualizerScreen
 import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.GestureSettingsScreen
@@ -114,6 +115,7 @@ import com.pbm.player.ui.settings.SoundSettingsScreen
 import com.pbm.player.ui.settings.previewCovers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** Navigation destinations. Extension point: new screens (settings, genres, ...) get a route here. */
@@ -154,6 +156,7 @@ fun MusicApp(
     libraryViewModel: LibraryViewModel = viewModel(factory = LibraryViewModel.Factory),
     playerViewModel: PlayerViewModel = viewModel(factory = PlayerViewModel.Factory),
     crashReportsViewModel: CrashReportsViewModel = viewModel(factory = CrashReportsViewModel.Factory),
+    backupViewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory),
     navController: NavHostController = rememberNavController(),
     /** What swipes and taps on the player do. Extension point: a settings screen supplies these. */
     playerGestures: PlayerGestures? = null,
@@ -241,6 +244,27 @@ fun MusicApp(
             }
         }
     }
+    LaunchedEffect(playerViewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            playerViewModel.notFound.filterNotNull().collect { query ->
+                playerViewModel.notFoundShown(query)
+                val message = if (query.isBlank()) resources.getString(R.string.search_no_music) else resources.getString(R.string.search_not_found, query)
+                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
+            }
+        }
+    }
+    LaunchedEffect(backupViewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            backupViewModel.result.filterNotNull().collect { result ->
+                backupViewModel.handled(result)
+                if (result is Backup.Restored) {
+                    settings = settingsPreferences.read()
+                    libraryViewModel.reloadSorting()
+                }
+                snackbarHostState.showSnackbar(result.message(resources))
+            }
+        }
+    }
     LaunchedEffect(hasTrack) {
         if (!hasTrack) {
             delay(EMPTY_NOW_PLAYING_GRACE_MS)
@@ -254,15 +278,10 @@ fun MusicApp(
         uri?.let(libraryViewModel::onFolderSelected)
     }
     val backupSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME_TYPE)) { file ->
-        if (file != null) snackbarScope.launch { snackbarHostState.showSnackbar(Backup.save(context, file).message(resources)) }
+        file?.let(backupViewModel::save)
     }
     val backupReader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
-        if (file != null) snackbarScope.launch {
-            val result = Backup.restore(context, file)
-            settings = settingsPreferences.read()
-            libraryViewModel.reloadSorting()
-            snackbarHostState.showSnackbar(result.message(resources))
-        }
+        file?.let(backupViewModel::restore)
     }
     val openNowPlaying = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } }
     val openAlbum = { album: Album -> navController.navigate(Routes.album(album.id)) }
