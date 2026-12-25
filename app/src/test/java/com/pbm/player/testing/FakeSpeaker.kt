@@ -30,6 +30,12 @@ internal class FakeSpeaker {
     /** The next this many writes fail. */
     @Volatile var failingWrites = 0
 
+    /** The next this many writes fail that happen only because a song's sound is complete. */
+    @Volatile var failingLastWrites = 0
+
+    /** Sound of this kind is refused, although the speaker said it could play it. */
+    @Volatile var refusedSampleRate = 0
+
     /** Brings what was heard up to date with the clock. */
     @Synchronized
     fun update() = outputs.forEach { it.update() }
@@ -45,17 +51,20 @@ internal class FakeSpeaker {
                 FormatSupport.UNSUPPORTED
             }
 
-        override fun getOutputConfig(formatConfig: FormatConfig): OutputConfig = OutputConfig.Builder()
-            .setEncoding(formatConfig.format.pcmEncoding)
-            .setSampleRate(formatConfig.format.sampleRate)
-            .setChannelMask(Util.getAudioTrackChannelConfig(formatConfig.format.channelCount))
-            .setBufferSize(
-                formatConfig.format.sampleRate / 2 *
-                    Util.getPcmFrameSize(formatConfig.format.pcmEncoding, formatConfig.format.channelCount),
-            )
-            .setAudioAttributes(formatConfig.audioAttributes)
-            .setAudioSessionId(formatConfig.audioSessionId)
-            .build()
+        override fun getOutputConfig(formatConfig: FormatConfig): OutputConfig {
+            if (formatConfig.format.sampleRate == refusedSampleRate) throw AudioOutputProvider.ConfigurationException("refused")
+            return OutputConfig.Builder()
+                .setEncoding(formatConfig.format.pcmEncoding)
+                .setSampleRate(formatConfig.format.sampleRate)
+                .setChannelMask(Util.getAudioTrackChannelConfig(formatConfig.format.channelCount))
+                .setBufferSize(
+                    formatConfig.format.sampleRate / 2 *
+                        Util.getPcmFrameSize(formatConfig.format.pcmEncoding, formatConfig.format.channelCount),
+                )
+                .setAudioAttributes(formatConfig.audioAttributes)
+                .setAudioSessionId(formatConfig.audioSessionId)
+                .build()
+        }
 
         override fun getAudioOutput(config: OutputConfig): AudioOutput = synchronized(this@FakeSpeaker) {
             if (outputs.count { it.isOpen } >= maxOpen) throw AudioOutputProvider.InitializationException()
@@ -116,17 +125,19 @@ internal class FakeSpeaker {
             action()
         }
 
+        // Like Android's: what was stopped plays its rest, and neither starts nor pauses any more.
         override fun play() = locked {
-            isPlaying = true
+            if (!isStopped) isPlaying = true
             listeners.toList()
         }.forEach { it.onPositionAdvancing(System.currentTimeMillis()) }
 
-        override fun pause() = locked { isPlaying = false }
+        override fun pause() = locked { if (!isStopped) isPlaying = false }
 
         override fun write(buffer: ByteBuffer, encodedAccessUnitCount: Int, presentationTimeUs: Long): Boolean = locked {
             check(isOpen && !isStopped)
-            if (failingWrites > 0) {
-                failingWrites--
+            val isLast = failingLastWrites > 0 && Throwable().stackTrace.any { it.methodName == "playToEndOfStream" }
+            if (failingWrites > 0 || isLast) {
+                if (isLast) failingLastWrites-- else failingWrites--
                 throw AudioOutput.WriteException(/* errorCode = */ -6, /* isRecoverable = */ true)
             }
             val room = config.bufferSize - (writtenFrames - heardFrames) * 2 * channels

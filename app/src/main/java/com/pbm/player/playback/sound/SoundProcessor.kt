@@ -27,8 +27,13 @@ internal class SoundProcessor(private val controls: SoundControls) : BaseAudioPr
     private var factor = 1f
     private var startsFresh = true
 
+    /** The equalizer, null when it is off or changes nothing. */
     private var filter: EqualizerFilter? = null
     private var filterSettings: EqualizerSettings? = null
+
+    /** What [filter] was before the settings changed, and how much of the way to it is left (1 to 0). */
+    private var formerFilter: EqualizerFilter? = null
+    private var formerShare = 0f
 
     /** Announces a song before its sound arrives. The gain changes exactly where the song starts. */
     fun expect(periodUid: Any, gain: ReplayGain?) {
@@ -47,7 +52,11 @@ internal class SoundProcessor(private val controls: SoundControls) : BaseAudioPr
         replayGain = next
         // A new sample rate needs new filters; the same one keeps them, so songs join smoothly.
         val current = filter
-        if (current != null && !current.fits(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)) filterSettings = null
+        if (current != null && !current.fits(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)) {
+            filter = null
+            filterSettings = null
+        }
+        if (filterSettings == null) formerShare = 0f
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -55,25 +64,32 @@ internal class SoundProcessor(private val controls: SoundControls) : BaseAudioPr
         if (bytes == 0) return
         val settings = controls.settings
         val target = replayGain.factor(settings.leveling)
+        updateFilter(settings.equalizer)
         if (startsFresh) factor = target
         startsFresh = false
-        updateFilter(settings.equalizer)
 
         val output = replaceOutputBuffer(bytes)
         val filter = filter
-        if (filter == null && factor == 1f && target == 1f) {
+        if (filter == null && formerShare == 0f && factor == 1f && target == 1f) {
             output.put(inputBuffer)
         } else {
             val channels = inputAudioFormat.channelCount
             val frames = bytes / (2 * channels)
             val step = (target - factor) / frames
+            val former = formerFilter
+            val shareStep = 1f / (inputAudioFormat.sampleRate * BLEND_SECONDS)
             repeat(frames) {
                 factor += step
                 for (channel in 0 until channels) {
-                    var sample = inputBuffer.short * factor
-                    if (filter != null) sample = filter.process(sample, channel)
+                    val original = inputBuffer.short * factor
+                    var sample = if (filter != null) filter.process(original, channel) else original
+                    if (formerShare > 0f) {
+                        val before = if (former != null) former.process(original, channel) else original
+                        sample += (before - sample) * formerShare
+                    }
                     output.putShort(sample.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
                 }
+                formerShare = maxOf(0f, formerShare - shareStep)
             }
             factor = target
         }
@@ -81,7 +97,13 @@ internal class SoundProcessor(private val controls: SoundControls) : BaseAudioPr
     }
 
     private fun updateFilter(settings: EqualizerSettings) {
-        if (settings == filterSettings) return
+        // One change at a time: while a slider moves, the next one follows when this one is done.
+        if (settings == filterSettings || formerShare > 0f) return
+        // A new filter starts out silent and may be louder or quieter. In the middle of a song,
+        // switching to it at once would click.
+        val isMidSong = filterSettings != null && !startsFresh
+        formerFilter = filter
+        formerShare = if (isMidSong) 1f else 0f
         filterSettings = settings
         filter = if (settings.isFlat) null else {
             EqualizerFilter(settings.gainsDb, inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
@@ -94,10 +116,15 @@ internal class SoundProcessor(private val controls: SoundControls) : BaseAudioPr
         startsFresh = true
         filter = null
         filterSettings = null
+        formerFilter = null
+        formerShare = 0f
     }
 
     private companion object {
         val NO_GAIN = ReplayGain()
+
+        /** How long a change of the equalizer takes. */
+        const val BLEND_SECONDS = 0.05f
 
         /** The one that plays, the next one, and one to spare. */
         const val REMEMBERED_SONGS = 4

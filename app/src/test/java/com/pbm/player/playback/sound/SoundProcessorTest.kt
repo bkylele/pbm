@@ -85,6 +85,25 @@ class SoundProcessorTest {
     }
 
     @Test
+    fun movingASliderOfTheEqualizerDoesNotClick() {
+        fun bass(db: Float) = SoundSettings(equalizer = EqualizerSettings(true, listOf(db, db, db) + List(7) { 0f }))
+        val samples = tone(100, 10_000, 44_100)
+        fun largestStep(heard: List<Short>) = heard.zipWithNext().maxOf { (a, b) -> abs(b - a) }
+
+        controls.settings = bass(0f)
+        startSong("a")
+        val steps = samples.chunked(1_000).mapIndexed { index, part ->
+            // On, up and down in steps of 1 dB, and off in the end.
+            controls.settings = if (index > 40) SoundSettings() else bass(12f - abs(index - 20) * 0.6f)
+            play(part)
+        }.flatten()
+        assertEquals(samples.size, steps.size)
+        // A 100 Hz tone this loud moves by 142 from one sample to the next, and is never louder than before.
+        assertTrue("a step of ${largestStep(steps)}", largestStep(steps) <= 160)
+        assertEquals("back to the original", samples.takeLast(100), steps.takeLast(100))
+    }
+
+    @Test
     fun turningEverythingUpNeverDistorts() {
         for (preset in EqualizerPreset.entries.map { it.gainsDb } + listOf(List(10) { 12f })) {
             val filter = EqualizerFilter(preset, 44_100, 1)

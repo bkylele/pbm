@@ -17,9 +17,27 @@ internal class SoundQueue {
     class Offset(val offsetUs: Long) : Entry
     data object Discontinuity : Entry
     class Configure(val config: AudioSink.AudioSinkConfig) : Entry
-    class Sound(val timeUs: Long, val data: ByteBuffer) : Entry {
+    class Sound(val timeUs: Long, val data: ByteBuffer, private val frameBytes: Int) : Entry {
         /** When the sound in [data] ends. */
         var endUs = timeUs
+
+        /** What to play next: a short part of [data], the same one until it has been read. */
+        var slice: ByteBuffer = EMPTY
+            private set
+        var sliceTimeUs = timeUs
+            private set
+
+        /** Goes on to the next [slice]. False if there is none. */
+        fun nextSlice(): Boolean {
+            if (!data.hasRemaining()) return false
+            val bytes = data.limit()
+            val durationUs = (endUs - timeUs).coerceAtLeast(1)
+            val size = (bytes * SLICE_US / durationUs / frameBytes * frameBytes).coerceIn(frameBytes.toLong(), data.remaining().toLong()).toInt()
+            sliceTimeUs = timeUs + durationUs * data.position() / bytes
+            slice = data.duplicate().order(data.order()).apply { limit(position() + size) }
+            data.position(data.position() + size)
+            return true
+        }
     }
 
     private val entries = ArrayDeque<Entry>()
@@ -50,7 +68,7 @@ internal class SoundQueue {
     }
 
     /** Copies [sound] and marks it as read. Short pieces that follow one another are put together. */
-    fun addSound(sound: ByteBuffer, timeUs: Long, durationUs: Long) {
+    fun addSound(sound: ByteBuffer, timeUs: Long, durationUs: Long, frameBytes: Int) {
         val size = sound.remaining()
         var target = open
         // The one being read now must not change any more.
@@ -59,7 +77,7 @@ internal class SoundQueue {
         ) {
             val data = ByteBuffer.allocateDirect(maxOf(size, PIECE_BYTES)).order(ByteOrder.LITTLE_ENDIAN)
             data.limit(0)
-            target = Sound(timeUs, data)
+            target = Sound(timeUs, data, frameBytes)
             entries.addLast(target)
             bytes += data.capacity()
             open = target
@@ -85,7 +103,14 @@ internal class SoundQueue {
     }
 
     private companion object {
+        val EMPTY: ByteBuffer = ByteBuffer.allocateDirect(0)
         const val PIECE_BYTES = 64 * 1024
+
+        /**
+         * Media3's audio sink takes a whole buffer as soon as it has room for some of it, and plays
+         * the rest only when the next one comes. If that takes long, no more than this is missing.
+         */
+        const val SLICE_US = 50_000L
 
         /** Far below what Media3 takes for a real gap in the sound (200 ms). */
         const val MAX_GAP_US = 20_000L

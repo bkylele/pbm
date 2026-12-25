@@ -346,7 +346,8 @@ playback/    the player
   CurrentFirstShuffleOrder  shuffle order that starts at the chosen song
   sound/                 what happens to the sound between ExoPlayer and the phone:
                          CrossfadeSink (two outputs that can overlap), SoundQueue,
-                         CrossfadePlanner (which songs, how long), SoundProcessor
+                         CrossfadePlanner (which songs, how long), PatientAudioRenderer
+                         (a broken next song doesn't cut the current one), SoundProcessor
                          (volume leveling and equalizer), ReplayGain, Equalizer
   browse/                the library for cars and assistants: BrowseTree (folders, songs,
                          search, what a pick or a spoken request plays), LibraryCallback
@@ -478,6 +479,12 @@ to phone and some can't be used at all. It lowers everything by the strongest bo
 nothing is cut off. Both voices share one audio session, so an outside equalizer hears
 both songs of a crossfade.
 
+Because the next song is opened many seconds early, `PatientAudioRenderer` (Media3's
+audio decoding with one addition) keeps a file that can't be decoded to itself until the
+current song has been heard to its end. Known limit: if you change what plays next in the
+last 30 seconds before a crossfade of 9 seconds or more, the current song may jump ahead
+by up to 3 seconds.
+
 Player styles are drawn, not composed. A `SkipAnimation` is a function from one
 number, a cover's distance from the page being shown, to its `CoverPose` (place,
 turn, size, shade, depth). The finger, a spring or a fling moves that number, so
@@ -538,7 +545,8 @@ clickable `ListItem`, which sets up eight animations per row.
   (`FakeSpeaker`) that records every sample, when it was heard and how loud. Every
   crossfade is as long as set and loses nothing, album pairs and crossfade "off" are
   gapless to the sample, and pausing, jumping, skipping, queue changes, short songs,
-  different sample rates and a failing sound output all work in the middle of one.
+  different sample rates and a failing sound output all work in the middle of one. It also gets files that can't be
+  decoded, are damaged or have hardly any sound, and an output that breaks.
 - `CrossfadePlanTest`: which songs continue an album. `ReplayGainTest`,
   `SoundProcessorTest`: reading the gains of every file type, and what leveling and
   the equalizer do to the sound. `SoundSettingsTest`: the settings pages.

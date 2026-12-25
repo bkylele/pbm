@@ -76,7 +76,7 @@ internal class CrossfadeSink(
     private var aheadUs = 0L
     private var lastPositionUs = C.TIME_UNSET
 
-    private var failure: Exception? = null
+    private var failure: AudioSink.WriteException? = null
 
     /** The voice that gets the sound ExoPlayer decodes now. */
     private val writer: Voice get() = incoming ?: playing
@@ -119,7 +119,11 @@ internal class CrossfadeSink(
         }
         work()
         if (arriving != null) {
-            settleArrival()
+            try {
+                settleArrival()
+            } catch (e: AudioSink.ConfigurationException) {
+                throw e.asWriteException() // Not expected here by ExoPlayer.
+            }
             if (arriving != null) return false
         }
         val voice = writer
@@ -170,47 +174,82 @@ internal class CrossfadeSink(
     }
 
     override fun playToEndOfStream() {
+        failure?.let {
+            failure = null
+            throw it
+        }
         work()
-        arriving?.let(::appendArrival)
+        try {
+            arriving?.let(::appendArrival)
+        } catch (e: AudioSink.ConfigurationException) {
+            throw e.asWriteException()
+        }
         writer.finish()
+        // One that still waits for its crossfade has to start before it can end.
+        if (incoming == null) playing.pump()
+    }
+
+    /**
+     * Whether the sound that has arrived can still be heard, although no more will come because
+     * the decoder failed. A song that waits for its crossfade doesn't get to it any more: the one
+     * before it plays to its end.
+     */
+    fun playsOnWithoutDecoder(): Boolean {
+        arriving = null
+        incoming?.reset()
+        incoming = null
+        playing.finish()
+        work()
+        return failure == null && !playing.isSilent
     }
 
     // What has to happen all the time.
 
     /** Moves queued sound along, and starts, advances and ends crossfades. */
     private fun work() {
-        try {
-            playing.pump()
-        } catch (e: Exception) {
-            if (e !is AudioSink.WriteException && e !is AudioSink.InitializationException) throw e
-            playing.recover(e)
-        }
-        outgoing?.let {
-            try {
-                it.pump()
-            } catch (e: Exception) {
-                if (e !is AudioSink.WriteException && e !is AudioSink.InitializationException) throw e
-                endOutgoing() // Only the rest of a song that is fading out.
-            }
-        }
+        playing.pumpOr { playing.recover(it) }
+        outgoing?.let { voice -> voice.pumpOr { endOutgoing() } } // Only the rest of a song that is fading out.
         startCrossfadeIfDue()
-        if (fadeUs > 0) crossfade()
+        crossfade()
+    }
+
+    /** ExoPlayer expects exceptions only from some calls. From others they would end the app. */
+    private inline fun Voice.pumpOr(onFailure: (AudioSink.WriteException) -> Unit) {
+        try {
+            pump()
+        } catch (e: AudioSink.WriteException) {
+            onFailure(e)
+        } catch (e: AudioSink.InitializationException) {
+            onFailure(AudioSink.WriteException(e.audioTrackState, e.format, e.isRecoverable).apply { initCause(e) })
+        } catch (e: AudioSink.ConfigurationException) {
+            onFailure(e.asWriteException())
+        }
     }
 
     private fun startCrossfadeIfDue() {
         val next = incoming ?: return
-        if (!next.isPrepared) return
+        if (!next.isHeld) return
         // Nothing can follow in this voice any more, so its last bit of sound may be played.
         playing.finish()
+        playing.pumpOr { playing.recover(it) }
+        // A song with hardly any sound never fills the buffer. It starts at the latest when nothing else is heard.
+        if (!next.isPrepared && !playing.isSilent) return
         val remainingUs = playing.remainingUs()
         if (remainingUs > plannedFadeUs) return
         outgoing = playing
         playing = next
         incoming = null
-        fadeStartUs = next.startUs
-        fadeUs = remainingUs.coerceAtLeast(1)
         aheadUs = 0
         lastPositionUs = C.TIME_UNSET
+        if (remainingUs < SHORTEST_FADE_US) {
+            // The song was over before the next one was ready. Fading that in would swallow its
+            // first sound, because a new volume is heard earlier than the sound that is written.
+            fadeUs = 0
+            next.sink.setVolume(volume)
+        } else {
+            fadeStartUs = next.startUs
+            fadeUs = remainingUs
+        }
         crossfade()
         if (isPlaying) next.sink.play()
         listener?.onPositionDiscontinuity()
@@ -218,6 +257,10 @@ internal class CrossfadeSink(
 
     /** Sets the volumes so that both songs together stay equally loud. */
     private fun crossfade() {
+        if (fadeUs == 0L) {
+            if (outgoing?.isSilent == true) endOutgoing()
+            return
+        }
         val position = playing.sink.getCurrentPositionUs(false)
         val progress = if (position == AudioSink.CURRENT_POSITION_NOT_SET) 0f else {
             ((position - fadeStartUs) / fadeUs.toFloat()).coerceIn(0f, 1f)
@@ -292,7 +335,7 @@ internal class CrossfadeSink(
 
     override fun getAudioTrackBufferSizeUs(): Long =
         // Unknown means that ExoPlayer keeps calling every 10 ms instead of when the buffer runs low.
-        if (playing.queue.isEmpty() && arriving == null && incoming == null && fadeUs == 0L) playing.sink.audioTrackBufferSizeUs else C.TIME_UNSET
+        if (playing.queue.isEmpty() && arriving == null && incoming == null && outgoing == null) playing.sink.audioTrackBufferSizeUs else C.TIME_UNSET
 
     // Starting, stopping and starting over.
 
@@ -313,8 +356,12 @@ internal class CrossfadeSink(
         playing = target
         clearCrossfade()
         other.reset()
-        target.flush()
-        if (arrival != null) target.append(arrival)
+        try {
+            target.flush()
+            if (arrival != null) target.append(arrival)
+        } catch (e: AudioSink.ConfigurationException) {
+            failure = e.asWriteException()
+        }
         target.sink.setVolume(volume)
         if (isPlaying) target.sink.play()
     }
@@ -342,7 +389,9 @@ internal class CrossfadeSink(
 
     override fun setVolume(volume: Float) {
         this.volume = volume
-        if (fadeUs > 0) crossfade() else playing.sink.setVolume(volume)
+        if (fadeUs > 0) return crossfade()
+        playing.sink.setVolume(volume)
+        outgoing?.sink?.setVolume(volume)
     }
 
     override fun setListener(listener: AudioSink.Listener) {
@@ -420,9 +469,13 @@ internal class CrossfadeSink(
         private var isFull = false
         private var hasFailed = false
 
+        /** Whether [sink] has begun to take the first slice of the queue. */
+        private var isSliceHeld = false
+
         /** Whether [sink] holds sound. */
         val isHeld: Boolean get() = sink.hasPendingData()
-        val isPrepared: Boolean get() = isHeld && (isFull || isFinished)
+        // If the song after it is there already, this one is so short that all of it fits.
+        val isPrepared: Boolean get() = isHeld && (isFull || isFinished || arriving != null)
         val isSilent: Boolean get() = queue.isEmpty() && !sink.hasPendingData()
 
         fun remainingUs(): Long {
@@ -468,14 +521,13 @@ internal class CrossfadeSink(
         }
 
         fun write(buffer: ByteBuffer, timeUs: Long, accessUnits: Int): Boolean {
-            val durationUs = config?.format?.takeIf { it.isPcm }?.let { format ->
-                val frames = buffer.remaining() / Util.getPcmFrameSize(format.pcmEncoding, format.channelCount)
-                frames * C.MICROS_PER_SECOND / format.sampleRate
-            } ?: 0
+            val format = config?.format?.takeIf { it.isPcm }
+            val frameBytes = format?.let { Util.getPcmFrameSize(it.pcmEncoding, it.channelCount) } ?: 1
+            val durationUs = if (format == null) 0 else buffer.remaining() / frameBytes * C.MICROS_PER_SECOND / format.sampleRate
             if (halfTaken == null && isNearCrossfade(timeUs)) {
                 if (tickBudgetUs <= 0 || queue.bytes > MAX_QUEUED_BYTES) return false
                 tickBudgetUs -= durationUs
-                queue.addSound(buffer, timeUs, durationUs)
+                queue.addSound(buffer, timeUs, durationUs, frameBytes)
                 received(timeUs, durationUs)
                 return true
             }
@@ -504,8 +556,10 @@ internal class CrossfadeSink(
         fun pump() {
             while (!queue.isEmpty()) {
                 when (val entry = queue.first()) {
-                    is SoundQueue.Sound -> {
-                        if (!sink.handleBuffer(entry.data, entry.timeUs, 1)) return
+                    is SoundQueue.Sound -> while (entry.slice.hasRemaining() || isSliceHeld || entry.nextSlice()) {
+                        isSliceHeld = true
+                        if (!sink.handleBuffer(entry.slice, entry.sliceTimeUs, 1)) return
+                        isSliceHeld = false
                         hasFailed = false
                     }
                     else -> apply(entry)
@@ -516,20 +570,21 @@ internal class CrossfadeSink(
         }
 
         /** The sound output broke while queued sound was played. It gets a second chance. */
-        fun recover(e: Exception) {
-            if (!hasFailed) {
+        fun recover(e: AudioSink.WriteException) {
+            if (!hasFailed && e.cause !is AudioSink.ConfigurationException) {
                 hasFailed = true
                 sink.flush()
                 return
             }
-            queue.clear().forEach(::apply)
+            queue.clear() // ExoPlayer starts over anyway.
+            isSliceHeld = false
             sink.flush()
             failure = e // ExoPlayer hears about it with the next sound.
         }
 
+        /** Everything has arrived. [pump] tells [sink] when that has got it all. */
         fun finish() {
             isFinished = true
-            if (queue.isEmpty()) sink.playToEndOfStream()
         }
 
         fun flush() {
@@ -553,6 +608,7 @@ internal class CrossfadeSink(
             halfTaken = null
             isFull = false
             hasFailed = false
+            isSliceHeld = false
         }
 
         /** Tells ExoPlayer about this voice, as far as it is the one ExoPlayer knows about. */
@@ -597,6 +653,8 @@ internal class CrossfadeSink(
     private companion object {
         val AudioSink.AudioSinkConfig.uid: Any? get() = mediaPeriodId?.periodUid
         val Format.isPcm: Boolean get() = sampleMimeType == MimeTypes.AUDIO_RAW
+        fun AudioSink.ConfigurationException.asWriteException() =
+            AudioSink.WriteException(/* errorCode = */ 0, format, /* isRecoverable = */ false).also { it.initCause(this) }
 
         /** Queueing begins this long before a crossfade, plus a quarter of its length. */
         const val MIN_LEAD_US = 3_000_000L
@@ -608,6 +666,9 @@ internal class CrossfadeSink(
 
         /** A song without a plan is appended to the last one when so little of that is left. */
         const val UNDECIDED_UNTIL_US = 300_000L
+
+        /** Sound is heard up to this long after it was written, longer over Bluetooth. */
+        const val SHORTEST_FADE_US = 250_000L
 
         /** See [reported]. ExoPlayer's limit is 10 s, and the next song needs a moment to get ready. */
         const val MAX_FADE_WITHOUT_AHEAD_US = 8_800_000L

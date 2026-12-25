@@ -10,10 +10,15 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import com.pbm.player.data.Track
 import com.pbm.player.playback.toMediaItem
+import com.pbm.player.testing.FakeDecoder
 import com.pbm.player.testing.FakeSpeaker
 import com.pbm.player.testing.FakeSpeaker.Output
+import com.pbm.player.testing.anyDecoder
+import com.pbm.player.testing.decodedSamples
+import com.pbm.player.testing.encodedSong
 import com.pbm.player.testing.numberedSamples
 import com.pbm.player.testing.numberedSong
 import java.io.File
@@ -45,9 +50,11 @@ class CrossfadePlaybackTest {
     private val context: Context = RuntimeEnvironment.getApplication()
     private val speaker = FakeSpeaker()
     private val controls = SoundControls()
+    private var decoders = FakeDecoder.Factory()
     private val player = ExoPlayer.Builder(context, object : SoundRenderersFactory(context, controls) {
         override fun voiceBuilder(context: Context) = DefaultAudioSink.Builder(context).setAudioOutputProvider(speaker.provider())
-    }).setLoadControl(CrossfadeLoadControl(controls)).build()
+        override fun getCodecAdapterFactory() = MediaCodecAdapter.Factory { decoders.createAdapter(it) }
+    }.setMediaCodecSelector(anyDecoder)).setLoadControl(CrossfadeLoadControl(controls)).build()
     private val planner = CrossfadePlanner(player, controls).also(player::addListener)
 
     /** How often a step had to wait for a file so far. */
@@ -83,6 +90,12 @@ class CrossfadePlaybackTest {
             albumArtist = "Artist", trackNumber = track, path = "$number.wav").toMediaItem()
     }
 
+    /** Like [song], but it needs a decoder. */
+    private fun encodedSong(number: Int, seconds: Int): MediaItem = Track(
+        "song$number", Uri.fromFile(encodedSong(File(folder.root, "$number.wav"), seconds)), "Song $number", "Artist", "Album $number", seconds * 1_000L,
+        albumArtist = "Artist", path = "$number.wav",
+    ).toMediaItem()
+
     private fun start(vararg songs: MediaItem) {
         player.setMediaItems(songs.toList())
         player.prepare()
@@ -114,7 +127,7 @@ class CrossfadePlaybackTest {
             if (condition()) return
             step()
         }
-        throw AssertionError("not reached; at ${player.currentMediaItemIndex}: ${player.currentPosition}, errors $errors")
+        throw AssertionError("not reached; at ${player.currentMediaItemIndex}: ${player.currentPosition}, errors $errors", errors.firstOrNull())
     }
 
     private fun runToEnd() = runUntil { player.playbackState == Player.STATE_ENDED }
@@ -426,6 +439,136 @@ class CrossfadePlaybackTest {
         start(song(1, 20), gone)
         runUntil { errors.isNotEmpty() }
         assertEverySampleHeard(speaker.outputs.single(), 1 to 20)
+        assertEquals(1, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun encodedSongsCrossfadeToo() {
+        crossfade(5)
+        start(encodedSong(1, 20), encodedSong(2, 20))
+        runToEnd()
+        val (first, second) = speaker.outputs
+        assertHeard(decodedSamples(20 * 8_000), first)
+        assertHeard(decodedSamples(20 * 8_000), second)
+        assertEquals(5_000.0, overlapMs(first, second).toDouble(), 60.0)
+    }
+
+    @Test
+    fun aNextSongThatCannotBeDecodedDoesNotCutTheCurrentOne() {
+        crossfade(12)
+        decoders = FakeDecoder.Factory(opens = false)
+        start(song(1, 40), encodedSong(2, 20))
+        runUntil { errors.isNotEmpty() }
+        assertEverySampleHeard(speaker.outputs.single(), 1 to 40)
+        assertEquals(1f, speaker.outputs.single().moments.last().volume)
+        assertEquals(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, errors.single().errorCode)
+        assertEquals(1, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun aNextSongThatIsDamagedAtItsStartDoesNotCutTheCurrentOne() {
+        crossfade(12)
+        decoders = FakeDecoder.Factory(damagedAfter = 2)
+        start(song(1, 40), encodedSong(2, 20))
+        runUntil { errors.isNotEmpty() }
+        assertEverySampleHeard(speaker.outputs.first(), 1 to 40)
+        assertEquals(1f, speaker.outputs.first().moments.last().volume)
+        assertEquals(PlaybackException.ERROR_CODE_DECODING_FAILED, errors.single().errorCode)
+        assertEquals(1, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun whileTheNextSongTakesItsTimeTheCurrentOneIsHeardToItsEnd() {
+        crossfade(12)
+        decoders = FakeDecoder.Factory(soundIn = 0) // Nothing to hear of it yet.
+        start(song(1, 40), encodedSong(2, 60))
+        run(41_000)
+        assertTrue(speaker.outputs.first().heardFrames > 39_900 * 8)
+    }
+
+    @Test
+    fun aDamagedSongIsHeardUpToTheDamage() {
+        crossfade(12)
+        decoders = FakeDecoder.Factory(damagedAfter = 295) // Half a second before the end.
+        start(encodedSong(1, 30), song(2, 20))
+        runUntil { errors.isNotEmpty() }
+        assertHeard(decodedSamples(29_500 * 8), speaker.outputs.single())
+        assertEquals(0, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun jumpingBackFromASongThatCannotBeDecodedForgetsIt() {
+        crossfade(12)
+        decoders = FakeDecoder.Factory(opens = false)
+        start(song(1, 40), encodedSong(2, 20))
+        run(35_000)
+        assertEquals(emptyList<PlaybackException>(), errors)
+        player.seekTo(0, 5_000)
+        run(5_000)
+        assertTrue(player.isPlaying)
+        assertEquals(10_000.0, player.currentPosition.toDouble(), 500.0)
+        runUntil { errors.isNotEmpty() }
+        assertEquals(1, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun aSongWithHardlyAnySoundDoesNotStopTheMusic() {
+        crossfade(5)
+        decoders = FakeDecoder.Factory(soundIn = 3)
+        start(song(1, 20), encodedSong(2, 20), song(3, 20))
+        runToEnd()
+        assertEquals(emptyList<PlaybackException>(), errors)
+        assertEquals(listOf(1, 2), moves)
+        assertTrue(numberedSamples(3, 20).last() in speaker.outputs.last().heard())
+    }
+
+    @Test
+    fun aSongWithHardlyAnySoundAtTheEndIsStillHeard() {
+        crossfade(5)
+        decoders = FakeDecoder.Factory(soundIn = 3)
+        start(song(1, 20), encodedSong(2, 20))
+        runToEnd()
+        assertEquals(emptyList<PlaybackException>(), errors)
+        assertEquals(2, speaker.outputs.size)
+        assertEquals(2_400, speaker.outputs.last().heardFrames)
+        assertEverySampleHeard(speaker.outputs.first(), 1 to 20)
+    }
+
+    @Test
+    fun aSongAfterOneThatEndedTooEarlyStartsAtFullVolume() {
+        crossfade(5)
+        decoders = FakeDecoder.Factory(soundIn = 300)
+        start(encodedSong(1, 60), song(2, 20))
+        runUntil { player.currentMediaItemIndex == 1 }
+        run(1_000)
+        val second = speaker.outputs.last()
+        assertEquals(1f, second.moments.first().volume)
+        assertTrue(second.moments.all { it.volume == 1f })
+    }
+
+    @Test
+    fun anOutputThatBreaksInTheLastMomentIsAnErrorNotACrash() {
+        crossfade(5)
+        var isReady = false
+        decoders = FakeDecoder.Factory { isReady }
+        start(song(1, 20), encodedSong(2, 20))
+        runUntil { speaker.outputs.firstOrNull()?.let { it.heardFrames > 19_700 * 8 } == true }
+        // Now the first song may end, but not all of its sound is in the output yet.
+        speaker.failingLastWrites = 1
+        isReady = true
+        runToEnd()
+        assertEquals("it did break", 0, speaker.failingLastWrites)
+        assertEquals(emptyList<PlaybackException>(), errors)
+        assertEquals(listOf(1), moves)
+    }
+
+    @Test
+    fun aSoundThatTheOutputRefusesIsAnErrorNotACrash() {
+        crossfade(5)
+        speaker.refusedSampleRate = 16_000
+        start(song(1, 20, "Album", 1), song(2, 20, "Album", 2, sampleRate = 16_000), song(3, 20))
+        runUntil { errors.isNotEmpty() }
+        assertEverySampleHeard(speaker.outputs.first(), 1 to 20)
         assertEquals(1, player.currentMediaItemIndex)
     }
 
