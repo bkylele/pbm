@@ -119,7 +119,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Library screen: top bar, then either a status (no folder, scanning, error, no songs) or the
- * Songs / Albums / Artists tabs, which share a search field and keep their own scroll states.
+ * Songs / Albums / Artists tabs, which share a search field (opened by a button in the top bar)
+ * and keep their own scroll states.
  *
  * [state] and [currentTrackId] are read where they are shown: a scan updates the state up to
  * once per frame, and only the progress bar recomposes for that; the tabs recompose when what
@@ -192,6 +193,24 @@ fun LibraryScreen(
         selectionTab = tab.takeIf { updated.isNotEmpty() }
         selectedIds = updated
     }
+    fun search(text: String) {
+        query = text
+        clearSelection()
+        requestTopScroll(null)
+    }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // Only a tap on the button opens the keyboard, not rotating or coming back to an open search.
+    var searchTakesFocus by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    fun closeSearch() {
+        focus.clearFocus()
+        searchTakesFocus = false
+        searchOpen = false
+        // A search nobody can see must not go on hiding songs.
+        if (query.isNotEmpty()) search("")
+    }
+    BackHandler(enabled = searchOpen && body == LibraryBody.Tabs, onBack = ::closeSearch)
+    // After the search's, so that Back ends a selection among the results first.
     BackHandler(enabled = selectionActive, onBack = ::clearSelection)
     // After a rescan, drops what the library no longer has. Runs for the first library too, but
     // then (a restored selection) finds nothing to drop; nothing is dropped while still loading.
@@ -233,6 +252,17 @@ fun LibraryScreen(
                         onClear = ::clearSelection,
                     )
                 } else {
+                    if (body == LibraryBody.Tabs) {
+                        LibrarySearchButton(
+                            isOpen = searchOpen,
+                            onToggle = {
+                                if (searchOpen) closeSearch() else {
+                                    searchOpen = true
+                                    searchTakesFocus = true
+                                }
+                            },
+                        )
+                    }
                     IconButton(onClick = onSettings) {
                         Icon(Icons.Rounded.Settings, stringResource(R.string.settings_title))
                     }
@@ -266,11 +296,10 @@ fun LibraryScreen(
                     isRefreshing = isRefreshing,
                     currentTrackId = currentTrackId,
                     query = query,
-                    onQueryChange = {
-                        query = it
-                        clearSelection()
-                        requestTopScroll(null)
-                    },
+                    onQueryChange = ::search,
+                    searchOpen = searchOpen,
+                    searchTakesFocus = searchTakesFocus,
+                    onSearchFocusTaken = { searchTakesFocus = false },
                     pagerState = pagerState,
                     tabsAtBottom = tabsAtBottom,
                     topScrollRequests = topScrollRequests,
@@ -333,6 +362,9 @@ private fun LibraryTabs(
     currentTrackId: () -> String?,
     query: String,
     onQueryChange: (String) -> Unit,
+    searchOpen: Boolean,
+    searchTakesFocus: Boolean,
+    onSearchFocusTaken: () -> Unit,
     pagerState: PagerState,
     tabsAtBottom: Boolean,
     topScrollRequests: List<Int>,
@@ -370,11 +402,19 @@ private fun LibraryTabs(
         LaunchedEffect(pagerState.currentPage) {
             if (selectionTab != null && LibraryTab.entries[pagerState.currentPage] != selectionTab) onClearSelection()
         }
-        LibrarySearchField(
-            query = query,
-            onQueryChange = onQueryChange,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+        AnimatedVisibility(
+            visible = searchOpen,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            LibrarySearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                takeFocus = searchTakesFocus,
+                onFocusTaken = onSearchFocusTaken,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
         if (!tabsAtBottom) LibraryTabRow(pagerState)
         HorizontalPager(
             state = pagerState,

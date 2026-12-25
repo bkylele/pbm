@@ -85,6 +85,7 @@ class AlbumShuffleButtonTest {
     fun itShufflesTheAlbumsASearchLeaves() {
         show()
         compose.onNodeWithContentDescription("Albums").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.onNodeWithContentDescription("Search songs, albums, artists").performTextReplacement("Album 001")
         // The search runs in the background: wait for the first albums to give way to the results.
         compose.waitUntil(5_000) {

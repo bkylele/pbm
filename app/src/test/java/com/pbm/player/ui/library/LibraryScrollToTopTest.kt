@@ -81,6 +81,7 @@ class LibraryScrollToTopTest {
         compose.onNodeWithText("Album 0000").assertDoesNotExist()
 
         compose.onNodeWithContentDescription("Songs").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         // Matches every song and album ("Album ..."), so the Albums tab keeps all its entries.
         compose.onNodeWithContentDescription("Search songs, albums, artists").performTextReplacement("al")
         compose.onNodeWithContentDescription("Albums").performClick()

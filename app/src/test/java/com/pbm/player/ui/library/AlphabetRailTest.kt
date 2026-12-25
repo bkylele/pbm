@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.SongSortKey
@@ -90,6 +91,7 @@ class AlphabetRailTest {
         show(AlphabetSections(sorted) { readers += Thread.currentThread(); sectionLabel(it, SongSortKey.Title) })
         assertEquals(listOf("#", "A", "M", "Z"), rail())
 
+        compose.onNodeWithContentDescription("Search").performClick()
         readers.clear()
         search("e") // "Aster" and "Zebra"
         compose.waitUntil(5_000) { rail() == listOf("A", "Z") }

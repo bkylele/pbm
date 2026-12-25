@@ -284,12 +284,15 @@ class ScreenRenderTest {
         var position = -1
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
-                LibraryScreen({ state }, { null }, {}, {}, { tracks, index ->
-                    played = tracks
-                    position = index
-                }, {})
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    LibraryScreen({ state }, { null }, {}, {}, { tracks, index ->
+                        played = tracks
+                        position = index
+                    }, {})
+                }
             }
         }
+        compose.onNodeWithContentDescription("Search").performClick()
         val search = compose.onNodeWithContentDescription("Search songs, albums, artists")
         val album = state.albums.first { it.title == "Northern Lights" }
         val track = album.tracks.first()
@@ -297,6 +300,7 @@ class ScreenRenderTest {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("6 songs").fetchSemanticsNodes().isNotEmpty()
         }
+        snapshot("library_search", waitForImages = true)
         search.performTextReplacement("northern lights")
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("${album.tracks.size} songs").fetchSemanticsNodes().isNotEmpty()

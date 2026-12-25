@@ -8,11 +8,16 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -46,14 +51,40 @@ internal data class LibraryEntries(
     }
 }
 
+/** Shows and hides the search field, so that it takes no room from the lists until it is wanted. */
 @Composable
-internal fun LibrarySearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun LibrarySearchButton(isOpen: Boolean, onToggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    IconButton(
+        onClick = onToggle,
+        colors = if (isOpen) IconButtonDefaults.iconButtonColors(colors.secondaryContainer, colors.onSecondaryContainer) else IconButtonDefaults.iconButtonColors(),
+    ) {
+        Icon(Icons.Rounded.Search, stringResource(if (isOpen) R.string.library_close_search else R.string.library_open_search))
+    }
+}
+
+/** With [takeFocus] the keyboard opens for it right away; [onFocusTaken] then ends the request. */
+@Composable
+internal fun LibrarySearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    takeFocus: Boolean,
+    onFocusTaken: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(takeFocus) {
+        if (takeFocus) {
+            requester.requestFocus()
+            onFocusTaken()
+        }
+    }
     val label = stringResource(R.string.library_search)
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth().semantics { contentDescription = label },
+        modifier = modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = label },
         placeholder = { Text(label, maxLines = 1) },
         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
         trailingIcon = if (query.isNotEmpty()) {
