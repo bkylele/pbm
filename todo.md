@@ -62,3 +62,11 @@ known bugs are in the README's TODO section.
   unchanged, so in a mixed library they stay louder than the rest (most music is mastered
   louder than ReplayGain's level). Turning them down by a fixed amount, or measuring
   them, would help; measuring takes a while for a large library.
+- **What belongs in a backup?** Settings, sort orders and favorites. Left out: the music
+  folder (Android's permission to read it can't be moved), and the queue and play history
+  (they point at files of this phone). Restoring replaces settings but only adds favorites,
+  so it can't lose a heart.
+- **Should the widget have more buttons?** It has previous, play and next. Shuffle or a heart
+  would fit in the larger sizes; a tap elsewhere opens PBM.
+- **Is it all right that Android Auto splits long lists?** Above 200 entries they are split by
+  letter, because a car shows long lists only in part and scrolling them isn't safe.

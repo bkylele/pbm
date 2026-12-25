@@ -1,5 +1,6 @@
 package com.pbm.player.ui
 
+import android.app.Activity
 import android.app.Application
 import android.app.SearchManager
 import android.content.Context
@@ -50,6 +51,8 @@ import com.pbm.player.MainActivity
 import com.pbm.player.PbmApplication
 import com.pbm.player.R
 import com.pbm.player.data.LibraryPreferences
+import com.pbm.player.data.SongSortKey
+import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.playback.toMediaItem
@@ -131,6 +134,48 @@ class AppFlowTest {
             compose.onNodeWithContentDescription("Lyrics").performClick()
             compose.onNodeWithText("The first line").assertIsDisplayed()
             compose.onNodeWithText("The second").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun savesABackupAndRestoresIt() {
+        val file = File(app.cacheDir, "picked.json").apply { delete() }
+        SettingsPreferences(app).run { write(read().copy(relativeSeeking = true)) }
+        LibraryPreferences(app).songSort = SortOrder(SongSortKey.Title, reversed = true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText("2 songs")).fetchSemanticsNodes().isNotEmpty() }
+            fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+            assertTrue(top("Beta") < top("Alpha"))
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("General").performClick()
+
+            /** The user picks [file] in the system's file picker. */
+            fun pick(button: String, action: String, message: String) {
+                compose.onNodeWithText(button).performClick()
+                compose.waitForIdle()
+                scenario.onActivity { activity ->
+                    val request = shadowOf(activity).nextStartedActivityForResult
+                    assertEquals(action, request.intent.action)
+                    shadowOf(activity).receiveResult(request.intent, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
+                }
+                compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasText(message)).fetchSemanticsNodes().isNotEmpty() }
+            }
+            pick("Save to file", Intent.ACTION_CREATE_DOCUMENT, "Saved your settings and 0 favorites")
+
+            // Changed in the app, which has to notice the old values when they return.
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Playback").performClick()
+            compose.onNodeWithText("Relative seeking").performClick()
+            compose.onNodeWithText("Relative seeking").assertIsOff()
+            LibraryPreferences(app).songSort = SortOrder(SongSortKey.Title)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("General").performClick()
+
+            pick("Restore", Intent.ACTION_OPEN_DOCUMENT, "Restored your settings and 0 favorites")
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Playback").performClick()
+            compose.onNodeWithText("Relative seeking").assertIsOn()
+            assertEquals(SortOrder(SongSortKey.Title, reversed = true), LibraryPreferences(app).songSort)
         }
     }
 

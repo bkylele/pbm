@@ -4,11 +4,11 @@ import android.content.Context
 import android.util.AtomicFile
 import java.io.File
 import kotlin.math.abs
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -135,13 +135,10 @@ class FavoritesStore(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher.limitedParallelism(1))
     private val _state = MutableStateFlow<FavoriteSongs?>(null)
     val state: StateFlow<FavoriteSongs?> = _state.asStateFlow()
-    private val loaded = CompletableDeferred<FavoriteSongs>()
 
     init {
         scope.launch {
-            val saved = FavoriteSongs(file.readJson()?.let(::readFavorites).orEmpty())
-            _state.value = saved
-            loaded.complete(saved)
+            _state.value = FavoriteSongs(file.readJson()?.let(::readFavorites).orEmpty())
         }
     }
 
@@ -153,14 +150,18 @@ class FavoritesStore(
     /** See [FavoriteSongs.relinkedTo]. Called with every completed scan. */
     fun relink(library: List<Track>) = edit { it.relinkedTo(library) }
 
-    /** Adds [favorites] where their dates put them: from a backup, or ones just taken off. */
+    /** Adds [favorites] where their dates put them, such as ones just taken off. */
     fun add(favorites: List<Favorite>) = edit { it.mergedWith(favorites) }
 
-    /** The favorites, waiting for the file to be read. */
-    suspend fun current(): FavoriteSongs {
-        loaded.await()
-        return checkNotNull(_state.value)
-    }
+    /**
+     * Adds [favorites] from another phone or folder. They are looked for in [library] first: a
+     * song that is hearted already must not get a second entry under its old address.
+     */
+    fun add(favorites: List<Favorite>, library: List<Track>) =
+        edit { it.mergedWith(FavoriteSongs(favorites).relinkedTo(library).songs) }
+
+    /** The favorites, waiting for the file to be read and for all changes so far. */
+    suspend fun current(): FavoriteSongs = scope.async { checkNotNull(_state.value) }.await()
 
     private fun edit(change: (FavoriteSongs) -> FavoriteSongs) {
         scope.launch {

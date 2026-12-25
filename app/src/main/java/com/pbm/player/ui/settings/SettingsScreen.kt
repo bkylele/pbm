@@ -2,7 +2,9 @@ package com.pbm.player.ui.settings
 
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -21,16 +23,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,7 +64,7 @@ fun SettingsScreen(
         Column(Modifier.verticalScroll(rememberScrollState())) {
             SettingsLink(
                 title = stringResource(R.string.settings_general),
-                summary = stringResource(R.string.settings_music_folder),
+                summary = stringResource(R.string.settings_general_summary),
                 onClick = onGeneral,
             )
             HorizontalDivider()
@@ -82,6 +84,8 @@ fun GeneralSettingsScreen(
     folderName: String?,
     onChooseFolder: () -> Unit,
     onBack: () -> Unit,
+    onSaveBackup: () -> Unit = {},
+    onRestoreBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     SettingsPage(stringResource(R.string.settings_general), onBack, modifier) {
@@ -96,6 +100,21 @@ fun GeneralSettingsScreen(
                     )
                     FilledTonalButton(onClick = onChooseFolder, modifier = Modifier.padding(top = 8.dp)) {
                         Text(stringResource(R.string.library_action_choose_folder))
+                    }
+                }
+            }
+            item { HorizontalDivider() }
+            item {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(stringResource(R.string.settings_backup), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.settings_backup_summary),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = onSaveBackup) { Text(stringResource(R.string.settings_backup_save)) }
+                        FilledTonalButton(onClick = onRestoreBackup) { Text(stringResource(R.string.settings_backup_restore)) }
                     }
                 }
             }

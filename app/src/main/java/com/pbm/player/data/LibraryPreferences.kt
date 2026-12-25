@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import org.json.JSONObject
 
 /**
  * Persists library settings: the picked music folder and how each library tab is sorted.
@@ -39,8 +40,28 @@ class LibraryPreferences(context: Context) {
         get() = prefs.getSortOrder("favorite_sort", FavoriteSortKey.DateHearted, reversedByDefault = true)
         set(value) = prefs.putSortOrder("favorite_sort", value)
 
+    /** How the tabs are sorted, for a backup. */
+    internal fun sortingToJson(): JSONObject {
+        saveSorting()
+        return prefs.toJson(SORTING_KEYS)
+    }
+
+    internal fun restoreSorting(json: JSONObject) {
+        saveSorting()
+        prefs.putAll(json, SORTING_KEYS)
+    }
+
+    /** Also the orders that were never changed. */
+    private fun saveSorting() {
+        songSort = songSort
+        albumSort = albumSort
+        artistSort = artistSort
+        favoriteSort = favoriteSort
+    }
+
     private companion object {
         const val KEY_FOLDER_URI = "folder_uri"
+        val SORTING_KEYS = listOf("song_sort", "album_sort", "artist_sort", "favorite_sort").flatMap { listOf(it, "${it}_reversed") }.toSet()
 
         /** Reads an order saved by [putSortOrder]; an unknown key (e.g. a removed one) gives [default]. */
         inline fun <reified K : Enum<K>> SharedPreferences.getSortOrder(

@@ -75,6 +75,7 @@ import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
 import com.pbm.player.ui.player.SPLIT_START_PANE_TAG
 import com.pbm.player.ui.settings.EqualizerScreen
+import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.PlaybackSettingsScreen
 import com.pbm.player.ui.settings.SettingsState
 import com.pbm.player.ui.settings.SoundSettingsScreen
@@ -173,6 +174,11 @@ class ScreenRenderTest {
         compose.onNodeWithTag(QUEUE_LIST_TAG).performScrollToIndex(20)
         compose.onNodeWithText("Back to now playing").assertIsDisplayed()
         snapshot("queue_scrolled", waitForImages = true, root = compose.onNode(isDialog()))
+    }
+
+    @Test
+    fun generalSettings() {
+        render("settings_general", darkTheme = false) { GeneralSettingsScreen("Music", {}, {}) }
     }
 
     @Test

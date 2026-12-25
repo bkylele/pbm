@@ -5,7 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.pbm.player.ui.theme.PbmTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -30,6 +33,16 @@ class GeneralSettingsTest {
         shadowOf(app.packageManager).installPackage(info)
         compose.setContent { PbmTheme { GeneralSettingsScreen("Music", {}, {}) } }
         compose.onNodeWithText("0.1.7-3-g1a2b3c4").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(fontScale = 2f, qualifiers = "w320dp-h640dp")
+    fun backupsAreOfferedOnASmallScreenWithLargeText() {
+        val pressed = mutableListOf<String>()
+        compose.setContent { PbmTheme { GeneralSettingsScreen("Music", {}, {}, { pressed += "save" }, { pressed += "restore" }) } }
+        compose.onNodeWithText("Save to file").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Restore").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(listOf("save", "restore"), pressed)
     }
 
     /** Every release up to 0.1.6 called itself 0.1.0 (1), so crash reports couldn't be told apart. */

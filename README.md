@@ -139,6 +139,11 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   running: the music goes on where it stopped.
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaLibraryService`).
+- **Backup.** **Settings → General → Save to file** keeps the settings, sort orders and
+  favorites in one file, wherever you like; **Restore** brings them back on a new phone
+  or after installing PBM again. Pick your music folder there too: favorites find
+  their songs by title, artist, album and length. Restoring adds favorites and never
+  removes any.
 - **Queue jumps.** Tap an upcoming row to put the current song and every
   skipped row into **Played** in playback order. Skipped requests are consumed.
   Tap farther back in **Played** to replay the selected row and put every
@@ -379,7 +384,8 @@ ui/
                          CoverOutlines (cover shapes), SeekTrack, PlayerBackdrop,
                          PlayClock (motion while music plays)
   settings/              settings screens, the player style page with its live
-                         preview, and persisted player preferences
+                         preview, persisted player preferences, and Backup
+                         (settings, sort orders and favorites in one file)
   components/            Artwork (any image model -> picture or placeholder),
                          ArtworkLoader (Coil setup for ArtworkSource, small
                          copies of embedded pictures on disk),
@@ -571,6 +577,8 @@ clickable `ListItem`, which sets up eight animations per row.
   also right after the player started, and it shows the last song when nothing runs.
   `WidgetRenderTest` draws every size in light, dark and wallpaper colors and with the
   largest text, and checks that nothing is cut off.
+- `BackupTest`: every setting, sort order and favorite comes back from a backup file, also
+  when the songs moved; other files and broken values change nothing they shouldn't.
 - `PlaybackFailureMessageTest`: the message about songs that couldn't be played;
   several failures make one message.
 - `DateAddedTest`: songs keep their "date added" across rescans.
@@ -892,6 +900,7 @@ Reported on a phone with a 2000+ song library.
   Start here: `PlaybackService` (`setMediaNotificationProvider`) and
   `ManualQueue`, the session's callback.
 - [x] **Home-screen widget.**
+- [x] **Backup** of settings and favorites to a file.
 - [x] **Android Auto**: browsing, search and voice requests.
 - [x] **Limit which apps can control playback.** Media3 lets only the system, cars and
   apps with access to notifications control PBM; others can see what plays, no more.
@@ -1157,3 +1166,7 @@ Each is independent.
     cut off, and it follows song changes. Close PBM, wait a few minutes and press play on
     the widget: the music goes on where it stopped. Restart the phone: the widget still
     shows the song, with a play button.
+56. **Settings → General → Save to file**, to the phone and to a cloud drive. Change some
+    settings, take a few hearts off, and **Restore** each file: settings, sort orders
+    and hearts are back. On another phone (or after installing PBM again), restore first
+    and pick the music folder afterwards: the hearts appear once the songs are read.

@@ -159,6 +159,14 @@ class LibraryViewModel(
         input.update { it.copy(favoriteSort = usual) }
     }
 
+    /** Reads the sort orders again, after a backup has changed them. */
+    fun reloadSorting() = input.update {
+        it.copy(
+            songSort = preferences.songSort, albumSort = preferences.albumSort,
+            artistSort = preferences.artistSort, favoriteSort = preferences.favoriteSort,
+        )
+    }
+
     /** Hearts all [tracks], or takes the heart off all of them. */
     fun setFavorite(tracks: List<Track>, favorite: Boolean) = favorites.set(tracks, favorite)
 

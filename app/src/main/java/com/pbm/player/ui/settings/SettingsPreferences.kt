@@ -3,6 +3,8 @@ package com.pbm.player.ui.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.pbm.player.data.putAll
+import com.pbm.player.data.toJson
 import com.pbm.player.playback.sound.EqualizerSettings
 import com.pbm.player.playback.sound.SoundSettings
 import com.pbm.player.playback.sound.VolumeLeveling
@@ -14,6 +16,7 @@ import com.pbm.player.ui.player.style.PlayerBackground
 import com.pbm.player.ui.player.style.PlayerStyle
 import com.pbm.player.ui.player.style.SeekBarStyle
 import com.pbm.player.ui.player.style.SkipAnimation
+import org.json.JSONObject
 
 /** Persisted user-facing player settings. Values are kept as names so removed options safely reset. */
 class SettingsPreferences(context: Context) {
@@ -101,6 +104,18 @@ class SettingsPreferences(context: Context) {
             putBoolean("equalizer", state.sound.equalizer.enabled)
             putString("equalizer_gains", state.sound.equalizer.gainsDb.joinToString(" "))
         }
+    }
+
+    /** Every setting, for a [Backup]. */
+    internal fun toJson(): JSONObject {
+        write(read()) // Also the ones that were never changed.
+        return prefs.toJson(prefs.all.keys)
+    }
+
+    /** Takes over the settings in [json]. Those it doesn't have stay as they are. */
+    internal fun restore(json: JSONObject) {
+        write(read())
+        prefs.putAll(json, prefs.all.keys)
     }
 
     /** Calls [onChange] whenever a setting has been changed anywhere in the app, until the result is closed. */

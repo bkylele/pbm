@@ -101,6 +101,7 @@ import com.pbm.player.ui.player.rememberLyrics
 import com.pbm.player.ui.player.rememberPlayerSplitState
 import com.pbm.player.ui.player.tabletopFoldBounds
 import com.pbm.player.ui.settings.AppearanceSettingsScreen
+import com.pbm.player.ui.settings.Backup
 import com.pbm.player.ui.settings.EqualizerScreen
 import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.GestureSettingsScreen
@@ -251,6 +252,17 @@ fun MusicApp(
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(libraryViewModel::onFolderSelected)
+    }
+    val backupSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME_TYPE)) { file ->
+        if (file != null) snackbarScope.launch { snackbarHostState.showSnackbar(Backup.save(context, file).message(resources)) }
+    }
+    val backupReader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
+        if (file != null) snackbarScope.launch {
+            val result = Backup.restore(context, file)
+            settings = settingsPreferences.read()
+            libraryViewModel.reloadSorting()
+            snackbarHostState.showSnackbar(result.message(resources))
+        }
     }
     val openNowPlaying = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } }
     val openAlbum = { album: Album -> navController.navigate(Routes.album(album.id)) }
@@ -557,6 +569,9 @@ fun MusicApp(
                 GeneralSettingsScreen(
                     folderName = folderName,
                     onChooseFolder = { folderPicker.launch(libraryViewModel.folderPickerStart()) },
+                    onSaveBackup = { backupSaver.launch(Backup.fileName()) },
+                    // Many file apps don't know the type of a backup, so all files are shown.
+                    onRestoreBackup = { backupReader.launch(arrayOf("*/*")) },
                     onBack = { closePage(entry) },
                 )
             }

@@ -4,6 +4,23 @@
     <string name="settings_general">General</string>
     <string name="settings_music_folder">Music folder</string>
     <string name="settings_no_music_folder">No folder selected</string>
+    <string name="settings_general_summary">Music folder and backup</string>
+    <string name="settings_backup">Backup</string>
+    <string name="settings_backup_summary">Keep your settings and favorites in a file, for a new phone or after installing PBM again. Your songs aren\'t in it.</string>
+    <string name="settings_backup_save">Save to file</string>
+    <string name="settings_backup_restore">Restore</string>
+    <plurals name="backup_saved">
+        <item quantity="one">Saved your settings and %d favorite</item>
+        <item quantity="other">Saved your settings and %d favorites</item>
+    </plurals>
+    <plurals name="backup_restored">
+        <item quantity="one">Restored your settings and %d favorite</item>
+        <item quantity="other">Restored your settings and %d favorites</item>
+    </plurals>
+    <string name="backup_not_written">The backup couldn\'t be saved there</string>
+    <string name="backup_not_read">The file couldn\'t be read</string>
+    <string name="backup_unknown_file">This file isn\'t a PBM backup</string>
+    <string name="backup_too_new">This backup is from a newer PBM. Update PBM first.</string>
     <string name="settings_version">Version</string>
     <string name="settings_playback">Playback</string>
     <string name="settings_playback_summary">Choose how shuffle play and seeking work</string>

@@ -1,7 +1,9 @@
 package com.pbm.player.data
 
+import android.content.SharedPreferences
 import android.util.AtomicFile
 import android.util.Log
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -99,3 +101,23 @@ internal fun JSONArray.toTracks(): List<Track> = List(length()) { i ->
 internal fun JSONObject.optStringOrNull(key: String): String? = if (isNull(key)) null else optString(key)
 
 private fun JSONObject.optIntOrNull(key: String): Int? = if (isNull(key)) null else optInt(key)
+
+/** The values saved under [keys]. */
+internal fun SharedPreferences.toJson(keys: Set<String>): JSONObject = JSONObject().also { json ->
+    all.filterKeys { it in keys }.forEach { (key, value) -> json.put(key, value) }
+}
+
+/**
+ * Takes over the values that [json] has for [keys]. A value has to be of the same type as the one
+ * that is saved now: any other would crash whoever reads it.
+ */
+internal fun SharedPreferences.putAll(json: JSONObject, keys: Set<String>) = edit {
+    all.filterKeys { it in keys }.forEach { (key, current) ->
+        val value = json.opt(key)
+        when {
+            value is Boolean && current is Boolean -> putBoolean(key, value)
+            value is Int && current is Int -> putInt(key, value)
+            value is String && current is String -> putString(key, value)
+        }
+    }
+}
