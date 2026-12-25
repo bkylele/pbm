@@ -6,13 +6,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarResult
-import com.pbm.player.ui.components.EmphasizedAccelerate
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,32 +22,34 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,12 +62,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.pbm.player.PbmApplication
+import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.Track
-import com.pbm.player.R
 import com.pbm.player.playback.PlayerViewModel
 import com.pbm.player.playback.QueueEntry
+import com.pbm.player.playback.sound.systemEffectsPanel
+import com.pbm.player.ui.components.EmphasizedAccelerate
 import com.pbm.player.ui.components.EmphasizedDecelerate
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.diagnostics.CrashReportDialog
@@ -86,26 +87,28 @@ import com.pbm.player.ui.library.albumTitle
 import com.pbm.player.ui.library.artistName
 import com.pbm.player.ui.player.MINI_PLAYER_HEIGHT
 import com.pbm.player.ui.player.MiniPlayer
-import com.pbm.player.ui.player.PlayerButtons
-import com.pbm.player.ui.player.PlayerGestures
 import com.pbm.player.ui.player.NowPlayingScreen
-import com.pbm.player.ui.player.QueueSheet
+import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestureAction
-import com.pbm.player.ui.player.performPlayerGesture
+import com.pbm.player.ui.player.PlayerGestures
+import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.player.isSplitPlayerWindow
 import com.pbm.player.ui.player.message
+import com.pbm.player.ui.player.performPlayerGesture
 import com.pbm.player.ui.player.rememberDisplayFeatures
 import com.pbm.player.ui.player.rememberPlayerSplitState
 import com.pbm.player.ui.player.tabletopFoldBounds
 import com.pbm.player.ui.settings.AppearanceSettingsScreen
+import com.pbm.player.ui.settings.EqualizerScreen
 import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.GestureSettingsScreen
 import com.pbm.player.ui.settings.PlaybackSettingsScreen
 import com.pbm.player.ui.settings.PlayerStyleSettingsScreen
-import com.pbm.player.ui.settings.previewCovers
 import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.ui.settings.SettingsScreen
 import com.pbm.player.ui.settings.SettingsState
+import com.pbm.player.ui.settings.SoundSettingsScreen
+import com.pbm.player.ui.settings.previewCovers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -119,6 +122,8 @@ object Routes {
     const val SETTINGS = "settings"
     const val GENERAL_SETTINGS = "$SETTINGS/general"
     const val PLAYBACK_SETTINGS = "$SETTINGS/playback"
+    const val SOUND_SETTINGS = "$SETTINGS/sound"
+    const val EQUALIZER = "$SOUND_SETTINGS/equalizer"
     const val APPEARANCE_SETTINGS = "$SETTINGS/appearance"
     const val PLAYER_STYLE_SETTINGS = "$APPEARANCE_SETTINGS/player"
     const val GESTURE_SETTINGS = "$SETTINGS/gestures"
@@ -538,6 +543,7 @@ fun MusicApp(
                     onBack = { closePage(entry) },
                     onGeneral = openGeneralSettings,
                     onPlayback = { navController.navigate(Routes.PLAYBACK_SETTINGS) },
+                    onSound = { navController.navigate(Routes.SOUND_SETTINGS) },
                     onAppearance = { navController.navigate(Routes.APPEARANCE_SETTINGS) },
                     onGestures = { navController.navigate(Routes.GESTURE_SETTINGS) },
                 )
@@ -552,6 +558,23 @@ fun MusicApp(
             }
             page(Routes.PLAYBACK_SETTINGS) { entry ->
                 PlaybackSettingsScreen(settings, updateSettings, { closePage(entry) })
+            }
+            page(Routes.SOUND_SETTINGS) { entry ->
+                SoundSettingsScreen(
+                    settings.sound, { updateSettings(settings.copy(sound = it)) },
+                    onEqualizer = { navController.navigate(Routes.EQUALIZER) },
+                    onBack = { closePage(entry) },
+                )
+            }
+            page(Routes.EQUALIZER) { entry ->
+                val panel = remember(context) { context.systemEffectsPanel((context.applicationContext as PbmApplication).audioSessionId) }
+                val opener = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+                EqualizerScreen(
+                    settings.sound.equalizer,
+                    { updateSettings(settings.copy(sound = settings.sound.copy(equalizer = it))) },
+                    onBack = { closePage(entry) },
+                    onSystemEffects = panel?.let { { opener.launch(it) } },
+                )
             }
             page(Routes.APPEARANCE_SETTINGS) { entry ->
                 AppearanceSettingsScreen(

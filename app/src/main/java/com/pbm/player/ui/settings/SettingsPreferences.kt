@@ -1,7 +1,11 @@
 package com.pbm.player.ui.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.pbm.player.playback.sound.EqualizerSettings
+import com.pbm.player.playback.sound.SoundSettings
+import com.pbm.player.playback.sound.VolumeLeveling
 import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.PlayerGestures
@@ -50,6 +54,14 @@ class SettingsPreferences(context: Context) {
         clearQueueOnShufflePlay = prefs.getBoolean("clear_queue_on_shuffle_play", true),
         relativeSeeking = prefs.getBoolean("relative_seeking", false),
         keepPlayingWhenClosed = prefs.getBoolean("keep_playing_when_closed", false),
+        sound = SoundSettings(
+            crossfadeSeconds = prefs.getInt("crossfade_seconds", 0).coerceIn(0, SoundSettings.MAX_CROSSFADE_SECONDS),
+            leveling = choice("volume_leveling", VolumeLeveling.Off),
+            equalizer = EqualizerSettings(
+                enabled = prefs.getBoolean("equalizer", false),
+                gainsDb = gains(prefs.getString("equalizer_gains", null)),
+            ),
+        ),
     )
 
     fun write(state: SettingsState) {
@@ -84,8 +96,26 @@ class SettingsPreferences(context: Context) {
             putBoolean("clear_queue_on_shuffle_play", state.clearQueueOnShufflePlay)
             putBoolean("relative_seeking", state.relativeSeeking)
             putBoolean("keep_playing_when_closed", state.keepPlayingWhenClosed)
+            putInt("crossfade_seconds", state.sound.crossfadeSeconds)
+            putString("volume_leveling", state.sound.leveling.name)
+            putBoolean("equalizer", state.sound.equalizer.enabled)
+            putString("equalizer_gains", state.sound.equalizer.gainsDb.joinToString(" "))
         }
     }
+
+    /** Calls [onChange] whenever a setting has been changed anywhere in the app, until the result is closed. */
+    fun follow(onChange: (SettingsState) -> Unit): AutoCloseable {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange(read()) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return AutoCloseable { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    /** One number per band. Anything else, such as gains for other bands, counts as no change to the sound. */
+    private fun gains(saved: String?): List<Float> = saved?.split(' ')
+        ?.mapNotNull { it.toFloatOrNull()?.takeIf(Float::isFinite) }
+        ?.takeIf { it.size == EqualizerSettings.BANDS_HZ.size }
+        ?.map { it.coerceIn(-EqualizerSettings.MAX_GAIN_DB, EqualizerSettings.MAX_GAIN_DB) }
+        ?: EqualizerSettings.FLAT
 
     private fun action(key: String, default: PlayerGestureAction): PlayerGestureAction = choice(key, default)
 
@@ -100,6 +130,7 @@ data class SettingsState(
     val relativeSeeking: Boolean = false,
     /** When false, swiping the app away from recent apps stops playback. */
     val keepPlayingWhenClosed: Boolean = false,
+    val sound: SoundSettings = SoundSettings(),
 )
 
 data class AppearanceSettings(

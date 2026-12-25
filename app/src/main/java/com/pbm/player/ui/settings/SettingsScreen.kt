@@ -53,6 +53,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onGeneral: () -> Unit,
     onPlayback: () -> Unit,
+    onSound: () -> Unit,
     onAppearance: () -> Unit,
     onGestures: () -> Unit,
     modifier: Modifier = Modifier,
@@ -66,6 +67,8 @@ fun SettingsScreen(
             )
             HorizontalDivider()
             SettingsLink(stringResource(R.string.settings_playback), stringResource(R.string.settings_playback_summary), onPlayback)
+            HorizontalDivider()
+            SettingsLink(stringResource(R.string.settings_sound), stringResource(R.string.settings_sound_summary), onSound)
             HorizontalDivider()
             SettingsLink(stringResource(R.string.settings_appearance), stringResource(R.string.settings_appearance_summary), onAppearance)
             HorizontalDivider()
@@ -189,7 +192,7 @@ private fun SettingsTopBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsLink(title: String, summary: String, onClick: () -> Unit) {
+internal fun SettingsLink(title: String, summary: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -268,7 +271,7 @@ private fun ActionRow(label: String, action: PlayerGestureAction, onSelect: (Pla
 }
 
 @Composable
-private fun ToggleRow(title: String, summary: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun ToggleRow(title: String, summary: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
         .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {

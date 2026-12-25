@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_sound">Sound</string>
+    <string name="settings_sound_summary">Crossfade, volume leveling and equalizer</string>
+
+    <string name="sound_crossfade">Crossfade</string>
+    <string name="sound_crossfade_summary">Lets the end of a song overlap with the start of the next one. Songs that follow each other on an album are always played as they are, without a gap.</string>
+    <string name="sound_crossfade_off">Off</string>
+    <plurals name="sound_crossfade_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+
+    <string name="sound_leveling">Volume leveling</string>
+    <string name="sound_leveling_summary">Makes loud and quiet songs equally loud. It uses the ReplayGain values that many music programs store in files; files without them play unchanged.</string>
+    <string name="sound_leveling_off">Off</string>
+    <string name="sound_leveling_off_summary">Play every file as it is</string>
+    <string name="sound_leveling_song">By song</string>
+    <string name="sound_leveling_song_summary">Every song is equally loud</string>
+    <string name="sound_leveling_album">By album</string>
+    <string name="sound_leveling_album_summary">Every album is equally loud, and its quiet songs stay quiet</string>
+
+    <string name="sound_equalizer">Equalizer</string>
+    <string name="sound_equalizer_on">On</string>
+    <string name="sound_equalizer_off">Off</string>
+    <string name="sound_equalizer_use">Use equalizer</string>
+    <string name="sound_equalizer_note">Turning a band up makes the others a little quieter, so that nothing gets distorted.</string>
+    <string name="sound_equalizer_band">%1$s hertz</string>
+    <string name="sound_equalizer_gain">%1$s dB</string>
+    <string name="sound_equalizer_system">Phone\'s sound effects</string>
+    <string name="sound_equalizer_system_summary">Open the equalizer that came with this phone</string>
+
+    <string name="sound_preset_flat">Flat</string>
+    <string name="sound_preset_bass_boost">Bass boost</string>
+    <string name="sound_preset_bass_reducer">Less bass</string>
+    <string name="sound_preset_treble_boost">Treble boost</string>
+    <string name="sound_preset_treble_reducer">Less treble</string>
+    <string name="sound_preset_vocal">Vocals</string>
+    <string name="sound_preset_rock">Rock</string>
+    <string name="sound_preset_pop">Pop</string>
+    <string name="sound_preset_jazz">Jazz</string>
+    <string name="sound_preset_classical">Classical</string>
+    <string name="sound_preset_electronic">Electronic</string>
+    <string name="sound_preset_loudness">Loudness</string>
+</resources>

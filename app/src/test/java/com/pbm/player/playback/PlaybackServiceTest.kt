@@ -16,6 +16,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
+import com.pbm.player.playback.sound.SoundSettings
+import com.pbm.player.playback.sound.VolumeLeveling
+import com.pbm.player.testing.silentSong
+import com.pbm.player.ui.settings.SettingsPreferences
+import com.pbm.player.ui.settings.SettingsState
 import java.io.File
 import java.io.RandomAccessFile
 import java.time.Duration
@@ -118,6 +123,37 @@ class PlaybackServiceTest {
 
         assertEquals(moved.entryId, player.getMediaItemAt(1).queueEntryId)
         assertEquals(listOf(kept), (context as PbmApplication).playbackHistory.visits.value)
+    }
+
+    @Test
+    fun followsTheSoundSettingsWhilePlaying() {
+        val settings = SettingsPreferences(context)
+        try {
+            val songs = (1..3).map { n ->
+                val file = silentSong(File(context.cacheDir, "sound$n.wav"), durationSeconds = 10)
+                Track("sound$n", Uri.fromFile(file), "Song $n", "Artist", "Album", 10_000, trackNumber = if (n == 3) 9 else n)
+            }
+            val player = startService()
+            player.setMediaItems(songs.map { it.toMediaItem() })
+            player.prepare()
+            waitUntil { player.duration == 10_000L }
+            val sound = controller!!.get().sound
+            assertEquals(null, sound.plan)
+
+            settings.write(settings.read().copy(sound = SoundSettings(crossfadeSeconds = 3, leveling = VolumeLeveling.Album)))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(VolumeLeveling.Album, sound.settings.leveling)
+            // The next song continues the album.
+            assertEquals(null, checkNotNull(sound.plan).toUid)
+            player.seekToNextMediaItem()
+            waitUntil { sound.plan?.toUid != null }
+            assertEquals(3_000_000L, sound.plan?.fadeUs)
+
+            // Both songs use the session that other apps' equalizers were told about.
+            assertEquals((context as PbmApplication).audioSessionId, (player as ExoPlayer).audioSessionId)
+        } finally {
+            settings.write(SettingsState())
+        }
     }
 
     @Test

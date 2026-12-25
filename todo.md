@@ -54,3 +54,11 @@ known bugs are in the README's TODO section.
 - **Should the heart be on every song row?** Rows show a small mark only, so a tap on a
   row's edge still plays the song. To heart a song from a list, select it, or give
   a row swipe the new heart action in **Settings → Gestures**.
+- **Should skipping crossfade too?** Only songs that end by themselves do; a skip starts
+  the next one at once, because the player should react right away.
+- **Is a switch for gapless playback missing?** Spotify has one. PBM always plays without
+  gaps, and there seems to be no reason to turn that off.
+- **What should volume leveling do with files without ReplayGain tags?** They play
+  unchanged, so in a mixed library they stay louder than the rest (most music is mastered
+  louder than ReplayGain's level). Turning them down by a fixed amount, or measuring
+  them, would help; measuring takes a while for a large library.

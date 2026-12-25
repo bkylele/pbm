@@ -12,8 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -26,6 +26,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,15 +36,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import kotlin.math.abs
-import androidx.compose.ui.test.onAllNodesWithTag
-import com.pbm.player.ui.player.SPLIT_START_PANE_TAG
-import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
-import com.pbm.player.ui.player.PlayerSplitState
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.pbm.player.data.Album
@@ -60,6 +56,10 @@ import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
 import com.pbm.player.playback.RepeatMode
+import com.pbm.player.playback.sound.EqualizerPreset
+import com.pbm.player.playback.sound.EqualizerSettings
+import com.pbm.player.playback.sound.SoundSettings
+import com.pbm.player.playback.sound.VolumeLeveling
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.library.AlbumScreen
 import com.pbm.player.ui.library.ArtistScreen
@@ -68,17 +68,23 @@ import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.PlayerButtons
+import com.pbm.player.ui.player.PlayerSplitState
 import com.pbm.player.ui.player.QUEUE_LIST_TAG
 import com.pbm.player.ui.player.QueueSheet
+import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
+import com.pbm.player.ui.player.SPLIT_START_PANE_TAG
+import com.pbm.player.ui.settings.EqualizerScreen
 import com.pbm.player.ui.settings.PlaybackSettingsScreen
 import com.pbm.player.ui.settings.SettingsState
+import com.pbm.player.ui.settings.SoundSettingsScreen
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
 import java.nio.ByteBuffer
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -175,6 +181,24 @@ class ScreenRenderTest {
         }
         compose.onNodeWithText("Clear queue on shuffle play").assertIsDisplayed()
         compose.onNodeWithText("Relative seeking").assertIsDisplayed()
+    }
+
+    @Test
+    fun soundSettings() {
+        render("settings_sound", darkTheme = false) {
+            SoundSettingsScreen(
+                SoundSettings(6, VolumeLeveling.Album, EqualizerSettings(enabled = true)), onChange = {}, onEqualizer = {}, onBack = {},
+            )
+        }
+        compose.onNodeWithText("6 seconds").assertIsDisplayed()
+    }
+
+    @Test
+    fun equalizer() {
+        render("settings_equalizer", darkTheme = true) {
+            EqualizerScreen(EqualizerSettings(true, EqualizerPreset.Rock.gainsDb), onChange = {}, onBack = {}, onSystemEffects = {})
+        }
+        compose.onNodeWithText("Rock").assertIsDisplayed()
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.pbm.player.playback
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -15,6 +16,11 @@ import androidx.media3.session.MediaSessionService
 import com.pbm.player.MainActivity
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
+import com.pbm.player.playback.sound.CrossfadeLoadControl
+import com.pbm.player.playback.sound.CrossfadePlanner
+import com.pbm.player.playback.sound.SoundControls
+import com.pbm.player.playback.sound.SoundRenderersFactory
+import com.pbm.player.playback.sound.announceAudioSession
 import com.pbm.player.ui.settings.SettingsPreferences
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -57,6 +63,9 @@ class PlaybackService : MediaSessionService() {
     private var saveHistoryJob: Job? = null
     private var periodicSaveJob: Job? = null
     private var playlistChanged = false
+    private var soundSettings: AutoCloseable? = null
+    @VisibleForTesting internal lateinit var sound: SoundControls
+        private set
 
     private data class SavedQueueKey(
         val trackIds: List<String>,
@@ -76,7 +85,10 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         queueStore = QueueStore(this)
         val playbackCache = (application as PbmApplication).playbackCache
-        val player = ExoPlayer.Builder(this)
+        val preferences = SettingsPreferences(this)
+        val sound = SoundControls(preferences.read().sound).also { sound = it }
+        val player = ExoPlayer.Builder(this, SoundRenderersFactory(this, sound))
+            .setLoadControl(CrossfadeLoadControl(sound))
             .setMediaSourceFactory(DefaultMediaSourceFactory(playbackCache.playbackDataSource))
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -88,6 +100,8 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // Pause when headphones are unplugged.
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        player.audioSessionId = (application as PbmApplication).audioSessionId
+        announceAudioSession(player.audioSessionId, isOpen = true)
         player.preloadConfiguration = ExoPlayer.PreloadConfiguration(NEXT_AUDIO_PRELOAD_US)
         player.setShuffleOrder(CurrentFirstShuffleOrder())
         player.addListener(ShuffleFromCurrent(player))
@@ -96,6 +110,12 @@ class PlaybackService : MediaSessionService() {
         player.addListener(SkipFailedTracks(player, (application as PbmApplication).playbackFailures))
         player.addListener(SaveQueue(player))
         player.addListener(playbackCache.preloadUpcoming(scope))
+        val crossfadePlanner = CrossfadePlanner(player, sound)
+        player.addListener(crossfadePlanner)
+        soundSettings = preferences.follow {
+            sound.settings = it.sound
+            crossfadePlanner.update()
+        }
 
         val openApp = PendingIntent.getActivity(
             this,
@@ -129,6 +149,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        soundSettings?.close()
+        announceAudioSession((application as PbmApplication).audioSessionId, isOpen = false)
         mediaSession?.run {
             savePosition(player)
             manualQueue?.let(player::removeListener)

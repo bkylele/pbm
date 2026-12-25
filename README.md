@@ -110,6 +110,17 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   on by default and forgets played songs and pending requests when starting a
   shuffled list. **Relative seeking** lets you drag from anywhere on the seek
   bar to move relative to the current playback position. It is off by default.
+- **Crossfade.** **Settings → Sound** lets the end of a song overlap with the start of
+  the next one, for 1 to 12 seconds, like Spotify. Two songs that follow each other
+  on an album are always played as they are, without a gap, also when shuffle
+  happens to put them in order. No song gives away more than half of itself, and a
+  skip or a repeated song doesn't crossfade.
+- **Volume leveling** (Settings → Sound) makes songs, or whole albums, equally loud
+  with the ReplayGain values that music programs store in MP3, FLAC, Ogg, Opus and
+  M4A files. Files without them play unchanged, and nothing is turned up so far that
+  it would distort.
+- **Equalizer** (Settings → Sound) with ten bands and twelve presets, plus a link to
+  the phone's own sound effects if it has any. Equalizer apps can find PBM too.
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaSessionService`).
 - **Queue jumps.** Tap an upcoming row to put the current song and every
@@ -316,6 +327,10 @@ playback/    the player
   PlaybackHistory        editable snapshots of played occurrences
   PlaybackFailures       SkipFailedTracks, and what it skipped until the user was told
   CurrentFirstShuffleOrder  shuffle order that starts at the chosen song
+  sound/                 what happens to the sound between ExoPlayer and the phone:
+                         CrossfadeSink (two outputs that can overlap), SoundQueue,
+                         CrossfadePlanner (which songs, how long), SoundProcessor
+                         (volume leveling and equalizer), ReplayGain, Equalizer
   MediaItems             Track <-> Media3 MediaItem mapping
   PlayerUiState          snapshot of the player for the UI
   PlayerActions          every command the UI can send
@@ -418,6 +433,31 @@ recomposes nothing. The seek bar's Material slider moves once a second (its
 value is what TalkBack reads); its track and thumb are drawn at the smooth
 position.
 
+ExoPlayer plays one song at a time, and Media3 has no crossfade. PBM adds it at the
+last step, where decoded sound is handed to the phone: `CrossfadeSink` is an
+`AudioSink` around two of Media3's `DefaultAudioSink`s ("voices"). Near a song's end it
+takes the rest of the sound at once and queues it, so ExoPlayer goes on to decode the
+next song, whose sound waits in the other voice. When the crossfade is due, the second
+voice starts, the volumes cross (their squares add up to 1, so the music stays equally
+loud) and the second voice's position is reported, which makes ExoPlayer move on. For
+the rest of the app the song has simply changed a little early: there is one player,
+one queue and one history entry. Two other designs were weighed. A second ExoPlayer for
+the old song's end would have to be kept in step with the first (focus, volume,
+speed, errors, the media session) and could click at every handover. Mixing the two
+songs into one output needs its own resampler, because an output has one sample rate.
+What the design costs: ExoPlayer starts to decode the next song only 10 seconds before
+the end, so for crossfades above 8 seconds the position runs up to 3 seconds ahead
+during the song's last half minute (`CrossfadeSink.reported`), and up to 16 MB of sound
+are held for a moment. `CrossfadePlanner` decides on the main thread; without a plan every
+call passes straight through to one voice, exactly as without PBM's code.
+
+ReplayGain needs no library scan: ExoPlayer reads a file's tags when it opens it and
+hands them over with the sound, and the gain changes at the song's first sample. The
+equalizer is PBM's own (`EqualizerFilter`), because Android's effects differ from phone
+to phone and some can't be used at all. It lowers everything by the strongest boost, so
+nothing is cut off. Both voices share one audio session, so an outside equalizer hears
+both songs of a crossfade.
+
 Player styles are drawn, not composed. A `SkipAnimation` is a function from one
 number, a cover's distance from the page being shown, to its `CoverPose` (place,
 turn, size, shade, depth). The finger, a spring or a fling moves that number, so
@@ -474,6 +514,14 @@ clickable `ListItem`, which sets up eight animations per row.
 - `FavoritesTest`, `FavoritesTabTest`: hearts survive restarts, moved files,
   missing memory cards and damaged entries; undo puts songs back where they
   were; hearting rows, albums and selections, and the Favorites tab.
+- `CrossfadePlaybackTest`: real files, a real ExoPlayer and a simulated speaker
+  (`FakeSpeaker`) that records every sample, when it was heard and how loud. Every
+  crossfade is as long as set and loses nothing, album pairs and crossfade "off" are
+  gapless to the sample, and pausing, jumping, skipping, queue changes, short songs,
+  different sample rates and a failing sound output all work in the middle of one.
+- `CrossfadePlanTest`: which songs continue an album. `ReplayGainTest`,
+  `SoundProcessorTest`: reading the gains of every file type, and what leveling and
+  the equalizer do to the sound. `SoundSettingsTest`: the settings pages.
 - `PlaybackFailureMessageTest`: the message about songs that couldn't be played;
   several failures make one message.
 - `DateAddedTest`: songs keep their "date added" across rescans.
@@ -769,6 +817,12 @@ Reported on a phone with a 2000+ song library.
 ### Playback
 
 - [x] **Say when a song couldn't be played,** and why, instead of skipping it silently.
+- [x] **Crossfade** of 1 to 12 seconds, off between consecutive songs of an album.
+- [x] **Volume leveling** from the files' ReplayGain tags.
+- [x] **Equalizer**, and a link to the phone's own.
+- [ ] **Measure the loudness of files without ReplayGain tags**, so that volume leveling
+  works for them too.
+  Start here: `Waveform` already decodes parts of a song; `SoundProcessor.expect` takes the gain.
 - [ ] **Playback speed.**
   Start here: add the command to `PlayerActions`, implement it in
   `PlayerViewModel`, and expose any new state in `PlayerUiState`.
@@ -1029,3 +1083,14 @@ Each is independent.
     `.mp3` in the library: when their turn comes both are skipped, and a message
     names each song and why. If it happens with the screen off, the message is
     there when you open the app.
+48. Set **Settings → Sound → Crossfade** to 5 and then 12 seconds, and listen to song
+    changes on shuffle, with headphones: the songs overlap without a click, a
+    stutter or a dip, with MP3, FLAC, M4A and Opus files next to one another. Pause,
+    skip and seek during an overlap. Lock the phone and listen to a few more.
+49. With crossfade on, play an album whose songs run into each other: no gap and no
+    crossfade between them.
+50. Turn **Volume leveling** on with files that have ReplayGain tags: a loud and a quiet
+    song are about equally loud, and turning it on mid-song is heard at once.
+51. In **Equalizer**, try **Bass boost** and move single bands while music plays: the sound
+    follows without clicks and doesn't distort. If **Phone's sound effects** is there, it
+    opens, and what you change there is heard in PBM (also over Bluetooth).

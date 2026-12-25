@@ -1,6 +1,7 @@
 package com.pbm.player
 
 import android.app.Application
+import android.media.AudioManager
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -24,6 +25,8 @@ class PbmApplication : Application(), SingletonImageLoader.Factory {
     internal val playbackHistory = PlaybackHistory()
     /** Songs the playback service had to skip, for the app to mention. */
     internal val playbackFailures = PlaybackFailures()
+    /** Names PBM's sound towards the phone, the same as long as the app runs. */
+    internal val audioSessionId by lazy { getSystemService(AudioManager::class.java).generateAudioSessionId() }
     /** The hearted songs, shared by every screen and the playback service. */
     internal val favorites by lazy { FavoritesStore(this) }
     /** Completed once the previous run's exit reasons are on disk, so the crash dialog can't miss them. */
