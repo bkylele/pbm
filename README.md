@@ -51,7 +51,7 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   below do their jobs, and screen readers still get them as actions (the
   artwork offers each of its gestures, and queue rows offer move to the front
   or end of Up next and remove). Each button
-  can be turned back on in `PlayerButtons`.
+  can be turned back on in **Settings → Appearance**.
 - **Player gestures.** On the Now Playing artwork, tap to play/pause, double-tap to open the album,
   press and hold to open the artist, swipe left/right for the next/previous
   song; swipe Now Playing down to close it; on the mini player, swipe up to open
@@ -700,11 +700,8 @@ Reported on a phone with a 2000+ song library.
   including queue-row swipes and 10-second seek actions.
 - [x] **Player styles.** Cover shapes, skip animations, seek bars and
   backgrounds for Now Playing, with a live preview in the settings.
-- [ ] **Button settings.** Let the user show Now Playing's close arrow,
-  play/pause and skip buttons, and the mini player's skip button again. Start
-  here: `PlayerButtons` (`MusicApp`'s `playerButtons`; `PlayerButtons.All` shows
-  everything).
-
+- [x] **Button settings.** **Settings → Appearance** shows Now Playing's close
+  arrow, play/pause and skip buttons, and the mini player's skip button again.
 - [ ] **Choose between folder images and embedded pictures** (folder images
   win today), or more cover file names.
   Start here: `Track.artwork` and `FolderTrackSource.coverPriority`.
@@ -778,18 +775,21 @@ Each is independent.
 
 ### Release
 
-- [ ] **Add the release signing key to the repository secrets** (see "Release
-  signing" above). Until then releases carry a debug-signed APK, and CI makes a
-  new debug key each run, so a newer build can't install over an older one.
-- [ ] **Finish testing on a real device.** Most of the manual checklist below
-  passed with v0.1.0. Check unplugging headphones while playing (item 7),
-  adding and rescanning a song (item 9), the queue and gesture changes
-  (items 22–24), tabletop posture on a foldable (item 25), closing from
-  recents (item 26), the unfolded player and queue (item 27), and the fixes
-  from the code review (items 28–35), and opening the app with a song
-  missing (item 37), covers after a restart (item 38) and scrolling (item 39).
+- [x] **Add the release signing key to the repository secrets** (see "Release
+  signing" above). v0.1.0, v0.1.5 and v0.1.6 carry optimized APKs signed with the
+  same key, so newer builds install over older ones.
+- [x] **Test v0.1.0 on a real device.** Its whole checklist passed (items 1–10
+  below), including unplugging headphones while playing (item 7) and adding and
+  rescanning a song (item 9).
+- [ ] **Test what came after v0.1.0 on a real device.** Not yet confirmed: the
+  search button (item 14), the queue and gesture changes (items 22–24), tabletop
+  posture on a foldable (item 25), closing from recents (item 26), the unfolded
+  player and queue (item 27), the fixes from the code review (items 28–35),
+  shuffling albums (item 36), opening the app with a song missing (item 37),
+  covers after a restart (item 38), scrolling (item 39) and the player styles
+  (items 40–44).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
-  changes on a device; this clears the one remaining lint warning.
+  changes on a device; this clears lint's `OldTargetApi` warning.
   Start here: `app/build.gradle.kts`.
 
 ## Manual test checklist (on a device)
