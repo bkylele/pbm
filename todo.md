@@ -38,3 +38,6 @@ known bugs are in the README's TODO section.
 - **How much battery do the moving styles use?** They draw only while music
   plays and the player is on screen, but how much that costs can only be
   measured on a phone (step 44 of the README's checklist).
+- **Should closing the search keep its text?** Closing it (with the button or
+  Back) clears it, so that a hidden search never leaves songs missing from the
+  lists. A search that is open stays open, with its text, until you close it.

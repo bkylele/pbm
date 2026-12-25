@@ -34,8 +34,10 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   date added or year; artists by name, number of songs or number of albums.
   Titles and names sort without a leading "The" or "A", ellipsis or double
   quote ("The Wall" under W, "...Baby One More Time" under B, `"Heroes"` under H).
-- **Search** by song, album or artist in any library tab. The query follows you
-  between tabs. Tapping a song or using Shuffle starts playback from the song results;
+- **Search** by song, album or artist in any library tab. The button beside
+  **Settings** opens the search field with the keyboard; the button or Back closes
+  it, which clears the search and gives its room back to the lists. The query
+  follows you between tabs. Tapping a song or using Shuffle starts playback from the song results;
   the Albums tab's Shuffle shuffles the album results.
 - **Fast scrolling** in the library. For text sorts, tap or drag the alphabet to
   jump to a letter. `#` (titles starting with a digit or symbol) sits where its
@@ -170,9 +172,9 @@ generated covers (placeholder artwork where a song has none).
 |---|---|---|
 | <img src="docs/screenshots/library_fast_scroll.png" width="240"> | <img src="docs/screenshots/library_date_fast_scroll.png" width="240"> | <img src="docs/screenshots/library_empty.png" width="240"> |
 
-| Reverse alphabet | Mini player during a drag |
-|---|---|
-| <img src="docs/screenshots/library_reverse_alphabet.png" width="240"> | <img src="docs/screenshots/mini_player_drag.png" width="240"> |
+| Search | Reverse alphabet | Mini player during a drag |
+|---|---|---|
+| <img src="docs/screenshots/library_search.png" width="240"> | <img src="docs/screenshots/library_reverse_alphabet.png" width="240"> | <img src="docs/screenshots/mini_player_drag.png" width="240"> |
 
 | Now playing (dark) | Now playing paused (dark) | Playback settings |
 |---|---|---|
@@ -550,6 +552,9 @@ clickable `ListItem`, which sets up eight animations per row.
 - `CloseFromRecentsTest`: the real service, playing silent WAV files in the
   foreground. Closing from recents stops playback, unless **Keep playing after
   closing the app** is on. `PlaybackSettingsTest` checks that setting is saved.
+- `LibrarySearchTest`: the search button sits beside **Settings**, opens the field
+  with the keyboard and gives its room back when closed; closing clears the
+  search, Back ends a selection first, and an open search survives rotation.
 - `DetailTrackSelectionTest`: album and artist song selection, action ordering,
   and cancellation. `TrackRowGestureTest` also checks the square swipe reveal.
 - `FolderTrackSourceTest`: the real folder scan against an in-memory document
@@ -816,8 +821,11 @@ Each is independent.
     to that letter; `#` is at the top. Reverse the sort and check that the rail
     runs from Z to A with `#` last. Switch to Date added, Year, or an artist count sort and
     drag the thumb in both directions. The preview follows the sorted entries.
-    Search for a song, album or artist and switch tabs to check that each tab
-    shows results for the same query.
+    Tap the search button beside **Settings**: the field slides in with the
+    keyboard open. Search for a song, album or artist and switch tabs to check
+    that each tab shows results for the same query. Open an album and come back:
+    the search is still there, without the keyboard. Back or the button closes
+    it, and the whole library is back.
 15. Songs tagged "X feat. Y", "X; Y", "X w/ Y", "X × Y" appear on X's artist
     page, and "X & Y" / "X, Y" too when X has songs of their own; band names
     like "Simon & Garfunkel" stay whole; "The Beatles", "A Perfect Circle" and
