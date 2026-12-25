@@ -78,7 +78,10 @@ class FavoriteSongs(songs: List<Favorite> = emptyList()) {
     /** Hearts [tracks]: they become the first favorites, in their own order. Ones already hearted stay where they are. */
     fun plus(tracks: List<Track>, nowMs: Long): FavoriteSongs {
         val new = tracks.filterNot { it.id in positions }
-        return if (new.isEmpty()) this else FavoriteSongs(new.mapIndexed { place, track -> Favorite.of(track, nowMs, place) } + songs)
+        if (new.isEmpty()) return this
+        // Always after the ones before, even if the clock was set back since: the dates keep the order.
+        val addedMs = songs.maxOfOrNull { it.addedMs }?.let { maxOf(nowMs, it + 1) } ?: nowMs
+        return FavoriteSongs(new.mapIndexed { place, track -> Favorite.of(track, addedMs, place) } + songs)
     }
 
     fun minus(trackIds: Set<String>): FavoriteSongs {

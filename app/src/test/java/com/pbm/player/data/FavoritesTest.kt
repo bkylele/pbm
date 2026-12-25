@@ -64,6 +64,30 @@ class FavoritesTest {
         assertEquals(listOf("b", "1", "2", "3", "a"), store.ids())
     }
 
+    /** A clock can stand still between two quick hearts, or jump back, say after the battery died. */
+    @Test
+    fun heartsStayInTheOrderTheyWereGivenWhateverTheClockSays() {
+        val library = listOf(song("a"), song("b"), song("1"), song("2"), song("c"))
+        val store = store()
+        for (songs in listOf(listOf("a"), listOf("b"), listOf("1", "2"), listOf("c"))) {
+            clock = if (songs == listOf("c")) 5 else 1_000
+            store.set(library.filter { it.id in songs }, true)
+            settle()
+        }
+        fun sorted(reversed: Boolean) =
+            sortFavorites(library, store.state.value!!, SortOrder(FavoriteSortKey.DateHearted, reversed)).map { it.id }
+        assertEquals(listOf("c", "1", "2", "b", "a"), sorted(reversed = true))
+        assertEquals(listOf("a", "b", "1", "2", "c"), sorted(reversed = false))
+
+        // Taken off and put back by Undo, each finds its place again.
+        for (id in listOf("b", "c")) {
+            val removed = store.state.value!!.of(listOf(song(id)))
+            store.set(listOf(song(id)), false)
+            store.add(removed)
+            assertEquals(listOf("c", "1", "2", "b", "a"), store.ids())
+        }
+    }
+
     @Test
     fun favoritesAreStillThereAfterARestart() {
         store().apply { set(listOf(song("a"), song("b")), true) }
