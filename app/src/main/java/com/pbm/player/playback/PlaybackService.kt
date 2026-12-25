@@ -114,6 +114,7 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(SaveQueue(player))
         player.addListener(playbackCache.preloadUpcoming(scope))
         (application as PbmApplication).tagLyrics.follow(player)
+        (application as PbmApplication).widgets.follow(player)
         val crossfadePlanner = CrossfadePlanner(player, sound)
         player.addListener(crossfadePlanner)
         soundSettings = preferences.follow {
@@ -156,6 +157,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         soundSettings?.close()
+        (application as PbmApplication).widgets.playerStopped()
         announceAudioSession((application as PbmApplication).audioSessionId, isOpen = false)
         mediaSession?.run {
             savePosition(player)

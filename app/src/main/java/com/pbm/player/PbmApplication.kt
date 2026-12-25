@@ -14,6 +14,7 @@ import com.pbm.player.playback.PlaybackPreloadCache
 import com.pbm.player.playback.TagLyrics
 import com.pbm.player.playback.browse.Browsing
 import com.pbm.player.ui.components.artworkImageLoader
+import com.pbm.player.widget.PlayerWidgets
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class PbmApplication : Application(), SingletonImageLoader.Factory {
     internal val browsing by lazy { Browsing(this, library, favorites) }
     /** Where the songs that play now are from, for the queue's header ("Next from: Songs"). */
     internal val playbackContextName = MutableStateFlow<String?>(null)
+    internal val widgets by lazy { PlayerWidgets(this) }
     /** Completed once the previous run's exit reasons are on disk, so the crash dialog can't miss them. */
     internal val exitReasonsRecorded = CompletableDeferred<Unit>()
     internal val playbackFiles = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The home-screen widget. The same accent as PbmTheme; from Android 12 on, the wallpaper's colors. -->
+<resources>
+    <color name="widget_surface">#FFF3F2FA</color>
+    <color name="widget_title">#FF1B1B21</color>
+    <color name="widget_text">#FF46464F</color>
+    <color name="widget_button">#FFE0E0FF</color>
+    <color name="widget_on_button">#FF000A5F</color>
+</resources>

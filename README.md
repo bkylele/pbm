@@ -133,6 +133,10 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   trusts can see the library. Android Auto shows apps that aren't from the Play Store
   only after you allow them: in its settings, tap **Version** ten times, then the menu →
   **Developer settings** → **Unknown sources**.
+- **Home-screen widget.** Cover, song and artist with previous, play and next. It can be
+  any size from two cells to most of the screen, and changes its layout with it. From
+  Android 12 on it takes the wallpaper's colors. The buttons also work when PBM isn't
+  running: the music goes on where it stopped.
 - Background playback with the system media notification, lock-screen,
   headset and Bluetooth controls (Media3 `MediaLibraryService`).
 - **Queue jumps.** Tap an upcoming row to put the current song and every
@@ -387,6 +391,9 @@ ui/
   diagnostics/           crash report dialog and menu, CrashReportsViewModel
   theme/                 PbmTheme (dynamic color on Android 12+)
 
+widget/                  the home-screen widget: PlayerWidget (its buttons, which start the
+                         player if need be), PlayerWidgets (draws it, one layout per size)
+
 diagnostics/CrashLog     saves crash / freeze reports (uncaught exceptions,
                          Android's ANR records) for sharing from the phone
 PbmApplication           installs the crash log, provides the image loader, holds
@@ -560,6 +567,10 @@ clickable `ListItem`, which sets up eight animations per row.
   and what spoken requests play. `CarBrowsingTest`: a Media3 browser on the real service
   browses, plays, shuffles, searches and hears of new favorites; strangers see nothing;
   covers. `AppFlowTest` plays what the phone's assistant was asked for.
+- `PlayerWidgetTest`: the widget with the real service: its buttons play, pause and skip,
+  also right after the player started, and it shows the last song when nothing runs.
+  `WidgetRenderTest` draws every size in light, dark and wallpaper colors and with the
+  largest text, and checks that nothing is cut off.
 - `PlaybackFailureMessageTest`: the message about songs that couldn't be played;
   several failures make one message.
 - `DateAddedTest`: songs keep their "date added" across rescans.
@@ -880,6 +891,7 @@ Reported on a phone with a 2000+ song library.
   standard buttons.
   Start here: `PlaybackService` (`setMediaNotificationProvider`) and
   `ManualQueue`, the session's callback.
+- [x] **Home-screen widget.**
 - [x] **Android Auto**: browsing, search and voice requests.
 - [x] **Limit which apps can control playback.** Media3 lets only the system, cars and
   apps with access to notifications control PBM; others can see what plays, no more.
@@ -1141,3 +1153,7 @@ Each is independent.
     work, and so does "play <album> on PBM". Heart a song on the phone: it shows up.
 54. Ask the phone's assistant to play an album, an artist and a song "on PBM", also while
     PBM is closed.
+55. Add the PBM widget to the home screen (4 x 1), then drag it to other sizes: nothing is
+    cut off, and it follows song changes. Close PBM, wait a few minutes and press play on
+    the widget: the music goes on where it stopped. Restart the phone: the widget still
+    shows the song, with a play button.

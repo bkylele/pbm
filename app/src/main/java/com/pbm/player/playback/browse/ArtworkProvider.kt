@@ -9,13 +9,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.size.Scale
-import coil3.toBitmap
 import com.pbm.player.PbmApplication
+import com.pbm.player.ui.components.loadCover
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
@@ -37,13 +32,7 @@ class ArtworkProvider : ContentProvider() {
         val app = checkNotNull(context).applicationContext as PbmApplication
         val cover = runBlocking {
             val track = uri.lastPathSegment?.let { app.browsing.tree().track(it) } ?: return@runBlocking null
-            val request = ImageRequest.Builder(app)
-                .data(track.artwork)
-                .size(COVER_PX)
-                .scale(Scale.FILL)
-                .allowHardware(false) // Its pixels are read below.
-                .build()
-            (SingletonImageLoader.get(app).execute(request) as? SuccessResult)?.image?.toBitmap()
+            track.loadCover(app, COVER_PX)
         } ?: throw FileNotFoundException("No cover for $uri")
         return openPipeHelper(uri, MIME_TYPE, null, cover) { output, _, _, _, bitmap ->
             try {

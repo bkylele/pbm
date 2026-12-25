@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">PBM player</string>
+    <string name="widget_description">Shows what plays, with buttons to control it.</string>
+    <string name="widget_empty_title">PBM</string>
+    <string name="widget_empty_text">Tap to choose music</string>
+    <!-- In the widget picker. -->
+    <string name="widget_sample_title">Song title</string>
+    <string name="widget_sample_artist">Artist</string>
+</resources>
