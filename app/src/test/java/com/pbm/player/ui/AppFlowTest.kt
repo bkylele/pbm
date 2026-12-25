@@ -3,6 +3,7 @@ package com.pbm.player.ui
 import android.app.Application
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Looper
 import android.provider.DocumentsContract
 import androidx.activity.BackEventCompat
@@ -49,6 +50,10 @@ import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.swipe
+import androidx.lifecycle.Lifecycle
+import com.pbm.player.PbmApplication
+import com.pbm.player.data.Track
+import com.pbm.player.playback.toMediaItem
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.QUEUE_LIST_TAG
 import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
@@ -59,6 +64,7 @@ import com.pbm.player.ui.player.style.SeekBarStyle
 import com.pbm.player.ui.player.style.SkipAnimation
 import com.pbm.player.ui.settings.SettingsPreferences
 import java.io.File
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -619,6 +625,33 @@ class AppFlowTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 service.get().sessions.single().player.mediaItemCount == 3
             }
+        }
+    }
+
+    @Test
+    fun aSongThatCannotBePlayedIsSkippedAndNamedOnceTheAppIsOnScreen() {
+        val failures = (app as PbmApplication).playbackFailures
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            scenario.moveToState(Lifecycle.State.CREATED) // In the background.
+            service.get().sessions.single().player.apply {
+                setMediaItem(Track("gone", Uri.parse("content://test/gone"), "Gone song").toMediaItem())
+                prepare()
+                play()
+            }
+            repeat(300) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+                if (failures.state.value == null) Thread.sleep(10)
+            }
+            assertEquals(1, failures.state.value?.songs)
+
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            val message = "Couldn't play “Gone song”. The file is missing or can't be opened."
+            waitForText(message)
+            compose.onNodeWithText(message).assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(15_000)
+            compose.onNodeWithText(message).assertDoesNotExist()
+            assertEquals(null, failures.state.value)
         }
     }
 

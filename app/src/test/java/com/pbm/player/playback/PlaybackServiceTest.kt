@@ -239,7 +239,13 @@ class PlaybackServiceTest {
         assertEquals(10, tried())
         assertEquals(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, player.playerError?.errorCode)
         assertTrue(player.playWhenReady)
-        assertEquals(emptyList<String>(), (context as PbmApplication).playbackHistory.visits.value.map { it.track.title })
+        val app = context as PbmApplication
+        // One report for all of them, naming the last.
+        assertEquals(
+            PlaybackFailure("Missing 9", PlaybackProblem.Missing, songs = 10, stopped = true),
+            app.playbackFailures.state.value,
+        )
+        assertEquals(emptyList<String>(), app.playbackHistory.visits.value.map { it.track.title })
     }
 
     @Test
@@ -248,17 +254,21 @@ class PlaybackServiceTest {
         try {
             player.setMediaItems(tracks.map { it.toMediaItem() })
             player.playWhenReady = true
-            val skipFailedTracks = PlaybackService.SkipFailedTracks(player)
+            val failures = PlaybackFailures()
+            val skipFailedTracks = SkipFailedTracks(player, failures)
 
             // The audio output failing to start would fail for every song in the queue.
             skipFailedTracks.onPlayerError(
                 PlaybackException("No audio output", null, PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED),
             )
             assertEquals(0, player.currentMediaItemIndex)
+            assertEquals(PlaybackFailure(tracks[0].title, PlaybackProblem.Phone, stopped = true), failures.state.value)
+            failures.seen(failures.state.value!!)
             skipFailedTracks.onPlayerError(
                 PlaybackException("Missing file", null, PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND),
             )
             assertEquals(1, player.currentMediaItemIndex)
+            assertEquals(PlaybackFailure(tracks[0].title, PlaybackProblem.Missing), failures.state.value)
         } finally {
             player.release()
         }

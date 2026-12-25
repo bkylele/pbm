@@ -314,6 +314,7 @@ playback/    the player
   QueueStore             the saved queue and position
   ManualQueue            service edits for requests and upcoming playlist occurrences
   PlaybackHistory        editable snapshots of played occurrences
+  PlaybackFailures       SkipFailedTracks, and what it skipped until the user was told
   CurrentFirstShuffleOrder  shuffle order that starts at the chosen song
   MediaItems             Track <-> Media3 MediaItem mapping
   PlayerUiState          snapshot of the player for the UI
@@ -473,6 +474,8 @@ clickable `ListItem`, which sets up eight animations per row.
 - `FavoritesTest`, `FavoritesTabTest`: hearts survive restarts, moved files,
   missing memory cards and damaged entries; undo puts songs back where they
   were; hearting rows, albums and selections, and the Favorites tab.
+- `PlaybackFailureMessageTest`: the message about songs that couldn't be played;
+  several failures make one message.
 - `DateAddedTest`: songs keep their "date added" across rescans.
 - `ArtistRulesTest`, `SortPrefixesTest`: featuring words, separators (always and
   "only for artists on their own"), names never split, the words and symbols
@@ -765,6 +768,7 @@ Reported on a phone with a 2000+ song library.
 
 ### Playback
 
+- [x] **Say when a song couldn't be played,** and why, instead of skipping it silently.
 - [ ] **Playback speed.**
   Start here: add the command to `PlayerActions`, implement it in
   `PlayerViewModel`, and expose any new state in `PlayerUiState`.
@@ -1021,3 +1025,7 @@ Each is independent.
     one and tapping others: all are in **Favorites**, the last hearted first.
     **Undo** in the message puts things back. In a file manager, rename a hearted
     song's file and refresh the library: its heart is still there.
+47. Rename a queued song's file without refreshing, and put a text file renamed to
+    `.mp3` in the library: when their turn comes both are skipped, and a message
+    names each song and why. If it happens with the screen off, the message is
+    there when you open the app.

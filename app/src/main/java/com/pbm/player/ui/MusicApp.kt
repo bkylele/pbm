@@ -51,7 +51,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -59,6 +62,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.pbm.player.PbmApplication
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.Track
@@ -89,6 +93,7 @@ import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.performPlayerGesture
 import com.pbm.player.ui.player.isSplitPlayerWindow
+import com.pbm.player.ui.player.message
 import com.pbm.player.ui.player.rememberDisplayFeatures
 import com.pbm.player.ui.player.rememberPlayerSplitState
 import com.pbm.player.ui.player.tabletopFoldBounds
@@ -102,6 +107,7 @@ import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.ui.settings.SettingsScreen
 import com.pbm.player.ui.settings.SettingsState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** Navigation destinations. Extension point: new screens (settings, genres, ...) get a route here. */
@@ -212,6 +218,20 @@ fun MusicApp(
 
     // After Android recreates the app, the back stack can reopen on Now Playing before the saved
     // queue is back, or with none at all: return to the library if no song shows up soon.
+    val playbackFailures = (context.applicationContext as PbmApplication).playbackFailures
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(playbackFailures, lifecycle) {
+        // Only while the app is on screen: what failed before that is still there when it returns.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            playbackFailures.state.collectLatest { failure ->
+                if (failure == null) return@collectLatest
+                delay(FAILURE_SETTLE_MS) // Several songs can fail at once: say it once.
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(failure.message(context.resources), duration = SnackbarDuration.Long)
+                playbackFailures.seen(failure)
+            }
+        }
+    }
     LaunchedEffect(hasTrack) {
         if (!hasTrack) {
             delay(EMPTY_NOW_PLAYING_GRACE_MS)
@@ -595,4 +615,7 @@ private class PagePlayback(
 )
 
 private const val EMPTY_NOW_PLAYING_GRACE_MS = 1_500L
+
+/** How long songs may go on failing one after the other before the message about them shows. */
+private const val FAILURE_SETTLE_MS = 400L
 private val MiniPlayerSpacing = 8.dp

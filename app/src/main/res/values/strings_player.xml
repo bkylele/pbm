@@ -54,4 +54,18 @@
     <string name="player_split_queue_only">Queue full screen</string>
     <string name="player_split_larger_player">Larger player</string>
     <string name="player_split_larger_queue">Larger queue</string>
+
+    <!-- Songs that couldn't be played. The reason follows. -->
+    <string name="playback_failed_song">Couldn\'t play “%1$s”. %2$s</string>
+    <plurals name="playback_failed_songs">
+        <item quantity="one">Couldn\'t play %1$d song. %2$s</item>
+        <item quantity="other">Couldn\'t play %1$d songs. %2$s</item>
+    </plurals>
+    <string name="playback_problem_missing">The file is missing or can\'t be opened.</string>
+    <string name="playback_problem_damaged">The file is damaged.</string>
+    <string name="playback_problem_unsupported">This phone doesn\'t support its format.</string>
+    <!-- After several songs: about the last one, or where to look when playback stopped. -->
+    <string name="playback_failed_last">The last was “%1$s”.</string>
+    <string name="playback_failed_stopped">Playback stopped. Check that the music folder or memory card is still there.</string>
+    <string name="playback_failed_phone">Playback stopped: the phone couldn\'t start its audio output.</string>
 </resources>

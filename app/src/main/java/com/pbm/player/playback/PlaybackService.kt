@@ -5,8 +5,6 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
@@ -34,7 +32,7 @@ import kotlinx.coroutines.launch
  *
  * Besides playing, the service:
  * - shuffles starting from the chosen song ([CurrentFirstShuffleOrder]),
- * - skips files that fail to play instead of stopping the queue,
+ * - skips files that fail to play instead of stopping the queue ([SkipFailedTracks]),
  * - saves the queue ([QueueStore]) and restores it, paused, the next time it starts.
  *
  * The UI talks to this service only through a Media3 `MediaController` (see [PlayerViewModel]).
@@ -95,7 +93,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(ShuffleFromCurrent(player))
         val manualQueue = ManualQueue(player, history).also { this.manualQueue = it }
         player.addListener(manualQueue)
-        player.addListener(SkipFailedTracks(player))
+        player.addListener(SkipFailedTracks(player, (application as PbmApplication).playbackFailures))
         player.addListener(SaveQueue(player))
         player.addListener(playbackCache.preloadUpcoming(scope))
 
@@ -146,46 +144,6 @@ class PlaybackService : MediaSessionService() {
         }
         scope.cancel()
         super.onDestroy()
-    }
-
-    /**
-     * Skips a file that can't be played (corrupt, unsupported codec, deleted, access lost)
-     * instead of stopping the whole queue — but only while the user wants playback, so a
-     * restored, paused queue doesn't race through its songs on its own.
-     *
-     * Playback stops instead on a device error (such as the audio output failing to start),
-     * which would fail for every song, and after [MAX_FAILED_IN_A_ROW] failed songs in a row:
-     * with the memory card removed, a 3,000-song queue would otherwise race to its end.
-     */
-    internal class SkipFailedTracks(private val player: Player) : Player.Listener {
-        /** Songs that failed in a row while playing. */
-        private var failedInARow = 0
-
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) failedInARow = 0
-        }
-
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // A new queue starts a new count. Removing a passed request (failed too) doesn't.
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) failedInARow = 0
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            if (!player.playWhenReady || !error.isSourceError) return
-            failedInARow++
-            if (player.hasNextMediaItem() && failedInARow < minOf(player.mediaItemCount, MAX_FAILED_IN_A_ROW)) {
-                player.seekToNextMediaItem()
-                player.prepare()
-            }
-        }
-
-        /**
-         * The file is missing, unreadable or can't be decoded (IO, parsing and decoding errors).
-         * Not the system reclaiming the decoder (4006), audio output (5xxx) or unexpected errors.
-         */
-        private val PlaybackException.isSourceError: Boolean
-            get() = errorCode in
-                PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
     }
 
     /** Keeps [QueueStore] up to date: the track list when the queue changes, the position often. */
@@ -327,6 +285,5 @@ class PlaybackService : MediaSessionService() {
         const val POSITION_SAVE_INTERVAL_MS = 15_000L
         const val NEXT_AUDIO_PRELOAD_US = 3_000_000L
         const val HISTORY_SAVE_DELAY_MS = 250L
-        const val MAX_FAILED_IN_A_ROW = 10
     }
 }
