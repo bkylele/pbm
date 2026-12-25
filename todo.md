@@ -44,3 +44,7 @@ known bugs are in the README's TODO section.
 - **Should "Back to now playing" also show above the current song?** The request was
   about scrolling low in the queue. It also shows in a long **Played** section,
   where the current song is just as far away.
+- **Should the divider's handle stay at the edge as well?** The request was for an easy
+  way back to the split screen that doesn't clash with the back gesture. The
+  button replaces the handle at the edge instead of joining it, because
+  anything that can be dragged there blocks the gesture or is blocked by it.

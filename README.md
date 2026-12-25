@@ -143,9 +143,10 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   foldables. The album art's color carries over the divider and fades into
   the queue. Drag the handle between them: it ticks past each stop and, when
   let go, snaps to the nearest one, player to queue 1:2, 1:1 or 2:1, or one
-  side full screen (a quick flick moves one stop). From full screen the handle
-  waits at the edge: drag or tap it to bring the other side back. **Up Next** also
-  brings a hidden queue back. The divider remembers its place while the app
+  side full screen (a quick flick moves one stop). With one side full screen the
+  handle goes away, so the back gesture works along the whole edge, and a
+  split-screen button in the top right corner brings the other side back where it
+  was. **Up Next** also brings a hidden queue back. The divider remembers its place while the app
   runs, and folding the phone returns to the usual player.
 
 On the Songs tab, tap the first song to start the list or use **Shuffle**.
@@ -202,7 +203,8 @@ frame by frame.
 | --- | --- | --- |
 | <img src="docs/screenshots/now_playing_split.png" width="240"> | <img src="docs/screenshots/now_playing_split_one_third.png" width="240"> | <img src="docs/screenshots/now_playing_split_two_thirds.png" width="240"> |
 
-[Unfolded, player full screen](docs/screenshots/now_playing_split_player_only.png)
+[Unfolded, player full screen](docs/screenshots/now_playing_split_player_only.png), [queue full
+screen](docs/screenshots/now_playing_split_queue_only.png): the button at the top right brings both back.
 
 ## Build and run
 
@@ -309,7 +311,8 @@ ui/
                          ArtistRow, SortButton, LibraryLabels
   player/                MiniPlayer, NowPlayingScreen, TabletopNowPlaying,
                          SplitNowPlaying (unfolded player | queue panes),
-                         QueueSheet, PlayerControls, SeekBar,
+                         SplitRestoreButton, QueueSheet, QueueReturnButton,
+                         PlayerControls, SeekBar,
                          PlayerGestures (which gesture does what, swipe helpers)
   player/style/          how Now Playing looks: PlayerStyle (the four choices),
                          SkipAnimation (cover poses), CoverLayer, StyledCover and
@@ -447,8 +450,10 @@ clickable `ListItem`, which sets up eight animations per row.
 - `PlayerGesturesTest`: every player gesture and its configuration (including
   turning one off), a flick back the other way, a song change mid-drag, the
   live position for "previous", and the screen-reader actions;
-  `ArtworkColorTest`: a cover's main color. `SplitDividerTest`: queue rows
-  beside a parked divider stay tappable. `TabletopSlideTest`: the tabletop
+  `ArtworkColorTest`: a cover's main color. `SplitDividerTest`: with one
+  side full screen the edge is free for the queue's rows, the button at the top
+  brings either side back at the last ratio, and a handle held at the edge can
+  still be dragged back. `TabletopSlideTest`: the tabletop
   panes keep their size while the screen slides.
 - `NowPlayingArtworkTest`: the cover animates on pause and resume, keeps its
   paused size across track changes, and holds the pause badge until playback
@@ -609,7 +614,8 @@ clickable `ListItem`, which sets up eight animations per row.
   above the hinge, controls and queue below it, 10-second seek buttons, and
   the return to the standard layout. On an unfolded phone, it checks the
   player and queue halves, the divider snapping to 1:1, 1:2 and 2:1, closing
-  the queue by dragging to the edge, **Up Next** bringing it back, the
+  the queue by dragging to the edge, the split-screen button and **Up Next**
+  bringing it back, the
   divider's screen-reader actions, and folding back to the usual player.
 
 ## TODO
@@ -660,6 +666,9 @@ Reported on a phone with a 2000+ song library.
   the fold and transport, 10-second seek, and queue below it.
 - [x] **Unfolded player and queue side by side,** with a draggable divider that
   resizes them or shows either one full screen.
+- [x] **Getting the split screen back clashed with the back gesture.** With one side
+  full screen, the handle waited in a 12 dp strip at the edge: a swipe beside it
+  went back, and one on it couldn't. A button at the top replaces it.
 - [x] **Show the active sort in the fast scroller.** Date, year, and count sorts
   use a proportional thumb and matching preview. The alphabet changes direction
   with the text sort.
@@ -902,13 +911,14 @@ Each is independent.
     on the left half and the queue on the right. Drag the handle between them:
     it ticks at each stop and snaps to 1:2, 1:1 or 2:1 when let go nearby. Let
     go near the right edge to show only the player, and near the left edge to
-    show only the queue. From the edge, tap or drag the
-    handle to bring both back, and tap **Up Next** when the queue is hidden.
+    show only the queue. The handle goes away: swipe Back from both edges, also at
+    half height, and check that it closes the player. Reopen it and tap the
+    split-screen button in the top right corner: both sides come back as wide as
+    they were. **Up Next** does the same when the queue is hidden.
     Swipe the queue's songs, reorder them, and swipe down on the player to
     close it. Fold the phone: the usual player comes back, without the queue.
     Drag from 1:2 to 2:1: the cover stays sharp. With only the queue showing,
-    tap songs near the left edge: they play (the strip at the very edge
-    brings the player back).
+    tap songs near the left edge: they play.
 28. Remove the memory card (or move the music folder) and press Play on a
     restored queue: playback stops after 10 songs, and **Played** gains no rows.
 29. With 100 songs in Up next, swipe back on the artwork: no stutter. Queue a

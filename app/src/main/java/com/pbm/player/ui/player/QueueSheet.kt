@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -111,6 +112,8 @@ fun QueueSheet(
     onRowGesture: (QueueEntry, PlayerGestureAction) -> Unit = { _, _ -> },
     /** Background of an embedded queue; transparent lets the screen behind it show (unfolded pane). */
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    /** Buttons after "Clear" in the header, while no rows are selected. */
+    headerActions: @Composable RowScope.() -> Unit = {},
     /** Closes the queue. Null for a queue that is part of the screen (the unfolded player's pane). */
     onDismiss: (() -> Unit)?,
 ) {
@@ -405,6 +408,7 @@ fun QueueSheet(
                     },
                     enabled = (state.playbackHistory.isNotEmpty() || state.queued.isNotEmpty()) && removingIds.isEmpty(),
                 ) { Text(stringResource(R.string.queue_clear)) }
+                headerActions()
                 if (embedded && onDismiss != null) {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.queue_close))

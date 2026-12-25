@@ -4,18 +4,17 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -33,7 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -87,6 +86,12 @@ class PlayerSplitState(fraction: Float = DEFAULT_SPLIT_FRACTION, restoreFraction
 
     val isPlayerVisible: Boolean get() = fraction > 0f
     val isQueueVisible: Boolean get() = fraction < 1f
+
+    /** One side fills the screen and the divider was let go: [showBoth] brings the other one back. */
+    val isOneSideOnly: Boolean get() = !isDragging && (!isPlayerVisible || !isQueueVisible)
+
+    /** The divider is (almost) at an edge of the screen, and not held there. */
+    internal val isAtEdge: Boolean get() = !isDragging && (fraction < EDGE_FRACTION || fraction > 1f - EDGE_FRACTION)
 
     private val mutex = MutatorMutex()
 
@@ -166,8 +171,9 @@ internal fun splitSettleTarget(fraction: Float, velocity: Float, flingVelocity: 
 /**
  * The player ([start]) and the queue ([end]) side by side, with a draggable divider between them,
  * like the resizable panes of the Claude app on foldables. Dragging resizes both; releasing near
- * an edge or flinging toward it shows one pane full screen, and the divider then waits at that
- * edge to bring the other pane back (drag it, or tap it).
+ * an edge or flinging toward it shows one pane full screen. The divider then goes away: at the edge
+ * of the screen it would be in the way of the system's back gesture, and the back gesture in its
+ * way. [SplitRestoreButton], at the top of the pane, brings the other one back.
  *
  * A pane narrower than the narrowest stop (a third of the width) keeps that layout and slides out
  * of view, fading, instead
@@ -204,7 +210,7 @@ internal fun SplitPanes(
         layout(totalWidth, height) {
             startPane.place(0, 0)
             endPane.place(dividerX, 0)
-            // At an edge the handle stays fully on screen, so it can be grabbed to bring the pane back.
+            // Held at an edge, the handle stays fully on screen.
             val handleX = (dividerX - divider.width / 2).coerceIn(0, (totalWidth - divider.width).coerceAtLeast(0))
             divider.place(handleX, (height - divider.height) / 2)
         }
@@ -257,62 +263,45 @@ private fun SplitDivider(state: PlayerSplitState, widthPx: () -> Int) {
     val queueLabel = stringResource(R.string.player_split_queue_only)
     val largerPlayerLabel = stringResource(R.string.player_split_larger_player)
     val largerQueueLabel = stringResource(R.string.player_split_larger_queue)
-    // Only these three states matter to the semantics; reading them doesn't recompose per drag frame.
-    val playerOnly by remember(state) { derivedStateOf { !state.isQueueVisible } }
-    val queueOnly by remember(state) { derivedStateOf { !state.isPlayerVisible } }
+    // Only these states matter to the handle; reading them doesn't recompose per drag frame.
+    val oneSideOnly by remember(state) { derivedStateOf { state.isOneSideOnly } }
+    val atEdge by remember(state) { derivedStateOf { state.isAtEdge } }
+    val handleAlpha by animateFloatAsState(if (atEdge) 0f else 1f, label = "splitHandleAlpha")
     val canEnlargePlayer by remember(state) { derivedStateOf { state.isPlayerVisible && state.fraction < SPLIT_RATIO_STOPS.last() - STOP_TOLERANCE } }
     val canEnlargeQueue by remember(state) { derivedStateOf { state.isQueueVisible && state.fraction > SPLIT_RATIO_STOPS.first() + STOP_TOLERANCE } }
-    val description = when {
-        playerOnly -> playerLabel
-        queueOnly -> queueLabel
-        else -> bothLabel
-    }
-    // Parked at a screen edge, the handle shrinks to a strip along it, so it doesn't take the
-    // touches meant for the pane beside it (a queue row's artwork, say).
-    val touchWidth by animateDpAsState(
-        if ((playerOnly || queueOnly) && !active) DIVIDER_EDGE_TOUCH_WIDTH else DIVIDER_TOUCH_WIDTH,
-        label = "splitTouchWidth",
-    )
-    Box(
-        modifier = Modifier
-            .size(width = touchWidth, height = DIVIDER_TOUCH_HEIGHT)
-            // At the screen edge, a drag on the handle moves it instead of triggering system Back.
-            .systemGestureExclusion()
-            .testTag(SPLIT_DIVIDER_TAG)
-            .semantics {
-                contentDescription = label
-                stateDescription = description
-                customActions = buildList {
-                    if (playerOnly || queueOnly) add(CustomAccessibilityAction(bothLabel) { scope.launch { state.showBoth() }; true })
-                    if (!playerOnly) add(CustomAccessibilityAction(playerLabel) { scope.launch { state.showPlayerOnly() }; true })
-                    if (!queueOnly) add(CustomAccessibilityAction(queueLabel) { scope.launch { state.showQueueOnly() }; true })
-                    if (canEnlargePlayer) add(CustomAccessibilityAction(largerPlayerLabel) { scope.launch { state.enlargePlayer() }; true })
-                    if (canEnlargeQueue) add(CustomAccessibilityAction(largerQueueLabel) { scope.launch { state.enlargeQueue() }; true })
-                }
+    // With one side full screen there is nothing to touch here: the edge of the screen belongs to
+    // the pane and the system's back gesture.
+    val touch = if (oneSideOnly) Modifier else Modifier
+        .testTag(SPLIT_DIVIDER_TAG)
+        .semantics {
+            contentDescription = label
+            stateDescription = bothLabel
+            customActions = buildList {
+                add(CustomAccessibilityAction(playerLabel) { scope.launch { state.showPlayerOnly() }; true })
+                add(CustomAccessibilityAction(queueLabel) { scope.launch { state.showQueueOnly() }; true })
+                if (canEnlargePlayer) add(CustomAccessibilityAction(largerPlayerLabel) { scope.launch { state.enlargePlayer() }; true })
+                if (canEnlargeQueue) add(CustomAccessibilityAction(largerQueueLabel) { scope.launch { state.enlargeQueue() }; true })
             }
-            .draggable(
-                state = dragState,
-                orientation = Orientation.Horizontal,
-                onDragStarted = { state.startDrag() },
-                onDragStopped = { velocity ->
-                    val width = widthPx()
-                    scope.launch {
-                        state.settle(
-                            velocityFraction = if (width > 0) velocity / width else 0f,
-                            flingFraction = if (width > 0) flingPx / width else Float.MAX_VALUE,
-                        )
-                    }
-                },
-            )
-            .pointerInput(state) {
-                // A tap on the handle at an edge brings the hidden pane back.
-                detectTapGestures(onTap = {
-                    if (!state.isPlayerVisible || !state.isQueueVisible) scope.launch { state.showBoth() }
-                })
+        }
+        .draggable(
+            state = dragState,
+            orientation = Orientation.Horizontal,
+            onDragStarted = { state.startDrag() },
+            onDragStopped = { velocity ->
+                val width = widthPx()
+                scope.launch {
+                    state.settle(
+                        velocityFraction = if (width > 0) velocity / width else 0f,
+                        flingFraction = if (width > 0) flingPx / width else Float.MAX_VALUE,
+                    )
+                }
             },
+        )
+    Box(
+        modifier = Modifier.size(DIVIDER_TOUCH_WIDTH, DIVIDER_TOUCH_HEIGHT).then(touch),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(handleWidth, handleHeight).background(handleColor, CircleShape))
+        Box(Modifier.graphicsLayer { alpha = handleAlpha }.size(handleWidth, handleHeight).background(handleColor, CircleShape))
     }
 }
 
@@ -333,8 +322,8 @@ private const val STOP_TOLERANCE = 0.01f
 private val DIVIDER_TOUCH_WIDTH = 32.dp
 private val DIVIDER_TOUCH_HEIGHT = 160.dp
 
-/** Width of the handle's touch strip while it waits at a screen edge. */
-private val DIVIDER_EDGE_TOUCH_WIDTH = 12.dp
+/** This close to an edge (as a share of the width) the handle fades out, unless it is held. */
+private const val EDGE_FRACTION = 0.05f
 
 internal const val SPLIT_DIVIDER_TAG = "splitDivider"
 internal const val SPLIT_START_PANE_TAG = "splitPlayerPane"

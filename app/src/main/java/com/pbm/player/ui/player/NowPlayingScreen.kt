@@ -143,7 +143,8 @@ fun NowPlayingScreen(
     style: PlayerStyle = PlayerStyle.Default,
     tabletopFold: IntRect? = null,
     tabletopQueue: (@Composable () -> Unit)? = null,
-    splitQueue: (@Composable () -> Unit)? = null,
+    /** The queue beside the player on an unfolded phone; it shows the given actions in its header. */
+    splitQueue: (@Composable (headerActions: @Composable RowScope.() -> Unit) -> Unit)? = null,
     splitState: PlayerSplitState? = null,
 ) {
     val onAction = remember(actions, onCollapse, onShowAlbum, onShowArtist) {
@@ -204,13 +205,19 @@ fun NowPlayingScreen(
             // Each side has its own system bar padding.
             val scope = rememberCoroutineScope()
             val showQueue: () -> Unit = { scope.launch { split.showQueue() } }
+            val showBoth: () -> Unit = { scope.launch { split.showBoth() } }
             SplitPanes(
                 state = split,
                 modifier = screen,
                 start = {
                     NowPlayingPlayer(
                         state, positionMs, actions, gestures, buttons, onAction, onCollapse, showQueue, showArtwork,
-                        showTrackDetails, relativeSeeking, style, topBarActions, Modifier.fillMaxSize().safeDrawingPadding(),
+                        showTrackDetails, relativeSeeking, style,
+                        topBarActions = {
+                            topBarActions()
+                            SplitRestoreButton(split, queueReturns = true, onClick = showBoth)
+                        },
+                        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
                         besideQueue = true,
                     )
                 },
@@ -238,7 +245,7 @@ fun NowPlayingScreen(
                             }
                             .safeDrawingPadding(),
                     ) {
-                        splitQueue()
+                        splitQueue { SplitRestoreButton(split, queueReturns = false, onClick = showBoth) }
                     }
                 },
             )

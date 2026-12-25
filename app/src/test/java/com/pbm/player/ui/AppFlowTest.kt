@@ -623,6 +623,22 @@ class AppFlowTest {
             val divider = compose.onNodeWithTag(SPLIT_DIVIDER_TAG).fetchSemanticsNode().boundsInRoot
             val queue = compose.onNodeWithTag(QUEUE_LIST_TAG).fetchSemanticsNode().boundsInRoot
             assertTrue(queue.left >= divider.center.x)
+
+            // Drag the divider to either edge: the button on the side left over brings both back.
+            for (edge in listOf(-1, 1)) {
+                compose.onNodeWithTag(SPLIT_DIVIDER_TAG).performTouchInput {
+                    swipe(center, center + Offset(edge * 330.dp.toPx(), 0f), 1_000)
+                }
+                compose.waitUntil(TIMEOUT_MS) {
+                    compose.onAllNodesWithContentDescription("Show player and queue").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag(SPLIT_DIVIDER_TAG).assertDoesNotExist()
+                compose.onNodeWithContentDescription("Show player and queue").performClick()
+                compose.waitForIdle()
+                compose.onNodeWithTag(SPLIT_DIVIDER_TAG).assertIsDisplayed()
+                compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+                compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
+            }
         }
     }
 

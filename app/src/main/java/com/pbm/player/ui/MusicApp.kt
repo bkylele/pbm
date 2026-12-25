@@ -14,6 +14,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -312,10 +313,10 @@ fun MusicApp(
             queueOpen = false
         }
     }
-    val queuePane: @Composable () -> Unit = {
+    val queuePane: @Composable (@Composable RowScope.() -> Unit) -> Unit = { headerActions ->
         QueueSheet(
             playerState.value, playerViewModel, activeGestures, embedded = true, queueGesture,
-            containerColor = Color.Transparent, onDismiss = null,
+            containerColor = Color.Transparent, headerActions = headerActions, onDismiss = null,
         )
     }
 

@@ -587,7 +587,9 @@ class ScreenRenderTest {
         render("now_playing_split", darkTheme = true, waitForImages = true) {
             NowPlayingScreen(
                 state, NoOpPlayerActions, onCollapse = {},
-                splitQueue = if (unfolded) { { QueueSheet(state, NoOpPlayerActions, embedded = true, containerColor = Color.Transparent, onDismiss = null) } } else null,
+                splitQueue = if (unfolded) {
+                    { header -> QueueSheet(state, NoOpPlayerActions, embedded = true, containerColor = Color.Transparent, headerActions = header, onDismiss = null) }
+                } else null,
                 splitState = split,
             )
         }
@@ -640,9 +642,16 @@ class ScreenRenderTest {
         assertEquals(1f, split.fraction)
         compose.onAllNodesWithTag(QUEUE_LIST_TAG).assertCountEquals(0)
         near(width, bounds(SPLIT_START_PANE_TAG).right)
-        // The handle waits at the edge to bring the queue back.
-        near(width, bounds(SPLIT_DIVIDER_TAG).right)
+        // The handle leaves the edge to the back gesture; a button at the top brings the queue back.
+        compose.onAllNodesWithTag(SPLIT_DIVIDER_TAG).assertCountEquals(0)
         snapshot("now_playing_split_player_only")
+        compose.onNodeWithContentDescription("Show player and queue").performClick()
+        compose.waitForIdle()
+        near(width * 2 / 3, bounds(SPLIT_START_PANE_TAG).right)
+        compose.onAllNodesWithContentDescription("Show player and queue").assertCountEquals(0)
+        dragDividerTo(width - 40.dp)
+        compose.waitForIdle()
+        assertEquals(1f, split.fraction)
 
         // "Up Next" brings the queue back at the last ratio.
         compose.onNodeWithText("Up Next:", substring = true).performClick()
@@ -657,7 +666,9 @@ class ScreenRenderTest {
         assertEquals(0f, split.fraction)
         compose.onAllNodesWithContentDescription("Album artwork").assertCountEquals(0)
         compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
-        divider.performCustomAccessibilityActionWithLabel("Show player and queue")
+        compose.onAllNodesWithTag(SPLIT_DIVIDER_TAG).assertCountEquals(0)
+        snapshot("now_playing_split_queue_only")
+        compose.onNodeWithContentDescription("Show player and queue").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
         compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
