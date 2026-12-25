@@ -723,9 +723,11 @@ Reported on a phone with a 2000+ song library.
 - [ ] **Choose between folder images and embedded pictures** (folder images
   win today), or more cover file names.
   Start here: `Track.artwork` and `FolderTrackSource.coverPriority`.
-- [ ] **Per-song menu** (play next, details…).
+- [ ] **Per-song menu** (details, go to album or artist…). Play next and add to
+  the end of the queue are swipes already; a menu would make them easier to find.
   Start here: `TrackRow(trailingContent = …, onLongClick = …)`.
-- [ ] **More buttons on Now Playing** (queue, like, sleep timer…).
+- [ ] **More buttons on Now Playing** (like, sleep timer…). The queue already opens
+  from **Up Next**.
   Start here: `NowPlayingScreen`'s `topBarActions` slot,
   `TrackInfo(trailing = …)` and `PlayerControlsRow`.
 - [ ] **Theme** (colors, typography, shapes).
@@ -746,13 +748,16 @@ Reported on a phone with a 2000+ song library.
   `QueueStore`. Media3 requires playback to actually start once the receiver
   launches the service, or Android stops the app, so test with an unplayable
   saved queue on a device.
-- [ ] **Custom notification buttons and session commands.**
-  Start here: `PlaybackService` (`setMediaNotificationProvider`,
-  `MediaSession.Callback`).
-- [ ] **Limit which apps can control playback.** Any app can connect to the
-  exported `PlaybackService` today (Media3's default).
-  Start here: `MediaSession.Callback.onConnect` in `PlaybackService`; keep the
-  system media controls and Bluetooth working.
+- [ ] **Custom notification buttons** (shuffle, repeat, like…). PBM's own queue
+  commands to the service exist (`QueueCommands`); the notification has only the
+  standard buttons.
+  Start here: `PlaybackService` (`setMediaNotificationProvider`) and
+  `ManualQueue`, the session's callback.
+- [ ] **Limit which apps can control playback.** Only PBM can edit the queue's
+  sections, but any app can still connect to the exported `PlaybackService` and
+  play, pause or replace the songs (Media3's default).
+  Start here: `ManualQueue.onConnect`; keep the system media controls and
+  Bluetooth working.
 
 ### From the code review (December 2026)
 
