@@ -330,6 +330,26 @@ class PlayerViewModelTest {
     }
 
     @Test
+    fun theQueueSaysWhichListItsSongsAreFrom() {
+        val vm = newViewModel()
+        val albums = MusicLibrary(tracks.map { it.copy(album = "Album") }).albums
+        listOf<Pair<String, (String) -> Unit>>(
+            "Songs" to { vm.playTracks(tracks, 1, it) },
+            "Selection" to { vm.playAll(tracks, it) },
+            "Artist" to { vm.shufflePlay(tracks, contextName = it) },
+            "Albums" to { vm.shuffleAlbums(albums, contextName = it) },
+        ).forEach { (name, start) ->
+            start(name)
+            waitUntil { vm.state.value.upcomingContextName == name }
+        }
+        vm.playAll(emptyList(), "Nothing to play")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Albums", vm.state.value.upcomingContextName)
+        vm.playTracks(tracks, 0)
+        waitUntil { vm.state.value.upcomingContextName == null }
+    }
+
+    @Test
     fun shuffleAlbumsPlaysAlbumByAlbumWithTheSongShuffleOff() {
         val vm = newViewModel()
         // Song shuffle is on beforehand; it would mix the albums' songs.
@@ -364,7 +384,7 @@ class PlayerViewModelTest {
         }
         servicePlayer.setMediaItems(library.map { it.toMediaItem() }, 0, 0L)
         servicePlayer.seekTo(1, 0L)
-        vm.enqueue(tracks[3], atFront = false)
+        vm.enqueue(listOf(tracks[3]))
         val store = QueueStore(app)
         waitUntil {
             vm.state.value.currentTrackId == library[1].id &&
@@ -388,7 +408,7 @@ class PlayerViewModelTest {
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(tracks.take(2).map { it.toMediaItem() }, 0, 0L)
         servicePlayer.seekTo(1, 0L)
-        vm.enqueueAll(listOf(tracks[3], tracks[2]))
+        vm.enqueue(listOf(tracks[3], tracks[2]))
         waitUntil { vm.state.value.queued.size == 2 && vm.state.value.playbackHistory.size == 1 }
         val requests = vm.state.value.queued
         val file = silentSong(File(app.cacheDir, "shuffle-play.wav"))
@@ -434,7 +454,7 @@ class PlayerViewModelTest {
         servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 2, 765L)
         servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
         // The same song is both an album track and an explicit request.
-        vm.enqueue(tracks[0], atFront = true)
+        vm.enqueue(listOf(tracks[0]), atFront = true)
         waitUntil { vm.state.value.queued.size == 1 && vm.state.value.upcomingContext.size == 4 }
         val context = vm.state.value.upcomingContext
         assertEquals(listOf(3, 4, 0, 1).map { tracks[it].id }, context.map { it.trackId })
@@ -453,8 +473,8 @@ class PlayerViewModelTest {
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
         servicePlayer.shuffleModeEnabled = true
-        vm.enqueue(tracks[3], atFront = false)
-        vm.enqueue(tracks[3], atFront = true)
+        vm.enqueue(listOf(tracks[3]))
+        vm.enqueue(listOf(tracks[3]), atFront = true)
         waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 4 }
         val manual = vm.state.value.queued
         val context = vm.state.value.upcomingContext
@@ -478,7 +498,7 @@ class PlayerViewModelTest {
         servicePlayer.setMediaItems(library, 1_800, 765L)
         servicePlayer.shuffleModeEnabled = true
         servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
-        vm.enqueue(tracks[0], atFront = false)
+        vm.enqueue(listOf(tracks[0]))
         waitUntil { vm.state.value.upcomingContext.size == 3_199 && vm.state.value.queued.size == 1 }
         val state = vm.state.value
         val removed = setOf(
@@ -535,7 +555,7 @@ class PlayerViewModelTest {
         servicePlayer.seekTo(1, 765L)
         servicePlayer.shuffleModeEnabled = true
         servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
-        vm.enqueueAll(listOf(tracks[2], tracks[2]))
+        vm.enqueue(listOf(tracks[2], tracks[2]))
         waitUntil { vm.state.value.playbackHistory.size == 1 && vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 4 }
         val state = vm.state.value
         val played = state.playbackHistory.single()
@@ -565,7 +585,7 @@ class PlayerViewModelTest {
         servicePlayer.seekTo(1, 765L)
         servicePlayer.shuffleModeEnabled = true
         servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
-        vm.enqueueAll(listOf(library[2], library[2]))
+        vm.enqueue(listOf(library[2], library[2]))
         waitUntil {
             vm.state.value.upcomingContext.size == 3_200 && vm.state.value.playbackHistory.size == 1 &&
                 vm.state.value.queued.size == 2
@@ -649,7 +669,7 @@ class PlayerViewModelTest {
         val vm = newViewModel()
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(tracks.take(3).map { it.toMediaItem() }, 0, 0L)
-        vm.enqueueAll(tracks.drop(3))
+        vm.enqueue(tracks.drop(3))
         waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 2 }
         val firstContextId = checkNotNull(vm.state.value.currentEntryId)
         val (firstRequest, secondRequest) = vm.state.value.queued
@@ -692,7 +712,7 @@ class PlayerViewModelTest {
         val vm = newViewModel()
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(tracks.take(3).map { it.toMediaItem() }, 0, 0L)
-        vm.enqueueAll(tracks.drop(3))
+        vm.enqueue(tracks.drop(3))
         waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 2 }
         val firstContextId = checkNotNull(vm.state.value.currentEntryId)
         val requests = vm.state.value.queued
@@ -723,7 +743,7 @@ class PlayerViewModelTest {
         servicePlayer.setMediaItems(library.map { it.toMediaItem() }, 0, 0L)
         servicePlayer.shuffleModeEnabled = true
         servicePlayer.repeatMode = Player.REPEAT_MODE_ALL
-        vm.enqueueAll(listOf(tracks[0], tracks[0]))
+        vm.enqueue(listOf(tracks[0], tracks[0]))
         waitUntil { vm.state.value.upcomingContext.size == 3_200 && vm.state.value.queued.size == 2 }
         val state = vm.state.value
         val target = state.upcomingContext[75]
@@ -761,8 +781,8 @@ class PlayerViewModelTest {
         val vm = newViewModel()
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
-        vm.enqueue(tracks[3], atFront = false)
-        vm.enqueue(tracks[2], atFront = true)
+        vm.enqueue(listOf(tracks[3]))
+        vm.enqueue(listOf(tracks[2]), atFront = true)
         waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 4 }
 
         vm.clearQueue()
@@ -778,7 +798,7 @@ class PlayerViewModelTest {
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(tracks.take(3).map { it.toMediaItem() }, 0, 0L)
         // Same song twice: the queue must seek to a particular request, not just the song ID.
-        vm.enqueueAll(listOf(tracks[3], tracks[3], tracks[4]))
+        vm.enqueue(listOf(tracks[3], tracks[3], tracks[4]))
         waitUntil { vm.state.value.queued.size == 3 && vm.state.value.upcomingContext.size == 2 }
         val firstContextId = checkNotNull(vm.state.value.currentEntryId)
         val skippedRequest = vm.state.value.queued.first()
@@ -806,7 +826,7 @@ class PlayerViewModelTest {
         val vm = newViewModel()
         waitUntil { service.get().sessions.isNotEmpty() }
         assertFalse(vm.state.value.hasPlayback)
-        vm.setPlaybackContextName("Album")
+        (app as PbmApplication).playbackContextName.value = "Album"
         servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
         waitUntil { vm.state.value.currentTrackId == tracks[0].id }
         vm.skipToNext()
@@ -815,7 +835,7 @@ class PlayerViewModelTest {
                 vm.state.value.playbackHistory.map { it.trackId } == listOf(tracks[0].id)
         }
         servicePlayer.playWhenReady = true
-        vm.enqueue(tracks[2], atFront = true)
+        vm.enqueue(listOf(tracks[2]), atFront = true)
         val store = QueueStore(app)
         waitUntil {
             vm.state.value.queued.size == 1 && store.load()?.tracks?.size == 6 && store.loadHistory().isNotEmpty()
@@ -848,7 +868,7 @@ class PlayerViewModelTest {
             Track(uri.toString(), uri, "Song $index")
         }
 
-        vm.enqueueAll(selection)
+        vm.enqueue(selection)
 
         waitUntil { vm.state.value.queued.size == selection.size }
         assertEquals(1, playlistEdits)
@@ -861,7 +881,7 @@ class PlayerViewModelTest {
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
 
-        vm.enqueueAll(listOf(tracks[4], tracks[3]))
+        vm.enqueue(listOf(tracks[4], tracks[3]))
 
         waitUntil { vm.state.value.queued.size == 2 }
         assertEquals(listOf(tracks[4].id, tracks[3].id), vm.state.value.queued.map { it.trackId })

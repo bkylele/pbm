@@ -113,7 +113,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
-/** Navigation destinations. Extension point: new screens (settings, genres, ...) get a route here. */
+/** Navigation destinations. Extension point: new screens (genres, playlists, ...) get a route here. */
 object Routes {
     const val LIBRARY = "library"
     const val NOW_PLAYING = "now_playing"
@@ -287,11 +287,10 @@ fun MusicApp(
     // An album or artist page plays its songs under the page's name, and queues them all.
     val pagePlayback: (contextName: String?, tracks: List<Track>, queuedMessage: Int) -> PagePlayback =
         { contextName, tracks, queuedMessage ->
-            fun named(play: () -> Unit) = songActions.playNamed(contextName, play)
             PagePlayback(
-                playFrom = { index -> named { playerViewModel.playTracks(tracks, index) } },
-                shuffle = { named { playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay) } },
-                playAll = { named { playerViewModel.playAll(tracks) } },
+                playFrom = { index -> playerViewModel.playTracks(tracks, index, contextName) },
+                shuffle = { playerViewModel.shufflePlay(tracks, settings.clearQueueOnShufflePlay, contextName) },
+                playAll = { playerViewModel.playAll(tracks, contextName) },
                 queue = { songActions.queue(tracks, queuedMessage) },
             )
         }
@@ -304,8 +303,7 @@ fun MusicApp(
     val queueGesture: (QueueEntry, PlayerGestureAction) -> Unit = { entry, action ->
         if (action == PlayerGestureAction.Favorite) {
             // The row's song, not the current one.
-            val library = libraryState.value.library
-            library.albumOf(entry.trackId)?.tracks?.firstOrNull { it.id == entry.trackId }?.let(songActions::toggleFavorite)
+            playerViewModel.queuedTrack(entry.entryId)?.let(songActions::toggleFavorite)
         } else performPlayerGesture(
             action, playerViewModel,
             onOpenPlayer = {
@@ -379,17 +377,13 @@ fun MusicApp(
                     onChooseFolder = openGeneralSettings,
                     onRescan = libraryViewModel::rescan,
                     onTrackClick = { tracks, index ->
-                        songActions.playNamed(songsContextName) { playerViewModel.playTracks(tracks, index) }
+                        playerViewModel.playTracks(tracks, index, songsContextName)
                     },
                     onShufflePlay = { tracks ->
-                        songActions.playNamed(songsContextName) {
-                            playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
-                        }
+                        playerViewModel.shufflePlay(tracks, settings.clearQueueOnShufflePlay, songsContextName)
                     },
                     onShuffleAlbums = { albums ->
-                        songActions.playNamed(albumsContextName) {
-                            playerViewModel.shuffleAlbums(albums, clearQueue = settings.clearQueueOnShufflePlay)
-                        }
+                        playerViewModel.shuffleAlbums(albums, settings.clearQueueOnShufflePlay, albumsContextName)
                     },
                     onAlbumClick = openAlbum,
                     onArtistClick = openArtist,
@@ -398,12 +392,10 @@ fun MusicApp(
                     onArtistSortChange = libraryViewModel::setArtistSort,
                     onFavoriteSortChange = libraryViewModel::setFavoriteSort,
                     onFavoriteClick = { tracks, index ->
-                        songActions.playNamed(favoritesContextName) { playerViewModel.playTracks(tracks, index) }
+                        playerViewModel.playTracks(tracks, index, favoritesContextName)
                     },
                     onShuffleFavorites = { tracks ->
-                        songActions.playNamed(favoritesContextName) {
-                            playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
-                        }
+                        playerViewModel.shufflePlay(tracks, settings.clearQueueOnShufflePlay, favoritesContextName)
                     },
                     contentPadding = listPadding,
                     pagerState = libraryPagerState,

@@ -151,22 +151,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     // region PlayerActions
 
-    override fun setPlaybackContextName(name: String) {
-        contextName.value = name
-        _state.update { it.copy(upcomingContextName = name) }
+    override fun playTracks(tracks: List<Track>, startIndex: Int, contextName: String?) = start(tracks, startIndex, contextName)
+
+    override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean, contextName: String?) {
+        // The service's shuffle order puts the start item first, so every track plays once.
+        if (tracks.isNotEmpty()) start(tracks, Random.nextInt(tracks.size), contextName, shuffle = true, clearQueue)
     }
 
-    override fun playTracks(tracks: List<Track>, startIndex: Int) =
-        startTracks(tracks, startIndex, clearQueue = false)
+    override fun playAll(tracks: List<Track>, contextName: String?) = start(tracks, 0, contextName, shuffle = false)
 
-    private fun startTracks(tracks: List<Track>, startIndex: Int, clearQueue: Boolean) {
+    override fun shuffleAlbums(albums: List<Album>, clearQueue: Boolean, contextName: String?) =
+        // The albums are already in a random order; the player's shuffle would mix their songs.
+        start(albumShuffle(albums), 0, contextName, shuffle = false, clearQueue)
+
+    /** Plays [tracks]; [shuffle] null leaves the shuffle mode as it is. */
+    private fun start(
+        tracks: List<Track>,
+        startIndex: Int,
+        contextName: String?,
+        shuffle: Boolean? = null,
+        clearQueue: Boolean = false,
+    ) {
         if (tracks.isEmpty()) return
+        this.contextName.value = contextName
         val start = startIndex.coerceIn(tracks.indices)
         val items = tracks.mapIndexed { index, track ->
             val item = track.toMediaItem()
             if (clearQueue && index == start) item.withQueueClearRequest() else item
         }
         withController {
+            if (shuffle != null) it.shuffleModeEnabled = shuffle
             it.setMediaItems(items, start, 0L)
             it.prepare()
             it.play()
@@ -198,32 +212,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         _notFound.compareAndSet(query, null)
     }
 
-    override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean) {
-        if (tracks.isEmpty()) return
-        withController { it.shuffleModeEnabled = true }
-        // The service's shuffle order puts the start item first, so every track plays once.
-        startTracks(tracks, Random.nextInt(tracks.size), clearQueue)
-    }
-
-    override fun playAll(tracks: List<Track>) {
-        if (tracks.isEmpty()) return
-        withController { it.shuffleModeEnabled = false }
-        playTracks(tracks, 0)
-    }
-
-    override fun shuffleAlbums(albums: List<Album>, clearQueue: Boolean) {
-        val tracks = albumShuffle(albums)
-        if (tracks.isEmpty()) return
-        // The albums are already in a random order; the player's shuffle would mix their songs.
-        withController { it.shuffleModeEnabled = false }
-        startTracks(tracks, 0, clearQueue)
-    }
-
-    override fun enqueue(track: Track, atFront: Boolean) = enqueue(listOf(track), atFront)
-
-    override fun enqueueAll(tracks: List<Track>) = enqueue(tracks, atFront = false)
-
-    private fun enqueue(tracks: List<Track>, atFront: Boolean) {
+    override fun enqueue(tracks: List<Track>, atFront: Boolean) {
         if (tracks.isEmpty()) return
         // The session is in this process, so Media3 passes the arguments without a Binder
         // transaction (no size limit). One command makes one playlist edit for the whole selection.
@@ -270,7 +259,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
 
     override fun dismissPlayback() {
         contextName.value = null
-        _state.update { it.copy(upcomingContextName = null) }
         withController {
             it.pause()
             it.clearMediaItems()
@@ -313,6 +301,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+
+    /** The song of the queue row [entryId], also when the library doesn't have it (any more). */
+    fun queuedTrack(entryId: String): Track? =
+        history.visits.value.firstOrNull { it.entryId == entryId }?.track ?: controller?.let { player ->
+            (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).occurrenceId(it) == entryId }
+                ?.let { player.getMediaItemAt(it).toTrack() }
+        }
 
     override fun toggleFavorite() = withController {
         it.currentMediaItem?.toTrack()?.let { track -> favorites.set(listOf(track), !isFavorite(track.id)) }

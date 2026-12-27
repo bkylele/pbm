@@ -972,6 +972,26 @@ class AppFlowTest {
         }
     }
 
+    /** The queue plays on when a rescan finds one of its songs gone, so its rows still work. */
+    @Test
+    fun aQueueRowOfASongTheLibraryLostCanBeMadeAFavorite() {
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString("queue_swipe_left", PlayerGestureAction.Favorite.name).commit()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithText("Beta").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isNotEmpty() }
+            FakeDocuments.dir("music", "My Music", "Alpha.mp3" to "audio/mpeg")
+            compose.onNodeWithText("Alpha").performTouchInput { swipeDown(startY = centerY, endY = centerY + 300.dp.toPx()) }
+            waitForText("1 song")
+            openPlayer()
+            compose.onNodeWithText("Up Next", substring = true).performClick()
+            compose.onNode(hasText("Beta") and hasAnyAncestor(hasTestTag(QUEUE_LIST_TAG))).performTouchInput { swipeLeft() }
+            waitForText(app.resources.getQuantityString(R.plurals.favorites_added, 1, 1))
+            assertEquals(listOf("Beta"), (app as PbmApplication).favorites.state.value?.songs?.map { it.title })
+        }
+    }
+
     @Test
     @Config(qualifiers = "w690dp-h841dp-xxhdpi")
     fun anUnfoldedPhoneShowsTheQueueBesideThePlayer() {

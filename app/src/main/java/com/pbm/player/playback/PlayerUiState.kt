@@ -9,8 +9,8 @@ import com.pbm.player.data.ArtworkSource
  * Snapshot of the player, rendered by every player-related UI component (mini player,
  * now playing screen, highlighted row in the library, ...).
  *
- * Extension point: expose more player state here (queue, playback speed, ...) as features
- * need it; the UI reads it without knowing about Media3.
+ * Extension point: expose more player state here (playback speed, ...) as features need it; the
+ * UI reads it without knowing about Media3.
  */
 data class PlayerUiState(
     /** Media id of the current item, equal to [Track.id]; null when nothing is loaded. */
@@ -83,33 +83,31 @@ enum class SkipDirection { Forward, Backward }
  * Every command the UI can send to the player. Screens receive this interface instead of a
  * concrete player, so they stay previewable and testable.
  *
- * Extension point: add new commands (play next, add to queue, set speed, ...) here and
- * implement them in [PlayerViewModel].
+ * Extension point: add new commands (set speed, ...) here and implement them in
+ * [PlayerViewModel]; what a `MediaController` has no words for goes through [QueueCommands].
  */
 interface PlayerActions {
-    /** Updates the displayed name of the selected playback source. */
-    fun setPlaybackContextName(name: String) {}
-    /** Selects [tracks] as the playback context and starts playing at [startIndex]. */
-    fun playTracks(tracks: List<Track>, startIndex: Int)
+    /**
+     * Selects [tracks] as the playback context and starts playing at [startIndex]. The queue shows
+     * [contextName] as the place they are from, here and in the commands below.
+     */
+    fun playTracks(tracks: List<Track>, startIndex: Int, contextName: String? = null)
 
     /** Starts [tracks] in shuffle, discarding pending requests and history when [clearQueue] is true. */
-    fun shufflePlay(tracks: List<Track>, clearQueue: Boolean = true)
+    fun shufflePlay(tracks: List<Track>, clearQueue: Boolean = true, contextName: String? = null)
 
     /** Selects [tracks] as the playback context, turns shuffle off and plays them in order. */
-    fun playAll(tracks: List<Track>)
+    fun playAll(tracks: List<Track>, contextName: String? = null)
 
     /**
      * Plays [albums] in a random order, each album's songs in album order, so the player's own
      * shuffle (which mixes songs) is turned off. Discards pending requests and history when
      * [clearQueue] is true, like [shufflePlay].
      */
-    fun shuffleAlbums(albums: List<Album>, clearQueue: Boolean = true) {}
+    fun shuffleAlbums(albums: List<Album>, clearQueue: Boolean = true, contextName: String? = null) {}
 
-    fun enqueue(track: Track, atFront: Boolean) {}
-    /** Adds a group of tracks as one ordered block at the end of the manual queue. */
-    fun enqueueAll(tracks: List<Track>) {
-        tracks.forEach { enqueue(it, atFront = false) }
-    }
+    /** Adds [tracks] to Up next as one ordered block, at its end or right after the current song. */
+    fun enqueue(tracks: List<Track>, atFront: Boolean = false) {}
     /** Gives a row the place of another row of its [section]. */
     fun moveWithinSection(section: QueueSection, entryId: String, toEntryId: String) {}
     /** Places a row in another [section], before or [after] the row [anchorId], or at its edge. */
@@ -145,9 +143,9 @@ interface PlayerActions {
 
 /** Does nothing. For previews and tests. */
 object NoOpPlayerActions : PlayerActions {
-    override fun playTracks(tracks: List<Track>, startIndex: Int) = Unit
-    override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean) = Unit
-    override fun playAll(tracks: List<Track>) = Unit
+    override fun playTracks(tracks: List<Track>, startIndex: Int, contextName: String?) = Unit
+    override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean, contextName: String?) = Unit
+    override fun playAll(tracks: List<Track>, contextName: String?) = Unit
     override fun togglePlayPause() = Unit
     override fun skipToNext() = Unit
     override fun skipToPrevious() = Unit

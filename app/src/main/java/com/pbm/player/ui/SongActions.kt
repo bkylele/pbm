@@ -66,16 +66,10 @@ internal class SongActions(
     fun trackActions(swipeLeft: PlayerGestureAction, swipeRight: PlayerGestureAction) =
         TrackActions(swipeLeft, swipeRight, ::swipe, ::playSelection, ::queueSelection, ::setFavorite)
 
-    /** Runs [play] with [contextName] as the name of what is playing; null keeps the name. */
-    fun playNamed(contextName: String?, play: () -> Unit) {
-        contextName?.let(player::setPlaybackContextName)
-        play()
-    }
-
     /** Adds [tracks] to the queue and confirms it with [message]. */
     fun queue(tracks: List<Track>, @StringRes message: Int) {
         if (tracks.isNotEmpty()) {
-            player.enqueueAll(tracks)
+            player.enqueue(tracks)
             confirmQueued(resources.getString(message))
         }
     }
@@ -105,8 +99,7 @@ internal class SongActions(
 
     fun toggleFavorite(track: Track) = setFavorite(listOf(track), track.id !in library.state.value.favoriteSongs)
 
-    private fun playSelection(tracks: List<Track>) =
-        playNamed(resources.getString(R.string.library_selection_context)) { player.playAll(tracks) }
+    private fun playSelection(tracks: List<Track>) = player.playAll(tracks, resources.getString(R.string.library_selection_context))
 
     private fun queueSelection(tracks: List<Track>) = queue(tracks, R.string.queue_selection_added)
 
@@ -127,7 +120,7 @@ internal class SongActions(
     }
 
     private fun enqueue(track: Track, atFront: Boolean, @StringRes message: Int) {
-        player.enqueue(track, atFront)
+        player.enqueue(listOf(track), atFront)
         confirmQueued(resources.getString(message).format(track.title))
     }
 

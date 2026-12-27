@@ -912,9 +912,9 @@ class ScreenRenderTest {
 
     private class RecordingActions : PlayerActions {
         val calls = mutableListOf<String>()
-        override fun playTracks(tracks: List<Track>, startIndex: Int) { calls += "playTracks" }
-        override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean) { calls += "shufflePlay" }
-        override fun playAll(tracks: List<Track>) { calls += "playAll" }
+        override fun playTracks(tracks: List<Track>, startIndex: Int, contextName: String?) { calls += "playTracks" }
+        override fun shufflePlay(tracks: List<Track>, clearQueue: Boolean, contextName: String?) { calls += "shufflePlay" }
+        override fun playAll(tracks: List<Track>, contextName: String?) { calls += "playAll" }
         override fun togglePlayPause() { calls += "togglePlayPause" }
         override fun skipToNext() { calls += "skipToNext" }
         override fun skipToPrevious() { calls += "skipToPrevious" }
