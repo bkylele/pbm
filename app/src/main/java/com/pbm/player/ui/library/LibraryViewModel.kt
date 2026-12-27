@@ -97,7 +97,7 @@ class LibraryViewModel(
         val isLoading: Boolean = false,
         val isRefreshing: Boolean = false,
         val scanProgress: ScanProgress? = null,
-        val errorMessage: String? = null,
+        val error: ScanError? = null,
     )
 
     private val input = MutableStateFlow(
@@ -191,6 +191,9 @@ class LibraryViewModel(
         (shownFolder ?: preferences.folderUri)?.let { scan(it) }
     }
 
+    /** The user was told about the [LibraryUiState.error] over the lists. */
+    fun errorShown() = input.update { if (it.tracks.isEmpty()) it else it.copy(error = null) }
+
     /**
      * Scans [folder]. A list that is already on screen stays visible while the scan runs
      * ([LibraryUiState.isRefreshing]); a folder shown for the first time starts from its cached
@@ -207,7 +210,7 @@ class LibraryViewModel(
                     isLoading = songs.tracks.isEmpty(),
                     isRefreshing = songs.tracks.isNotEmpty(),
                     scanProgress = null,
-                    errorMessage = null,
+                    error = null,
                 )
             }
             shownFolder = folder
@@ -252,17 +255,13 @@ class LibraryViewModel(
                 // A worker may fail while this scan is being cancelled; don't overwrite the new scan's state.
                 ensureActive()
                 Log.w(TAG, "Scanning $folder failed", e)
-                // Readable messages for the screen; the details are in the log above.
-                val message = getApplication<Application>().getString(
-                    if (e is SecurityException) R.string.library_error_no_access else R.string.library_error_scan_failed,
-                )
                 input.update {
                     it.copy(
                         folderName = it.folderName ?: folder.lastPathSegment,
                         isLoading = false,
                         isRefreshing = false,
                         scanProgress = null,
-                        errorMessage = message,
+                        error = if (e is SecurityException) ScanError.NoAccess else ScanError.Failed,
                     )
                 }
             }
@@ -362,7 +361,7 @@ class LibraryViewModel(
             isLoading = input.isLoading,
             isRefreshing = input.isRefreshing,
             scanProgress = input.scanProgress,
-            errorMessage = input.errorMessage,
+            error = input.error,
         )
 
         private fun ScanProgress?.coerceAtLeastDone(next: ScanProgress): ScanProgress =

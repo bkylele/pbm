@@ -203,17 +203,18 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun aFailedScanShowsAReadableMessage() {
+    fun aFailedScanSaysWhy() {
         val failures = listOf(
-            SecurityException("Permission Denial: reading com.android.externalstorage") to R.string.library_error_no_access,
-            IllegalArgumentException("No cursor for content://something") to R.string.library_error_scan_failed,
+            SecurityException("Permission Denial: reading com.android.externalstorage") to ScanError.NoAccess,
+            IllegalArgumentException("No cursor for content://something") to ScanError.Failed,
         )
-        for ((failure, message) in failures) {
+        for ((failure, error) in failures) {
             next = CompletableDeferred<List<Track>>().apply { completeExceptionally(failure) }
             val vm = viewModel()
-            waitUntil { vm.state.value.errorMessage != null }
+            waitUntil { vm.state.value.error != null }
             with(vm.state.value) {
-                assertEquals(app.getString(message), errorMessage)
+                assertEquals(error, this.error)
+                assertEquals(LibraryBody.Error, body())
                 assertFalse(isLoading)
                 assertFalse(isRefreshing)
             }
@@ -229,7 +230,7 @@ class LibraryViewModelTest {
         // Until the scan's work, saving included, has ended: only the state's own collector is left.
         waitUntil { previousScans.size == 1 && vm.viewModelScope.coroutineContext.job.children.count() == 1 }
         assertEquals(emptyList<Track>(), vm.state.value.tracks)
-        assertNull(vm.state.value.errorMessage)
+        assertNull(vm.state.value.error)
         assertEquals(dated, cachedTracks())
 
         // The files are back: the rescan reuses the cached songs and their dates.

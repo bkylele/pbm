@@ -21,7 +21,10 @@ class FakeDocuments : DocumentsProvider() {
 
         private class Doc(val name: String, val mime: String, val children: List<String>)
         private val docs = mutableMapOf<String, Doc>()
+        /** Folders that may not be read. */
         val failing = mutableSetOf<String>()
+        /** Folders whose storage doesn't answer, such as a memory card that is out. */
+        val offline = mutableSetOf<String>()
         private val lastModified = mutableMapOf<String, Long>()
 
         private val sizes = mutableMapOf<String, Long>()
@@ -58,6 +61,7 @@ class FakeDocuments : DocumentsProvider() {
             contents.clear()
             gone.clear()
             failing.clear()
+            offline.clear()
         }
 
         /** The tree uri the folder picker would return for the folder with id [rootId]. */
@@ -98,6 +102,7 @@ class FakeDocuments : DocumentsProvider() {
 
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         if (parentDocumentId in failing) throw SecurityException("no access to $parentDocumentId")
+        require(parentDocumentId !in offline) { "Missing file for $parentDocumentId" }
         return cursor(projection, docs.getValue(parentDocumentId).children)
     }
 

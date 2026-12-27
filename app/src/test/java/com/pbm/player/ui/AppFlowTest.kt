@@ -986,6 +986,48 @@ class AppFlowTest {
         }
     }
 
+    /** The folder's memory card is out for a moment, or a cloud drive doesn't answer. */
+    @Test
+    fun aFailedRescanLeavesTheSongsOnScreenAndOffersToTryAgain() {
+        val failed = app.getString(R.string.library_scan_failed)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            FakeDocuments.offline += "music"
+            fun pullDown() = compose.onNodeWithText("Alpha").performTouchInput { swipeDown(startY = centerY, endY = centerY + 300.dp.toPx()) }
+            repeat(2) {
+                pullDown()
+                waitForText(failed)
+                compose.onNodeWithText("Alpha").assertIsDisplayed()
+            }
+            // It was said: turning the phone doesn't say it again.
+            scenario.recreate()
+            waitForText("2 songs")
+            compose.onNodeWithText(failed).assertDoesNotExist()
+
+            pullDown()
+            waitForText(failed)
+            FakeDocuments.offline.clear()
+            FakeDocuments.dir("music", "My Music", "Alpha.mp3" to "audio/mpeg", "Beta.flac" to "audio/flac", "Gamma.mp3" to "audio/mpeg")
+            compose.onNodeWithText(app.getString(R.string.library_error_retry)).performClick()
+            waitForText("3 songs")
+            compose.onNodeWithText(failed).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aFolderThatPbmMayNoLongerReadCanBeChosenAgain() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            FakeDocuments.failing += "music"
+            compose.onNodeWithText("Alpha").performTouchInput { swipeDown(startY = centerY, endY = centerY + 300.dp.toPx()) }
+            waitForText(app.getString(R.string.library_no_access))
+            compose.onNodeWithText("Alpha").assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.library_action_choose_folder)).performClick()
+            compose.waitForIdle()
+            scenario.onActivity { assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, shadowOf(it).nextStartedActivityForResult?.intent?.action) }
+        }
+    }
+
     /** The queue plays on when a rescan finds one of its songs gone, so its rows still work. */
     @Test
     fun aQueueRowOfASongTheLibraryLostCanBeMadeAFavorite() {

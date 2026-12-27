@@ -27,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -83,6 +84,7 @@ import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryTab
 import com.pbm.player.ui.library.LibraryTabRow
 import com.pbm.player.ui.library.LibraryViewModel
+import com.pbm.player.ui.library.ScanError
 import com.pbm.player.ui.library.albumTitle
 import com.pbm.player.ui.library.body
 import com.pbm.player.ui.player.MINI_PLAYER_HEIGHT
@@ -110,7 +112,9 @@ import com.pbm.player.ui.settings.SoundSettingsScreen
 import com.pbm.player.ui.settings.previewCovers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Navigation destinations. Extension point: new screens (genres, playlists, ...) get a route here. */
@@ -255,6 +259,20 @@ fun MusicApp(
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(libraryViewModel::onFolderSelected)
+    }
+    // The songs of the last scan stay on screen, and those that are still there play.
+    LaunchedEffect(libraryViewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            libraryViewModel.state.map { it.error.takeIf { _ -> it.tracks.isNotEmpty() } }.distinctUntilChanged().filterNotNull().collectLatest { error ->
+                libraryViewModel.errorShown()
+                val chooseAgain = error == ScanError.NoAccess
+                val action = resources.getString(if (chooseAgain) R.string.library_action_choose_folder else R.string.library_error_retry)
+                val answer = snackbarHostState.showNow(resources.getString(error.message), action, SnackbarDuration.Long)
+                if (answer == SnackbarResult.ActionPerformed) {
+                    if (chooseAgain) folderPicker.launch(libraryViewModel.folderPickerStart()) else libraryViewModel.rescan()
+                }
+            }
+        }
     }
     val backupSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME_TYPE)) { file ->
         file?.let(backupViewModel::save)

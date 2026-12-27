@@ -17,6 +17,9 @@
     <string name="library_error_retry">Try again</string>
     <string name="library_error_scan_failed">This folder couldn\'t be read. Try again, or choose another folder.</string>
     <string name="library_error_no_access">This folder can no longer be read. Choose it again to grant access.</string>
+    <!-- Over the songs of the last scan, with a button to try again or to choose the folder. -->
+    <string name="library_scan_failed">Your music folder couldn\'t be read</string>
+    <string name="library_no_access">PBM may no longer read your music folder</string>
     <string name="library_no_tracks">No audio files found in this folder</string>
     <string name="library_choose_another_folder">Choose another folder</string>
     <string name="library_shuffle">Shuffle</string>

@@ -1,5 +1,7 @@
 package com.pbm.player.ui.library
 
+import androidx.annotation.StringRes
+import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.Artist
@@ -48,8 +50,8 @@ data class LibraryUiState(
     val isRefreshing: Boolean = false,
     /** Progress of the running scan, once the number of files is known. */
     val scanProgress: ScanProgress? = null,
-    /** Human-readable error from the last scan, if it failed. */
-    val errorMessage: String? = null,
+    /** Why the last scan failed, if it did. With songs on screen, only until the user was told. */
+    val error: ScanError? = null,
     /** The Songs tab's alphabet rail, for [tracks]. */
     val songSections: AlphabetSections<Track> = songSections(library, tracks, songSort.key),
     /** The Albums tab's alphabet rail, for [albums]. */
@@ -60,14 +62,23 @@ data class LibraryUiState(
     val favoriteSections: AlphabetSections<Track> = favoriteSections(library, favorites, favoriteSort.key),
 )
 
+/**
+ * Why the music folder couldn't be read: [explanation] fills the page when there is nothing else to
+ * show, [message] goes over the lists of the last scan.
+ */
+enum class ScanError(@param:StringRes val explanation: Int, @param:StringRes val message: Int) {
+    /** Only choosing the folder again helps. */
+    NoAccess(R.string.library_error_no_access, R.string.library_no_access),
+    Failed(R.string.library_error_scan_failed, R.string.library_scan_failed),
+}
+
 /** What the library screen's body shows. */
 internal enum class LibraryBody { NoFolder, Loading, Error, NoTracks, Tabs }
 
 internal fun LibraryUiState.body() = when {
     folderName == null && !isLoading -> LibraryBody.NoFolder
     isLoading -> LibraryBody.Loading
-    errorMessage != null -> LibraryBody.Error
-    tracks.isEmpty() -> LibraryBody.NoTracks
+    tracks.isEmpty() -> if (error != null) LibraryBody.Error else LibraryBody.NoTracks
     else -> LibraryBody.Tabs
 }
 

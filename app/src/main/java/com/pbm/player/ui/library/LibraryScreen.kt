@@ -119,7 +119,7 @@ fun LibraryScreen(
     // its part changes.
     val body by remember { derivedStateOf { currentState().body() } }
     val isRefreshing by remember { derivedStateOf { currentState().isRefreshing } }
-    val errorMessage by remember { derivedStateOf { currentState().errorMessage.orEmpty() } }
+    val error by remember { derivedStateOf { currentState().error } }
     val content by remember { derivedStateOf { currentState().listed() } }
     var query by rememberSaveable { mutableStateOf("") }
     // Scroll-to-top requests per tab: a title tap scrolls the tab on screen, a search every tab.
@@ -251,7 +251,7 @@ fun LibraryScreen(
             when (shownBody) {
                 LibraryBody.NoFolder -> EmptyFolderState(onChooseFolder, fill, contentPadding)
                 LibraryBody.Loading -> LoadingState({ currentState().scanProgress }, fill, contentPadding)
-                LibraryBody.Error -> ErrorState(errorMessage, onRescan, onChooseFolder, fill, contentPadding)
+                LibraryBody.Error -> ErrorState(error?.let { stringResource(it.explanation) }.orEmpty(), onRescan, onChooseFolder, fill, contentPadding)
                 LibraryBody.NoTracks -> NoTracksState(onRescan, onChooseFolder, fill, contentPadding)
                 LibraryBody.Tabs -> LibraryTabs(
                     content = content,
@@ -292,7 +292,7 @@ fun LibraryScreen(
 
 /** The state without a scan's status and progress: what the tabs list, which stays equal while a scan only moves on. */
 private fun LibraryUiState.listed() =
-    copy(folderName = null, isLoading = false, isRefreshing = false, scanProgress = null, errorMessage = null)
+    copy(folderName = null, isLoading = false, isRefreshing = false, scanProgress = null, error = null)
 
 /** The determinate progress of a rescan once its size is known; the only part a scan's progress recomposes. */
 @Composable

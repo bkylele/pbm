@@ -67,6 +67,7 @@ import com.pbm.player.ui.library.AlbumScreen
 import com.pbm.player.ui.library.ArtistScreen
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryUiState
+import com.pbm.player.ui.library.ScanError
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.PlayerButtons
@@ -494,10 +495,14 @@ class ScreenRenderTest {
         compose.onNodeWithText("First Song").assertIsDisplayed()
         snapshot("library_refreshing")
 
-        state = LibraryUiState(folderName = "Music", errorMessage = "This folder can no longer be read. Choose it again to grant access.")
+        state = LibraryUiState(folderName = "Music", error = ScanError.NoAccess)
         compose.onNodeWithText("Try again").performClick()
         assertEquals(true, retried)
         snapshot("library_error")
+
+        // The songs of the last scan are better than an error (the message comes from MusicApp).
+        state = LibraryUiState(folderName = "Music", tracks = tracks, error = ScanError.Failed)
+        compose.onNodeWithText("First Song").assertIsDisplayed()
     }
 
     @Test
