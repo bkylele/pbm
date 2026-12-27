@@ -154,6 +154,35 @@ class LibrarySearchTest {
     }
 
     @Test
+    fun accentsDoNotMatterAndWordsMayBeAnywhereWhenNothingHasTheWholeText() {
+        fun song(id: String, title: String, artist: String, album: String) =
+            Track(id, Uri.EMPTY, title, artist, album, albumArtist = artist, path = "$id.mp3")
+        val halo = song("1", "Halo", "Beyoncé", "I Am")
+        val yellow = song("2", "Yellow", "Coldplay", "Parachutes")
+        val anthem = song("3", "Coldplay Yellow Tribute", "Cover Band", "Covers")
+        val music = MusicLibrary(listOf(halo, yellow, anthem))
+        val entries = LibraryEntries(music.tracks, music.albums, music.artists, favorites = listOf(yellow))
+        fun titles(query: String) = entries.search(query).tracks.map { it.title }.toSet()
+
+        val accentless = entries.search("beyonce")
+        assertEquals(listOf("Halo"), accentless.tracks.map { it.title })
+        assertEquals(listOf("I Am"), accentless.albums.map { it.title })
+        assertEquals(listOf("Beyoncé"), accentless.artists.map { it.name })
+        assertEquals(setOf("Halo"), titles("HÁLO"))
+
+        val words = entries.search("yellow by coldplay")
+        assertEquals(setOf("Yellow", "Coldplay Yellow Tribute"), words.tracks.map { it.title }.toSet())
+        assertEquals(setOf("Parachutes", "Covers"), words.albums.map { it.title }.toSet())
+        assertEquals(setOf("Coldplay", "Cover Band"), words.artists.map { it.name }.toSet())
+        assertEquals(listOf("Yellow"), words.favorites.map { it.title })
+
+        // Something has the whole text, so the words apart don't count.
+        assertEquals(setOf("Coldplay Yellow Tribute"), titles("coldplay yellow"))
+        assertEquals(emptySet<String>(), titles("by"))
+        assertEquals(emptySet<String>(), titles("yellow nothing"))
+    }
+
+    @Test
     fun withoutALibraryThereIsNothingToSearch() {
         state = LibraryUiState()
         show()

@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaConstants
 import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
@@ -133,6 +134,76 @@ class BrowseTreeTest {
         }
     }
 
+    /** A folder of untagged files is one album: none of its songs may be out of reach. */
+    @Test
+    fun aLongAlbumAndAnArtistWithManyAlbumsAreSplitByNumber() {
+        val untagged = (1..500).map {
+            val name = it.toString().padStart(3, '0')
+            Track("content://docs/u/$name", Uri.parse("content://docs/u/$name"), "Recording $name", path = "Recordings/$name.mp3")
+        }
+        val many = (1..250).map { track("Single $it", "Prolific", "Release ${it.toString().padStart(3, '0')}") }
+        val library = MusicLibrary(untagged + many)
+        val tree = BrowseTree(context, library, FavoriteSongs())
+
+        val album = BrowseTree.pathOf(BrowseTree.ALBUM, library.albums.single { it.title == null }.id)
+        val parts = tree.children(album)!!
+        assertEquals(listOf("1–200", "201–400", "401–500"), parts.map { it.title })
+        assertEquals("100 songs", parts.last().mediaMetadata.subtitle)
+        assertEquals("401–500", tree.item(parts.last().mediaId)!!.title)
+        assertNull(tree.item("$album/501–600"))
+        assertNull(tree.children("$album/501–600"))
+        assertEquals(untagged.map { it.title }, parts.flatMap { tree.children(it.mediaId)!! }.map { it.title })
+        // A song picked in a part goes on through the whole album.
+        val picked = tree.children(parts[1].mediaId)!![4]
+        assertEquals("Recording 205", tree.item(picked.mediaId)!!.title)
+        assertEquals(PlayRequest(untagged, 204, name = "Unknown album"), tree.playRequest(picked.mediaId))
+
+        val artist = tree.children("artists")!!.single { it.title == "Prolific" }
+        // Folders of numbers are a list, not covers side by side.
+        assertNull(artist.mediaMetadata.extras!!.get(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE))
+        val ranges = tree.children(artist.mediaId)!!
+        assertEquals(listOf("Shuffle", "1–200", "201–250"), ranges.map { it.title })
+        assertEquals("50 albums", ranges.last().mediaMetadata.subtitle)
+        assertEquals("201–250", tree.item(ranges.last().mediaId)!!.title)
+        val albums = ranges.drop(1).flatMap { tree.children(it.mediaId)!! }
+        assertEquals((1..250).map { "Release ${it.toString().padStart(3, '0')}" }, albums.map { it.title })
+        assertEquals(250, tree.playRequest(ranges.first().mediaId)!!.tracks.size)
+    }
+
+    @Test
+    fun searchTakesNoNoticeOfAccentsAndKnowsTheAlbumArtist() {
+        val halo = track("Halo", "Beyoncé", "I Am", 1)
+        val duet = track("Duet", "Guest", "Café Nights", 1).copy(albumArtist = "Zoë Keating")
+        val tree = BrowseTree(context, MusicLibrary(listOf(halo, duet)), FavoriteSongs())
+        assertEquals(listOf("Beyoncé", "Halo"), tree.search("beyonce").map { it.title })
+        assertEquals(listOf("Café Nights", "Duet"), tree.search("CAFE").map { it.title })
+        assertEquals(listOf("Zoë Keating", "Duet"), tree.search("zoe").map { it.title })
+        assertEquals(listOf("Halo"), tree.search("halo by beyonce").map { it.title })
+        assertEquals(listOf(halo), tree.playRequestFor("beyonce", null)!!.tracks)
+        assertEquals(listOf(duet), tree.playRequestFor("cafe nights", null)!!.tracks)
+        assertEquals(listOf(halo), tree.playRequestFor(null, Bundle().apply { putString(MediaStore.EXTRA_MEDIA_ARTIST, "beyonce") })!!.tracks)
+    }
+
+    @Test
+    fun anAlbumWithoutAnArtistSaysSoInTheCarToo() {
+        val tree = BrowseTree(context, MusicLibrary(listOf(yellow.copy(artist = null, albumArtist = null))), FavoriteSongs())
+        assertEquals("Unknown artist", tree.children("albums")!!.single().mediaMetadata.subtitle)
+    }
+
+    /** The queue's header names what was asked for. */
+    @Test
+    fun aRequestWithDetailsSaysWhereItsSongsAreFrom() {
+        fun name(vararg extras: Pair<String, String>) =
+            tree.playRequestFor(null, Bundle().apply { extras.forEach { (key, value) -> putString(key, value) } })!!.name
+        assertEquals("Parachutes", name(MediaStore.EXTRA_MEDIA_ALBUM to "parachutes"))
+        assertEquals("Coldplay", name(MediaStore.EXTRA_MEDIA_ARTIST to "coldplay"))
+        assertEquals("Parachutes", name(MediaStore.EXTRA_MEDIA_ALBUM to "parachutes", MediaStore.EXTRA_MEDIA_ARTIST to "coldplay"))
+        // Songs of two albums or two artists, and a song asked for by its title, have no such name.
+        assertNull(name(MediaStore.EXTRA_MEDIA_ALBUM to "r"))
+        assertNull(name(MediaStore.EXTRA_MEDIA_ARTIST to "l"))
+        assertNull(name(MediaStore.EXTRA_MEDIA_TITLE to "clocks"))
+    }
+
     /** The size when sent to a car, measured like Media3 does before it cuts the list off. */
     private fun sizeOf(items: List<MediaItem>): Int {
         val parcel = Parcel.obtain()
@@ -165,11 +236,18 @@ class BrowseTreeTest {
         assertEquals(listOf(yellow), said("Yellow by Coldplay")!!.tracks)
         assertEquals(listOf(yellow, trouble), said("parachutes")!!.tracks)
         assertEquals("Coldplay", said("coldplay")!!.name)
-        assertTrue(said("coldplay")!!.shuffle)
+        assertEquals(true, said("coldplay")!!.shuffle)
         assertEquals(listOf(submarine), said("beatles")!!.tracks)
         assertEquals(listOf(clocks), said("clocks from coldplay", MediaStore.EXTRA_MEDIA_TITLE to "Clocks", MediaStore.EXTRA_MEDIA_ARTIST to "Coldplay")!!.tracks)
         assertEquals(songs.toSet(), said("")!!.tracks.toSet())
-        assertTrue(said(null)!!.shuffle)
+        assertEquals(true, said(null)!!.shuffle)
+        // An album plays in order; a song leaves the player as it is.
+        assertEquals(false, said("parachutes")!!.shuffle)
+        assertNull(said("yellow")!!.shuffle)
+        assertNull(said("Yellow by Coldplay")!!.shuffle)
+        assertNull(said("clocks", MediaStore.EXTRA_MEDIA_TITLE to "Clocks")!!.shuffle)
+        assertEquals(false, said(null, MediaStore.EXTRA_MEDIA_ALBUM to "Parachutes")!!.shuffle)
+        assertEquals(true, said(null, MediaStore.EXTRA_MEDIA_ARTIST to "Coldplay")!!.shuffle)
         assertNull(said("nothing like it"))
         assertNotNull(tree.track(tree.children("songs")!!.last().mediaId.split(':')[1]))
     }

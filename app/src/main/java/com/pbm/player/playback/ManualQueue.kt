@@ -440,12 +440,13 @@ internal class ManualQueue(
 
     /**
      * What the player gets when a list is started from outside the app (a car): the same as when
-     * the app starts it. Shuffled, it begins with any song, and with [clearQueue] nothing else is left.
+     * the app starts it. With [shuffle] true it begins with any song, and with [clearQueue] nothing
+     * else is left; false plays it in order; null leaves the player's shuffle as it is.
      */
-    fun startFrom(items: List<MediaItem>, startIndex: Int, shuffle: Boolean, clearQueue: Boolean): MediaSession.MediaItemsWithStartPosition {
-        val start = if (shuffle) items.indices.random() else startIndex
-        if (shuffle) player.shuffleModeEnabled = true
-        if (shuffle && clearQueue) {
+    fun startFrom(items: List<MediaItem>, startIndex: Int, shuffle: Boolean?, clearQueue: Boolean): MediaSession.MediaItemsWithStartPosition {
+        val start = if (shuffle == true) items.indices.random() else startIndex
+        if (shuffle != null) player.shuffleModeEnabled = shuffle
+        if (shuffle == true && clearQueue) {
             historyResetEntryId = items[start].contextEntryId
             return MediaSession.MediaItemsWithStartPosition(items, start, 0L)
         }

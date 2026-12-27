@@ -18,6 +18,7 @@ import com.pbm.player.data.Artist
 import com.pbm.player.data.ArtistSortKey
 import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
+import com.pbm.player.data.SearchText
 import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
@@ -25,17 +26,22 @@ import com.pbm.player.data.key
 import com.pbm.player.data.sectionLabel
 import com.pbm.player.data.sortSongs
 
-/** Songs to play from [startIndex], or in random order. [name] says where they are from. */
-internal data class PlayRequest(val tracks: List<Track>, val startIndex: Int = 0, val shuffle: Boolean = false, val name: String? = null)
+/**
+ * Songs to play from [startIndex]. [shuffle] is true to play them in random order, false to play
+ * them in order, and null when one song was picked: the player then stays as it is, as it does
+ * when a row is tapped in the app. [name] says where the songs are from.
+ */
+internal data class PlayRequest(val tracks: List<Track>, val startIndex: Int = 0, val shuffle: Boolean? = null, val name: String? = null)
 
 /**
  * The library as a tree of folders and songs, the way a car's screen or an assistant asks for it:
  * four tabs (favorites, albums, artists, songs), and below them albums, artists and songs.
  *
  * No list is longer than [MAX_LIST]: Media3 cuts off what doesn't fit into 256 KB without a word,
- * and nobody scrolls through 3,000 songs while driving. Longer ones are split by first letter.
+ * and nobody scrolls through 3,000 songs while driving. Longer ones are split by first letter, those
+ * of an album or an artist by number.
  *
- * Ids are paths, for example "songs/B" or "album/<id>"; a song's id also says from which list it
+ * Ids are paths, for example "songs/B", "album/<id>" or "album/<id>/1–200"; a song's id also says from which list it
  * is, because that list goes on playing after it: "play:<song>:album/<id>".
  */
 @OptIn(UnstableApi::class)
@@ -68,10 +74,10 @@ internal class BrowseTree(
         if (id.startsWith(SHUFFLE)) return shuffleItem(id.removePrefix(SHUFFLE))
         val path = id.toPath()
         if (path.size == 1) return tabs().firstOrNull { it.mediaId == id }
-        return when (path[0]) {
-            ALBUM -> library.album(path[1])?.let(::albumItem)
-            ARTIST -> library.artist(path[1])?.let(::artistItem)
-            else -> if (children(id) == null) null else folder(id, path[1])
+        return when {
+            path.size == 2 && path[0] == ALBUM -> library.album(path[1])?.let(::albumItem)
+            path.size == 2 && path[0] == ARTIST -> library.artist(path[1])?.let(::artistItem)
+            else -> if (children(id) == null) null else folder(id, path.last())
         }
     }
 
@@ -85,8 +91,14 @@ internal class BrowseTree(
             SONGS -> list(SONGS, section, songs, songSections, shuffle = true) { songItem(it, SONGS) }
             ALBUMS -> list(ALBUMS, section, library.albums, albumSections, shuffle = false, ::albumItem)
             ARTISTS -> list(ARTISTS, section, library.artists, artistSections, shuffle = false, ::artistItem)
-            ALBUM -> section?.let(library::album)?.let { album -> album.tracks.take(MAX_LIST).map { songItem(it, id, showAlbum = false) } }
-            ARTIST -> section?.let(library::artist)?.let { artist -> listOf(shuffleItem(id)) + artist.albums.take(MAX_LIST).map(::albumItem) }
+            ALBUM -> section?.let(library::album)?.let { album ->
+                val own = pathOf(ALBUM, album.id)
+                // Songs say they are from the album, not from a part of it, so all of it plays on.
+                list(own, path.getOrNull(2), album.tracks, numbered(album.tracks), shuffle = false) { songItem(it, own, showAlbum = false) }
+            }
+            ARTIST -> section?.let(library::artist)?.let { artist ->
+                list(pathOf(ARTIST, artist.id), path.getOrNull(2), artist.albums, numbered(artist.albums), shuffle = true, ::albumItem)
+            }
             else -> null
         }
     }
@@ -95,9 +107,10 @@ internal class BrowseTree(
     fun search(query: String): List<MediaItem> {
         if (query.isBlank()) return emptyList()
         val text = query.trim()
-        val artists = library.artists.filter { it.name.has(text) }.take(MAX_FOUND_ARTISTS)
-        val albums = library.albums.filter { it.title.has(text) }.take(MAX_FOUND_ALBUMS)
-        val found = matching(text)
+        val search = SearchText(text)
+        val artists = library.artists.filter { search.isIn(it.name) }.take(MAX_FOUND_ARTISTS)
+        val albums = library.albums.filter { search.isIn(it.title) }.take(MAX_FOUND_ALBUMS)
+        val found = matching(search)
         return artists.map { artistItem(it, group = R.string.library_tab_artists) } +
             albums.map { albumItem(it, group = R.string.library_tab_albums) } +
             found.take(MAX_LIST - artists.size - albums.size)
@@ -115,7 +128,8 @@ internal class BrowseTree(
                 // The song may have left the list, say the favorites, but still be there.
                 if (index >= 0) PlayRequest(tracks, index, name = nameOf(parent)) else PlayRequest(listOfNotNull(track(key)))
             }
-            else -> PlayRequest(tracksIn(id), name = nameOf(id))
+            // A whole folder.
+            else -> PlayRequest(tracksIn(id), shuffle = false, name = nameOf(id))
         }
         return request.takeIf { it.tracks.isNotEmpty() }
     }
@@ -124,40 +138,56 @@ internal class BrowseTree(
      * What to play for a spoken [query] such as "Abbey Road" or "Yellow by Coldplay". Assistants
      * that understood more pass the title, album and artist in [extras]. Nothing in particular
      * ("play some music") is everything in random order. Null when nothing matches.
+     *
+     * An album plays in order and an artist shuffled. A song, or a list of songs that only match,
+     * counts as a picked song: the player's shuffle stays as it is.
      */
     fun playRequestFor(query: String?, extras: Bundle?): PlayRequest? {
         val text = query?.trim().orEmpty()
         val title = extras?.getString(MediaStore.EXTRA_MEDIA_TITLE)
         val album = extras?.getString(MediaStore.EXTRA_MEDIA_ALBUM)
         val artist = extras?.getString(MediaStore.EXTRA_MEDIA_ARTIST)
-        if (title != null || album != null || artist != null) {
-            val found = library.albums.asSequence().flatMap { it.tracks }.filter {
-                (title == null || it.title.has(title)) && (album == null || it.album.has(album)) &&
-                    (artist == null || it.artist.has(artist) || it.albumArtist.has(artist))
-            }.sortedByDescending { it.title.equals(title, ignoreCase = true) }.toList()
-            if (found.isNotEmpty()) return PlayRequest(found, shuffle = title == null && album == null)
-        }
+        if (title != null || album != null || artist != null) requestFor(title, album, artist)?.let { return it }
         if (text.isEmpty()) return playRequest(SHUFFLE + SONGS)
 
-        fun String?.isIt() = equals(text, ignoreCase = true)
+        val search = SearchText(text)
         fun play(artist: Artist) = PlayRequest(artist.tracks, shuffle = true, name = artist.name)
-        fun play(album: Album) = PlayRequest(album.tracks, name = album.title)
-        library.artists.firstOrNull { it.name.isIt() }?.let { return play(it) }
-        library.albums.firstOrNull { it.title.isIt() }?.let { return play(it) }
-        songs.filter { it.title.isIt() }.takeIf { it.isNotEmpty() }?.let { return PlayRequest(it) }
-        library.artists.firstOrNull { it.name.has(text) }?.let { return play(it) }
-        library.albums.firstOrNull { it.title.has(text) }?.let { return play(it) }
-        return matching(text).takeIf { it.isNotEmpty() }?.let { PlayRequest(it) }
+        fun play(album: Album) = PlayRequest(album.tracks, shuffle = false, name = album.title)
+        library.artists.firstOrNull { search.isAllOf(it.name) }?.let { return play(it) }
+        library.albums.firstOrNull { search.isAllOf(it.title) }?.let { return play(it) }
+        songs.filter { search.isAllOf(it.title) }.takeIf { it.isNotEmpty() }?.let { return PlayRequest(it) }
+        library.artists.firstOrNull { search.isIn(it.name) }?.let { return play(it) }
+        library.albums.firstOrNull { search.isIn(it.title) }?.let { return play(it) }
+        return matching(search).takeIf { it.isNotEmpty() }?.let { PlayRequest(it) }
     }
 
-    /** Songs with [text] in their title, artist or album, or else those with every one of its words somewhere. */
-    private fun matching(text: String): List<Track> {
-        val whole = songs.filter { it.title.has(text) || it.artist.has(text) || it.album.has(text) }
-        if (whole.isNotEmpty()) return whole.sortedByDescending { it.title.has(text) }
-        val words = text.split(' ').filter { it.isNotBlank() && !it.equals("by", ignoreCase = true) }
-        return if (words.isEmpty()) emptyList() else songs.filter { track ->
-            words.all { track.title.has(it) || track.artist.has(it) || track.album.has(it) }
+    /** The songs that have the given [title], [album] and [artist], of which at least one is given, or null. */
+    private fun requestFor(title: String?, album: String?, artist: String?): PlayRequest? {
+        val titleText = title?.let(::SearchText)
+        val albumText = album?.let(::SearchText)
+        val artistText = artist?.let(::SearchText)
+        val found = library.albums.asSequence().flatMap { it.tracks }.filter {
+            (titleText == null || titleText.isIn(it.title)) && (albumText == null || albumText.isIn(it.album)) &&
+                (artistText == null || artistText.isIn(it.artist) || artistText.isIn(it.albumArtist))
+        }.sortedByDescending { titleText?.isAllOf(it.title) == true }.toList()
+        if (found.isEmpty()) return null
+        val shuffle = when {
+            title != null -> null
+            album != null -> false
+            else -> true
         }
+        /** The one name all found songs share, or null. */
+        fun shared(name: (Track) -> String?) = found.map(name).distinctBy { it?.lowercase() }.singleOrNull()
+        val name = if (title != null) null else {
+            album?.let { shared { it.album } } ?: artist?.let { shared { library.artistNames.mainArtist(it.albumArtist ?: it.artist) } }
+        }
+        return PlayRequest(found, shuffle = shuffle, name = name)
+    }
+
+    /** The songs that match [search] as a whole, those with it in their title first, or else word by word. */
+    private fun matching(search: SearchText): List<Track> {
+        val whole = songs.filter(search::matches)
+        return if (whole.isNotEmpty()) whole.sortedByDescending { search.isIn(it.title) } else songs.filter(search::matchesEveryWord)
     }
 
     private fun tracksIn(parent: String): List<Track> {
@@ -167,7 +197,7 @@ internal class BrowseTree(
             SONGS -> songs
             ALBUM -> path.getOrNull(1)?.let(library::album)?.tracks.orEmpty()
             ARTIST -> path.getOrNull(1)?.let(library::artist)?.tracks.orEmpty()
-            SEARCH -> path.getOrNull(1)?.let(::matching).orEmpty()
+            SEARCH -> path.getOrNull(1)?.let { matching(SearchText(it)) }.orEmpty()
             else -> emptyList()
         }
     }
@@ -183,9 +213,12 @@ internal class BrowseTree(
         }
     }
 
-    // region Lists split by letter
+    // region Long lists split into folders
 
     private class Section<T>(val title: String, val items: List<T>)
+
+    /** Parts by number, for lists whose order says more than the first letters do. */
+    private fun <T> numbered(items: List<T>): List<Section<T>> = sections(items) { null }
 
     /**
      * Nothing if [items] fit into one list. Otherwise parts by [label], as long as a list may be
@@ -203,6 +236,7 @@ internal class BrowseTree(
         }
     }
 
+    /** The folder [tab] itself (its [items], or a folder per part), or with [section] what is in that part. */
     private fun <T> list(
         tab: String,
         section: String?,
@@ -219,8 +253,8 @@ internal class BrowseTree(
     }
 
     private fun countOf(tab: String, count: Int): String = context.resources.getQuantityString(
-        when (tab) {
-            ALBUMS -> R.plurals.library_album_count
+        when (tab.substringBefore('/')) {
+            ALBUMS, ARTIST -> R.plurals.library_album_count
             ARTISTS -> R.plurals.library_artist_count
             else -> R.plurals.library_song_count
         },
@@ -238,9 +272,10 @@ internal class BrowseTree(
         folder(SONGS, context.getString(R.string.library_tab_songs), icon = R.drawable.ic_browse_songs),
     )
 
-    /** Covers side by side, unless the tab only holds letters. */
+    /** Covers side by side, unless the folder only holds other folders. */
     private fun albumStyle(count: Int) = if (count <= MAX_LIST) MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM else null
-    private fun childStyle(tab: String) = if (tab == ALBUMS) MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM else null
+    private fun childStyle(tab: String) =
+        if (tab == ALBUMS || tab.substringBefore('/') == ARTIST) MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM else null
 
     private fun folder(
         id: String,
@@ -252,19 +287,19 @@ internal class BrowseTree(
         if (childStyle != null) putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, childStyle)
     }
 
-    private fun albumItem(album: Album) = albumItem(album, group = null)
-    private fun albumItem(album: Album, group: Int?) = item(
+    private fun albumItem(album: Album, group: Int? = null) = item(
         id = pathOf(ALBUM, album.id),
         title = album.title ?: context.getString(R.string.library_unknown_album),
-        subtitle = if (album.hasVariousArtists) context.getString(R.string.library_various_artists) else album.artist,
+        subtitle = album.artist ?: context.getString(
+            if (album.hasVariousArtists) R.string.library_various_artists else R.string.library_unknown_artist,
+        ),
         artwork = artworkUri(album),
         type = MediaMetadata.MEDIA_TYPE_ALBUM,
         isFolder = true,
         group = group,
     )
 
-    private fun artistItem(artist: Artist) = artistItem(artist, group = null)
-    private fun artistItem(artist: Artist, group: Int?) = item(
+    private fun artistItem(artist: Artist, group: Int? = null) = item(
         id = pathOf(ARTIST, artist.id),
         title = artist.name ?: context.getString(R.string.library_unknown_artist),
         subtitle = countOf(SONGS, artist.tracks.size),
@@ -272,7 +307,7 @@ internal class BrowseTree(
         type = MediaMetadata.MEDIA_TYPE_ARTIST,
         isFolder = true,
         group = group,
-    ) { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM) }
+    ) { albumStyle(artist.albums.size)?.let { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, it) } }
 
     private fun songItem(track: Track, parent: String, showAlbum: Boolean = true, group: Int? = null) = item(
         id = PLAY + track.key + ":" + parent,
@@ -355,6 +390,5 @@ internal class BrowseTree(
 
         fun pathOf(kind: String, name: String) = kind + "/" + Uri.encode(name)
         private fun String.toPath() = split('/').map(Uri::decode)
-        private fun String?.has(text: String) = this?.contains(text, ignoreCase = true) == true
     }
 }

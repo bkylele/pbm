@@ -177,6 +177,20 @@ class CarBrowsingTest {
     }
 
     @Test
+    fun aPickedSongKeepsTheShuffleSetting() {
+        app.library.show(MusicLibrary(tracks))
+        val browser = connect()
+        for (shuffle in listOf(true, false)) {
+            browser.shuffleModeEnabled = shuffle
+            browser.setMediaItem(browser.children("songs").first { it.mediaMetadata.title == "Song ${if (shuffle) 2 else 3}" })
+            browser.prepare()
+            browser.play()
+            waitUntil { browser.currentMediaItem?.mediaId == if (shuffle) "2" else "3" }
+            assertEquals(shuffle, browser.shuffleModeEnabled)
+        }
+    }
+
+    @Test
     fun shufflesEverythingAndKeepsSongsTheUserQueued() {
         app.library.show(MusicLibrary(tracks))
         val browser = connect()
@@ -198,11 +212,15 @@ class CarBrowsingTest {
         app.library.show(MusicLibrary(tracks))
         val browser = connect()
         val said = MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery("album 1").build()).build()
+        browser.shuffleModeEnabled = true
         browser.setMediaItem(said)
         browser.prepare()
         browser.play()
         waitUntil { browser.isPlaying }
         assertEquals(listOf("Song 3", "Song 4", "Song 5"), browser.titles())
+        // An album asked for by name plays in order, like the app's Play button.
+        waitUntil { !browser.shuffleModeEnabled }
+        assertEquals(0, browser.currentMediaItemIndex)
 
         // Something PBM doesn't have leaves the music alone.
         browser.setMediaItem(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery("zzz").build()).build())

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.ImeAction
 import com.pbm.player.R
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
+import com.pbm.player.data.SearchText
 import com.pbm.player.data.Track
 
 /** Keeps the active sort order in every tab while filtering the library. */
@@ -35,18 +36,25 @@ internal data class LibraryEntries(
     val artists: List<Artist>,
     val favorites: List<Track> = emptyList(),
 ) {
+    /**
+     * The entries with [query] in their names, see [SearchText]. When nothing at all has the whole
+     * text, songs with every one of its words somewhere, and their albums and artists.
+     */
     fun search(query: String): LibraryEntries {
-        fun String?.matches() = this?.contains(query, ignoreCase = true) == true
+        val text = SearchText(query)
+        val whole = matching(text, tracks.filter(text::matches))
+        val nothing = whole.tracks.isEmpty() && whole.albums.isEmpty() && whole.artists.isEmpty()
+        return if (nothing) matching(text, tracks.filter(text::matchesEveryWord)) else whole
+    }
 
-        val matchingTracks = tracks.filter { track ->
-            track.title.matches() || track.artist.matches() || track.album.matches() || track.albumArtist.matches()
-        }
+    /** [matchingTracks], the albums and artists that hold one of them or are named [text], and the favorites among them. */
+    private fun matching(text: SearchText, matchingTracks: List<Track>): LibraryEntries {
         val trackIds = matchingTracks.mapTo(HashSet()) { it.id }
         val matchingAlbums = albums.filter { album ->
-            album.title.matches() || album.artist.matches() || album.tracks.any { it.id in trackIds }
+            text.isIn(album.title) || text.isIn(album.artist) || album.tracks.any { it.id in trackIds }
         }
         val matchingArtists = artists.filter { artist ->
-            artist.name.matches() || artist.tracks.any { it.id in trackIds }
+            text.isIn(artist.name) || artist.tracks.any { it.id in trackIds }
         }
         return LibraryEntries(matchingTracks, matchingAlbums, matchingArtists, favorites.filter { it.id in trackIds })
     }
