@@ -37,7 +37,7 @@ class LibraryPreferences(context: Context) {
 
     /** Songs hearted last come first, until the user picks another order. */
     var favoriteSort: SortOrder<FavoriteSortKey>
-        get() = prefs.getSortOrder("favorite_sort", FavoriteSortKey.DateHearted, FavoriteSortKey.DateHearted.reversedByDefault)
+        get() = prefs.getSortOrder("favorite_sort", FavoriteSortKey.DateHearted)
         set(value) = prefs.putSortOrder("favorite_sort", value)
 
     /** How the tabs are sorted, for a backup. */
@@ -64,13 +64,12 @@ class LibraryPreferences(context: Context) {
         val SORTING_KEYS = listOf("song_sort", "album_sort", "artist_sort", "favorite_sort").flatMap { listOf(it, "${it}_reversed") }.toSet()
 
         /** Reads an order saved by [putSortOrder]; an unknown key (e.g. a removed one) gives [default]. */
-        inline fun <reified K : Enum<K>> SharedPreferences.getSortOrder(
+        inline fun <reified K> SharedPreferences.getSortOrder(
             name: String,
             default: K,
-            reversedByDefault: Boolean = false,
-        ): SortOrder<K> {
+        ): SortOrder<K> where K : Enum<K>, K : SortKey {
             val key = enumValues<K>().firstOrNull { it.name == getString(name, null) } ?: default
-            return SortOrder(key, reversed = getBoolean("${name}_reversed", reversedByDefault))
+            return SortOrder(key, reversed = getBoolean("${name}_reversed", key.reversedByDefault))
         }
 
         fun <K : Enum<K>> SharedPreferences.putSortOrder(name: String, order: SortOrder<K>) = edit {

@@ -35,22 +35,24 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
+import com.pbm.player.data.SortKey
 import com.pbm.player.data.SortOrder
+import com.pbm.player.data.usualOrder
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.MOTION_SHORT
 
 /**
- * Shows the current sort order ("Title ↑") and opens a menu to pick another key or reverse it.
- * Works for any list: pass its [keys] and how to [label] them.
+ * Shows the current sort order ("Title ↑") and opens a menu to pick another key, which starts in
+ * its usual direction, or to reverse it. Works for any list: pass its [keys] and how to [label] them.
  */
 @Composable
-fun <K : Enum<K>> SortButton(
+fun <K> SortButton(
     order: SortOrder<K>,
     keys: List<K>,
     label: @Composable (K) -> String,
     onOrderChange: (SortOrder<K>) -> Unit,
     modifier: Modifier = Modifier,
-) {
+) where K : Enum<K>, K : SortKey {
     var expanded by remember { mutableStateOf(false) }
     val current = label(order.key)
     val direction = stringResource(if (order.reversed) R.string.sort_descending else R.string.sort_ascending)
@@ -86,7 +88,7 @@ fun <K : Enum<K>> SortButton(
                     text = { Text(label(key)) },
                     onClick = {
                         expanded = false
-                        if (key != order.key) onOrderChange(order.copy(key = key))
+                        if (key != order.key) onOrderChange(usualOrder(key))
                     },
                     leadingIcon = {
                         if (key == order.key) Icon(Icons.Rounded.Check, contentDescription = null)

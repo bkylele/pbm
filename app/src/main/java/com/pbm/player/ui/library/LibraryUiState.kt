@@ -12,6 +12,7 @@ import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.data.sectionLabel
+import com.pbm.player.data.usualOrder
 
 /**
  * What the library screens render: the scan status plus the library's songs, albums and artists,
@@ -40,7 +41,7 @@ data class LibraryUiState(
     val songSort: SortOrder<SongSortKey> = SortOrder(SongSortKey.Title),
     val albumSort: SortOrder<AlbumSortKey> = SortOrder(AlbumSortKey.Title),
     val artistSort: SortOrder<ArtistSortKey> = SortOrder(ArtistSortKey.Name),
-    val favoriteSort: SortOrder<FavoriteSortKey> = SortOrder(FavoriteSortKey.DateHearted, FavoriteSortKey.DateHearted.reversedByDefault),
+    val favoriteSort: SortOrder<FavoriteSortKey> = usualOrder(FavoriteSortKey.DateHearted),
     /** True while scanning with nothing to show yet. */
     val isLoading: Boolean = false,
     /** True while scanning again with [tracks] (possibly from the cache) still on screen. */

@@ -248,7 +248,7 @@ class ScreenRenderTest {
         compose.onNodeWithContentDescription("Sort by Title, ascending").performClick()
         snapshot("library_sort_menu", waitForImages = true)
         compose.onNodeWithText("Year").performClick()
-        assertEquals(SortOrder(SongSortKey.Year), order)
+        assertEquals("the newest first", SortOrder(SongSortKey.Year, reversed = true), order)
         compose.onNodeWithContentDescription("Sort by Title, ascending").performClick()
         compose.onNodeWithText("Reverse order").performClick()
         assertEquals(SortOrder(SongSortKey.Title, reversed = true), order)

@@ -3,25 +3,38 @@ package com.pbm.player.data
 import java.text.CollationKey
 import java.text.Collator
 
+/** Something a list can be sorted by. */
+interface SortKey {
+    /** True when a list sorted by this usually starts at the end: the newest, or the most. */
+    val reversedByDefault: Boolean
+}
+
 /** What the Songs list can be sorted by. */
-enum class SongSortKey { Title, Album, Artist, DateAdded, Year }
+enum class SongSortKey(override val reversedByDefault: Boolean = false) : SortKey {
+    Title, Album, Artist, DateAdded(reversedByDefault = true), Year(reversedByDefault = true),
+}
 
 /** What the Favorites list can be sorted by: when a song was hearted, or like the Songs list ([songKey]). */
-enum class FavoriteSortKey(internal val songKey: SongSortKey?, val reversedByDefault: Boolean = false) {
-    /** The newest hearts come first. */
-    DateHearted(null, reversedByDefault = true),
+enum class FavoriteSortKey(internal val songKey: SongSortKey?) : SortKey {
+    DateHearted(null),
     Title(SongSortKey.Title),
     Album(SongSortKey.Album),
     Artist(SongSortKey.Artist),
     DateAdded(SongSortKey.DateAdded),
-    Year(SongSortKey.Year),
+    Year(SongSortKey.Year);
+
+    override val reversedByDefault: Boolean get() = songKey?.reversedByDefault ?: true
 }
 
 /** What the Albums list can be sorted by. */
-enum class AlbumSortKey { Title, Artist, DateAdded, Year }
+enum class AlbumSortKey(override val reversedByDefault: Boolean = false) : SortKey {
+    Title, Artist, DateAdded(reversedByDefault = true), Year(reversedByDefault = true),
+}
 
 /** What the Artists list can be sorted by. */
-enum class ArtistSortKey { Name, SongCount, AlbumCount }
+enum class ArtistSortKey(override val reversedByDefault: Boolean = false) : SortKey {
+    Name, SongCount(reversedByDefault = true), AlbumCount(reversedByDefault = true),
+}
 
 /**
  * A sort order: [key] ascending (A to Z, oldest first, fewest first), or descending when
@@ -39,6 +52,9 @@ enum class ArtistSortKey { Name, SongCount, AlbumCount }
  * Extension point: a new key is a new enum constant plus a comparator in LibrarySort.kt.
  */
 data class SortOrder<K : Enum<K>>(val key: K, val reversed: Boolean = false)
+
+/** The order a list gets when [key] is picked: names from A, dates from the newest, counts from the most. */
+fun <K> usualOrder(key: K): SortOrder<K> where K : Enum<K>, K : SortKey = SortOrder(key, key.reversedByDefault)
 
 /**
  * Sorts songs. Ties, in order: Title → artist, album, path. Album → album, then the album's
