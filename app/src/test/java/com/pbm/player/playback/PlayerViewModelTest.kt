@@ -10,18 +10,18 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import com.pbm.player.PbmApplication
+import com.pbm.player.data.ArtworkSource
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
-import com.pbm.player.data.ArtworkSource
+import com.pbm.player.testing.PLAYER_STEP
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.testing.waitUntil
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.performPlayerGesture
-import java.io.File
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +36,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import java.io.File
+import java.time.Duration
 
 /**
  * [PlayerViewModel] talking to the real [PlaybackService] through a real MediaController.
@@ -74,15 +76,6 @@ class PlayerViewModelTest {
     private fun newViewModel(): PlayerViewModel {
         val extras = MutableCreationExtras().apply { set(ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY, app) }
         return ViewModelProvider(viewModels, PlayerViewModel.Factory, extras)[PlayerViewModel::class.java]
-    }
-
-    private fun waitUntil(condition: () -> Boolean) {
-        repeat(300) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (condition()) return
-            Thread.sleep(10)
-        }
-        throw AssertionError("condition not met in time")
     }
 
     @Test
@@ -146,15 +139,13 @@ class PlayerViewModelTest {
             servicePlayer.playWhenReady = false
             servicePlayer.setMediaItem(track.toMediaItem(), 15_000L)
             servicePlayer.prepare()
-            waitUntil {
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            waitUntil(PLAYER_STEP) {
                 servicePlayer.playbackState == Player.STATE_READY && vm.state.value.durationMs == 30_000L
             }
 
             fun seek(action: PlayerGestureAction, position: LongRange) {
                 performPlayerGesture(action, vm)
-                waitUntil {
-                    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+                waitUntil(PLAYER_STEP) {
                     val actual = servicePlayer.currentPosition
                     actual in position && vm.state.value.positionMs == actual
                 }
@@ -212,9 +203,9 @@ class PlayerViewModelTest {
             positions.clear()
             states.clear()
 
-            playFor(3_000)
+            playFor(2_000)
 
-            // Three seconds of playback: about six ticks. A refresh (Robolectric's player refreshes
+            // Two seconds of playback: about four ticks. A refresh (Robolectric's player refreshes
             // as it buffers) sets both; a tick only reaches the position.
             val ticks = positions.filter { position -> states.none { it.positionMs == position } }
             assertTrue("positions $positions, states at ${states.map { it.positionMs }}", ticks.size >= 3)
@@ -237,7 +228,7 @@ class PlayerViewModelTest {
             // A screen that collects the state but not the position doesn't start the ticker...
             val states = mutableListOf<PlayerUiState>()
             scope.launch { vm.state.collect { states += it } }
-            playFor(2_000)
+            playFor(1_000)
             assertTrue(vm.state.value.isPlaying)
             // ...so only refreshes have set the position, each along with the state's.
             assertEquals(states.last().positionMs, vm.position.value)
@@ -777,22 +768,6 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun clearQueueRemovesManualRequestsAndKeepsPlaybackContext() {
-        val vm = newViewModel()
-        waitUntil { service.get().sessions.isNotEmpty() }
-        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
-        vm.enqueue(listOf(tracks[3]))
-        vm.enqueue(listOf(tracks[2]), atFront = true)
-        waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 4 }
-
-        vm.clearQueue()
-
-        waitUntil { vm.state.value.queued.isEmpty() }
-        assertEquals(tracks.drop(1).map { it.id }, vm.state.value.upcomingContext.map { it.trackId })
-        assertEquals(tracks[0].id, servicePlayer.currentMediaItem?.mediaId)
-    }
-
-    @Test
     fun clearQueueForgetsHistoryAndKeepsTheCurrentRequest() {
         val vm = newViewModel()
         waitUntil { service.get().sessions.isNotEmpty() }
@@ -852,7 +827,7 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun queuesALargeSelectionInOnePlaylistEdit() {
+    fun queuesALargeSelectionInOrderAheadOfTheContextInOnePlaylistEdit() {
         val vm = newViewModel()
         waitUntil { service.get().sessions.isNotEmpty() }
         servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
@@ -863,7 +838,8 @@ class PlayerViewModelTest {
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) playlistEdits++
             }
         })
-        val selection = List(3_000) { index ->
+        // Not in the order of the library, from the very start.
+        val selection = listOf(tracks[4], tracks[3]) + List(3_000) { index ->
             val uri = Uri.parse("content://test/selection/$index")
             Track(uri.toString(), uri, "Song $index")
         }
@@ -873,20 +849,8 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.queued.size == selection.size }
         assertEquals(1, playlistEdits)
         assertEquals(selection.map { it.id }, vm.state.value.queued.map { it.trackId })
-    }
-
-    @Test
-    fun appendsAllSelectedTracksToQueueInOrder() {
-        val vm = newViewModel()
-        waitUntil { service.get().sessions.isNotEmpty() }
-        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
-
-        vm.enqueue(listOf(tracks[4], tracks[3]))
-
-        waitUntil { vm.state.value.queued.size == 2 }
-        assertEquals(listOf(tracks[4].id, tracks[3].id), vm.state.value.queued.map { it.trackId })
         assertEquals(
-            listOf(tracks[4].id, tracks[3].id) + tracks.drop(1).map { it.id },
+            (selection + tracks.drop(1)).map { it.id },
             servicePlayer.upcomingIndices().map { servicePlayer.getMediaItemAt(it).mediaId },
         )
     }

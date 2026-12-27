@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
@@ -13,7 +12,6 @@ import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.session.MediaSession
 import com.pbm.player.MainActivity
 import com.pbm.player.PbmApplication
 import com.pbm.player.R
@@ -21,11 +19,11 @@ import com.pbm.player.data.Track
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.playback.QueueStore
 import com.pbm.player.playback.toMediaItem
+import com.pbm.player.testing.PLAYER_STEP
+import com.pbm.player.testing.ownSession
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
-import java.io.File
-import java.time.Duration
-import java.util.concurrent.CountDownLatch
+import com.pbm.player.testing.waitUntil
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,6 +37,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import java.io.File
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
 
 /** The widget on a (simulated) home screen, with the real [PlaybackService] behind it. */
 @OptIn(UnstableApi::class)
@@ -64,15 +65,6 @@ class PlayerWidgetTest {
         service?.destroy()
     }
 
-    private fun waitUntil(condition: () -> Boolean) {
-        repeat(500) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
-            if (condition()) return
-            Thread.sleep(5)
-        }
-        throw AssertionError("condition not met in time")
-    }
-
     /** The queue of an earlier run: paused in the second song. */
     private fun saveQueue() = QueueStore(context).run {
         saveTracks(tracks, shuffleOrder = listOf(0, 1, 2), entryIds = emptyMap(), contextEntryIds = emptyMap())
@@ -81,7 +73,7 @@ class PlayerWidgetTest {
 
     private fun start(): Player {
         service = startBindablePlaybackService(context)
-        return service!!.get().onGetSession(MediaSession.ControllerInfo.createTestOnlyControllerInfo(context.packageName, 1, 1, 0, 0, true, Bundle.EMPTY, true))!!.player
+        return service!!.ownSession().player
     }
 
     private fun addWidget(): Int = home.createWidget(PlayerWidget::class.java, R.layout.widget_compact)
@@ -91,7 +83,7 @@ class PlayerWidgetTest {
 
     private fun press(widget: Int, button: Int) {
         // The home screen draws on another thread.
-        waitUntil { shown(widget, button).hasOnClickListeners() }
+        waitUntil(PLAYER_STEP) { shown(widget, button).hasOnClickListeners() }
         assertTrue(shown(widget, button).performClick())
     }
 
@@ -101,7 +93,7 @@ class PlayerWidgetTest {
     fun showsWhereTheLastRunEndedWithoutStartingThePlayer() {
         saveQueue()
         val widget = addWidget()
-        waitUntil { songOn(widget) == "Song 1" }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 1" }
         assertFalse(saysPlaying(widget))
         assertEquals(View.VISIBLE, shown(widget, R.id.widget_buttons).visibility)
         assertEquals(null, shadowOf(context).peekNextStartedService())
@@ -110,7 +102,7 @@ class PlayerWidgetTest {
     @Test
     fun withoutMusicItOnlyOpensTheApp() {
         val widget = addWidget()
-        waitUntil { songOn(widget) == "Tap to choose music" }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Tap to choose music" }
         assertEquals(View.GONE, shown(widget, R.id.widget_buttons).visibility)
         press(widget, android.R.id.background)
         assertEquals(MainActivity::class.java.name, shadowOf(context).nextStartedActivity.component?.className)
@@ -120,7 +112,7 @@ class PlayerWidgetTest {
     fun playsWhereTheLastRunEndedAndSkips() {
         saveQueue()
         val widget = addWidget()
-        waitUntil { songOn(widget) == "Song 1" }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 1" }
         val slowStorage = CountDownLatch(1)
         (context as PbmApplication).playbackFiles.launch { slowStorage.await() }
         val player = start() // Android does this when the button's code connects.
@@ -128,21 +120,21 @@ class PlayerWidgetTest {
         repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10)) }
         assertEquals("the last queue isn't there yet", 0, player.mediaItemCount)
         slowStorage.countDown()
-        waitUntil { player.isPlaying && saysPlaying(widget) }
+        waitUntil(PLAYER_STEP) { player.isPlaying && saysPlaying(widget) }
         assertEquals(1, player.currentMediaItemIndex)
         assertTrue(player.currentPosition >= 1_500)
 
         send(PlayerWidget.Button.Next) // The smallest layout, which is shown here, has no button for it.
-        waitUntil { songOn(widget) == "Song 2" }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 2" }
         assertEquals(2, player.currentMediaItemIndex)
         assertTrue(player.playWhenReady)
 
         press(widget, R.id.widget_play)
-        waitUntil { !saysPlaying(widget) }
+        waitUntil(PLAYER_STEP) { !saysPlaying(widget) }
         assertFalse(player.playWhenReady)
 
         send(PlayerWidget.Button.Previous)
-        waitUntil { songOn(widget) == "Song 1" }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 1" }
         assertFalse(player.playWhenReady)
     }
 
@@ -154,9 +146,9 @@ class PlayerWidgetTest {
         player.prepare()
         player.play()
         val widget = addWidget()
-        waitUntil { player.playbackState == Player.STATE_ENDED && songOn(widget) == "Song 2" && !saysPlaying(widget) }
+        waitUntil(PLAYER_STEP) { player.playbackState == Player.STATE_ENDED && songOn(widget) == "Song 2" && !saysPlaying(widget) }
         press(widget, R.id.widget_play)
-        waitUntil { player.isPlaying && saysPlaying(widget) }
+        waitUntil(PLAYER_STEP) { player.isPlaying && saysPlaying(widget) }
         assertEquals(0, player.currentMediaItemIndex)
     }
 
@@ -164,15 +156,17 @@ class PlayerWidgetTest {
     fun followsThePlayerAndRemembersTheSongWhenItEnds() {
         val player = start()
         player.setMediaItems(tracks.map { it.toMediaItem() })
+        // The songs are short: without repeating, a busy machine could get to the next one first.
+        player.repeatMode = Player.REPEAT_MODE_ONE
         player.prepare()
         player.play()
         val widget = addWidget()
-        waitUntil { songOn(widget) == "Song 0" && saysPlaying(widget) }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 0" && saysPlaying(widget) }
         player.seekToNext()
-        waitUntil { songOn(widget) == "Song 1" && saysPlaying(widget) }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 1" && saysPlaying(widget) }
         service!!.destroy()
         service = null
-        waitUntil { songOn(widget) == "Song 1" && !saysPlaying(widget) }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 1" && !saysPlaying(widget) }
     }
 
     @Test
@@ -180,19 +174,9 @@ class PlayerWidgetTest {
         val player = start()
         player.setMediaItems(tracks.map { it.toMediaItem() })
         val widget = addWidget()
-        waitUntil { songOn(widget) == "Song 0" }
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 0" }
         player.clearMediaItems()
-        waitUntil { songOn(widget) == "Tap to choose music" }
-    }
-
-    @Test
-    fun namesTheSongAndItsArtist() {
-        val widgets = (context as PbmApplication).widgets
-        fun text(track: Track, id: Int) = widgets.views(PlayerWidgets.Shape.Row, PlayerWidgets.NowPlaying(track, true), null)
-            .apply(context, FrameLayout(context)).findViewById<TextView>(id).text.toString()
-        assertEquals("Song 0", text(tracks[0], R.id.widget_title))
-        assertEquals("Artist 0", text(tracks[0], R.id.widget_artist))
-        assertEquals("Unknown artist", text(tracks[2], R.id.widget_artist))
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Tap to choose music" }
     }
 
     @Test
@@ -208,19 +192,54 @@ class PlayerWidgetTest {
         assertEquals("smaller than anything", PlayerWidgets.Shape.Compact, of(60, 30))
     }
 
+    /** What the widget is told in each state, and what it must then say: title and artist, and the song where only the cover is shown. */
+    private enum class Says(val track: Int?, val playing: Boolean, val title: String, val artist: String, val cover: String) {
+        Playing(0, true, "Song 0", "Artist 0", "Song 0"),
+        Paused(2, false, "Song 2", "Unknown artist", "Song 2"),
+        Nothing(null, false, "PBM", "Tap to choose music", "Tap to choose music"),
+    }
+
     @Test
-    fun everyButtonInEveryLayoutDoesItsJob() {
+    @Config(sdk = [30, 36])
+    fun everyLayoutSaysWhatPlaysAndItsButtonsDoTheirJobs() {
         val asked = mapOf(R.id.widget_play to "PLAY_PAUSE", R.id.widget_previous to "PREVIOUS", R.id.widget_next to "NEXT")
-        for (shape in PlayerWidgets.Shape.entries) {
-            val view = (context as PbmApplication).widgets.views(shape, PlayerWidgets.NowPlaying(tracks[0], true), null).apply(context, FrameLayout(context))
+        for (shape in PlayerWidgets.Shape.entries) for (says in Says.entries) {
+            val where = "$shape $says"
+            val state = PlayerWidgets.NowPlaying(says.track?.let(tracks::get), says.playing)
+            val view = (context as PbmApplication).widgets.views(shape, state, null).apply(context, FrameLayout(context))
+            fun <T : View> part(id: Int): T? = view.findViewById(id)
+            val coverOnly = shape == PlayerWidgets.Shape.Compact || shape == PlayerWidgets.Shape.Short
+            part<TextView>(R.id.widget_title)?.let { assertEquals(where, says.title, it.text.toString()) }
+            part<TextView>(R.id.widget_artist)?.let { assertEquals(where, says.artist, it.text.toString()) }
+            if (coverOnly) assertEquals(where, says.cover, part<View>(R.id.widget_cover)!!.contentDescription.toString())
+            assertEquals(where, !coverOnly, part<View>(R.id.widget_title) != null)
+            assertEquals(where, if (says.playing) "Pause" else "Play", part<View>(R.id.widget_play)!!.contentDescription.toString())
+            assertEquals(where, if (says.track == null) View.GONE else View.VISIBLE, part<View>(R.id.widget_buttons)!!.visibility)
+            assertEquals(where, shape != PlayerWidgets.Shape.Compact, part<View>(R.id.widget_next) != null)
+            assertEquals(where, !coverOnly, part<View>(R.id.widget_previous) != null)
             for ((id, action) in asked) {
-                val button = view.findViewById<View>(id) ?: continue
+                val button = part<View>(id) ?: continue
                 shadowOf(context).clearBroadcastIntents()
                 button.performClick()
-                assertEquals("$shape", listOf("com.pbm.player.widget.$action"), shadowOf(context).broadcastIntents.map { it.action })
+                assertEquals(where, listOf("com.pbm.player.widget.$action"), shadowOf(context).broadcastIntents.map { it.action })
             }
-            assertEquals("$shape", shape != PlayerWidgets.Shape.Compact, view.findViewById<View>(R.id.widget_next) != null)
-            assertEquals("$shape", shape !in listOf(PlayerWidgets.Shape.Compact, PlayerWidgets.Shape.Short), view.findViewById<View>(R.id.widget_previous) != null)
+            part<View>(android.R.id.background)!!.performClick()
+            assertEquals(where, MainActivity::class.java.name, shadowOf(context).nextStartedActivity.component?.className)
         }
+    }
+
+    /** Android 12 takes every layout at once; older versions are given the one for the widget's size. */
+    @Test
+    @Config(sdk = [30, 36])
+    fun aWidgetOnTheHomeScreenOfEveryAndroidShowsTheSong() {
+        val widget = addWidget()
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Tap to choose music" }
+        saveQueue()
+        context.sendBroadcast(
+            Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE, null, context, PlayerWidget::class.java)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(widget)),
+        )
+        waitUntil(PLAYER_STEP) { songOn(widget) == "Song 1" }
+        assertFalse(saysPlaying(widget))
     }
 }

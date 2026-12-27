@@ -8,28 +8,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
-import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /**
  * While a song plays, the position changes twice a second and the seek bar glides every frame.
@@ -49,11 +48,8 @@ class PositionTickRecompositionTest {
     val compose = createComposeRule()
     private val counter = RecompositionCounter()
 
-    /** See ScreenRenderTest: look up native graphics' buffer classes on the main thread first. */
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
 
     @After
     fun tearDown() = counter.uninstall()

@@ -9,16 +9,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import com.pbm.player.data.Waveform
-import java.nio.ByteBuffer
-import kotlin.math.abs
+import com.pbm.player.testing.NativeBuffersRule
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -27,12 +26,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /** The moving outlines and backgrounds, checked by number. */
 @RunWith(RobolectricTestRunner::class)
@@ -40,10 +40,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36])
 class StyleDrawingTest {
 
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
 
     /** Over a minute, frame by frame: the edge never leaves the cover's place (it would be cut off) or jumps. */
     @Test

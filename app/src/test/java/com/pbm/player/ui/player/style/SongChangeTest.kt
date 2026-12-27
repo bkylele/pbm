@@ -1,6 +1,5 @@
 package com.pbm.player.ui.player.style
 
-import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -26,6 +25,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.pbm.player.data.ArtworkSource
 import com.pbm.player.playback.NoOpPlayerActions
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.player.NowPlayingArtwork
 import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.NowPlayingSeekBar
@@ -34,8 +34,6 @@ import com.pbm.player.ui.player.PlayerSplitState
 import com.pbm.player.ui.player.style.StyleLab.bitmap
 import com.pbm.player.ui.player.style.StyleLab.loadImages
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,6 +43,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 
 /** What moves with the music goes on moving when the song changes: nothing jumps from one frame to the next. */
 @RunWith(RobolectricTestRunner::class)
@@ -56,9 +55,11 @@ class SongChangeTest {
 
     private val covers = StyleLab.covers()
 
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
+
     @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
+    fun stopTheClock() {
         // The motion has no end, so the clock has to be stopped before it starts.
         compose.mainClock.autoAdvance = false
     }
@@ -78,7 +79,8 @@ class SongChangeTest {
 
     /** The places of the pixels in the artwork that are colored like this, from 0 to 1 of its size. */
     private fun places(matches: (Int) -> Boolean): List<Pair<Float, Float>> = compose.onNodeWithContentDescription("Album artwork").bitmap().run {
-        (0 until height step 2).flatMap { y -> (0 until width step 2).mapNotNull { x -> if (matches(getPixel(x, y))) x / width.toFloat() to y / height.toFloat() else null } }
+        val pixels = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
+        (0 until height step 2).flatMap { y -> (0 until width step 2).mapNotNull { x -> if (matches(pixels[y * width + x])) x / width.toFloat() to y / height.toFloat() else null } }
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.pbm.player.playback
 
 import android.net.Uri
-import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.Metadata
 import androidx.media3.common.util.UnstableApi
@@ -12,7 +11,7 @@ import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import com.pbm.player.data.Track
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.taggedMp3
-import java.io.File
+import com.pbm.player.testing.waitUntil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,8 +20,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -81,23 +80,15 @@ class TagLyricsTest {
         val tracks = listOf(sung, silent).map { Track("${Uri.fromFile(it)}", Uri.fromFile(it), it.name, durationMs = 4_000) }
         val player = ExoPlayer.Builder(context).build()
         val shared = TagLyrics().apply { follow(player) }
-        fun waitUntil(condition: () -> Boolean) {
-            repeat(400) {
-                shadowOf(Looper.getMainLooper()).idle()
-                if (condition()) return
-                Thread.sleep(10)
-            }
-            throw AssertionError("condition not met in time: ${shared.current.value}, ${player.playerError}")
-        }
         try {
             player.setMediaItems(tracks.map { it.toMediaItem() })
             player.prepare()
-            waitUntil { shared.current.value != null }
+            waitUntil(state = { "${shared.current.value}, ${player.playerError}" }) { shared.current.value != null }
             assertEquals(tracks[0].id, shared.current.value?.trackId)
             assertEquals(listOf("One", "Two"), shared.current.value?.lyrics?.lines?.map { it.text })
             // Another song never shows these.
             player.seekToNext()
-            waitUntil { shared.current.value == null }
+            waitUntil(state = { "${shared.current.value}, ${player.playerError}" }) { shared.current.value == null }
         } finally {
             player.release()
         }

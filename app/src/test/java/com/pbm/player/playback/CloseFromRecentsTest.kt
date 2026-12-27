@@ -4,21 +4,21 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
-import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.ListenableFuture
 import com.pbm.player.data.Track
+import com.pbm.player.testing.PLAYER_STEP
+import com.pbm.player.testing.connectNotificationController
+import com.pbm.player.testing.ownSession
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.testing.waitUntil
 import com.pbm.player.ui.settings.SettingsPreferences
-import java.io.File
-import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,6 +30,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import java.io.File
 
 /**
  * Swiping the app from recent apps stops playback unless the user opted to keep it playing.
@@ -61,28 +62,12 @@ class CloseFromRecentsTest {
         service.destroy()
     }
 
-    private fun waitUntil(condition: () -> Boolean) {
-        repeat(500) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
-            if (condition()) return
-            Thread.sleep(5)
-        }
-        throw AssertionError("condition not met in time")
-    }
-
     /** Plays silent songs with the service in the foreground, as when music is on in the background. */
     private fun startPlayingInTheForeground(): Player {
-        val anyController = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
-            app.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true,
-        )
-        val session = service.get().onGetSession(anyController)!!
+        val session = service.ownSession()
         // A real controller binding registers the session with the service.
         service.get().addSession(session)
-        val future = MediaController.Builder(app, session.token)
-            .setConnectionHints(Bundle().apply { putBoolean(MediaController.KEY_MEDIA_NOTIFICATION_CONTROLLER_FLAG, true) })
-            .buildAsync()
-        notificationController = future
-        waitUntil { future.isDone }
+        notificationController = connectNotificationController(app, session)
 
         val folder = File(app.cacheDir, "songs").apply { mkdirs() }
         val tracks = List(2) { n ->
@@ -92,7 +77,7 @@ class CloseFromRecentsTest {
         player.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
         player.prepare()
         player.play()
-        waitUntil { player.isPlaying }
+        waitUntil(PLAYER_STEP) { player.isPlaying }
         markServiceInForeground()
         assertTrue(service.get().isPlaybackOngoing)
         return player

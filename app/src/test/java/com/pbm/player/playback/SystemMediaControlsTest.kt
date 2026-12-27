@@ -19,10 +19,12 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
 import com.pbm.player.testing.ClockSpeedSpeaker
+import com.pbm.player.testing.PLAYER_STEP
+import com.pbm.player.testing.connectNotificationController
+import com.pbm.player.testing.ownSession
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
-import java.io.File
-import java.time.Duration
+import com.pbm.player.testing.waitUntil
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,6 +39,8 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import java.io.File
+import java.time.Duration
 
 /** Records what Media3 tells the platform media session, which other apps listen to, instead of sending it. */
 @Implements(android.media.session.MediaSession::class)
@@ -96,32 +100,10 @@ class SystemMediaControlsTest {
         service.destroy()
     }
 
-    private val session: MediaSession by lazy {
-        val anyController = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
-            app.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true,
-        )
-        service.get().onGetSession(anyController)!!
-    }
+    private val session: MediaSession by lazy { service.ownSession() }
 
-    /** Runs main-thread work and lets the player's own threads (and fake clock) move on. */
-    private fun waitUntil(condition: () -> Boolean) {
-        repeat(500) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
-            if (condition()) return
-            Thread.sleep(5)
-        }
-        throw AssertionError("condition not met in time")
-    }
-
-    /** Connects a controller the way Media3's notification manager does. */
-    private fun connectNotificationController(): MediaController {
-        val future = MediaController.Builder(app, session.token)
-            .setConnectionHints(Bundle().apply { putBoolean(MediaController.KEY_MEDIA_NOTIFICATION_CONTROLLER_FLAG, true) })
-            .buildAsync()
-        notificationController = future
-        waitUntil { future.isDone }
-        return future.get()
-    }
+    private fun connectNotificationController(): MediaController =
+        connectNotificationController(app, session).also { notificationController = it }.get()
 
     private fun songs(count: Int, seconds: Int = 4): List<Track> {
         val folder = File(app.cacheDir, "songs").apply { mkdirs() }
@@ -144,10 +126,10 @@ class SystemMediaControlsTest {
 
         player.setMediaItems(songs(150).map { it.toMediaItem() }, 0, 0L)
         player.prepare()
-        waitUntil { player.playbackState == Player.STATE_READY && firstOpenings > 0 }
+        waitUntil(PLAYER_STEP) { player.playbackState == Player.STATE_READY && firstOpenings > 0 }
         player.seekToNext()
         val openedBeforeSkip = firstOpenings
-        waitUntil { firstOpenings > openedBeforeSkip || player.currentMediaItemIndex == 1 }
+        waitUntil(PLAYER_STEP) { firstOpenings > openedBeforeSkip || player.currentMediaItemIndex == 1 }
 
         assertTrue("songs were opened for the first time", firstOpenings > 0)
         assertEquals("queue items copied to the system", 0, RecordingPlatformSession.largestQueue)
@@ -158,7 +140,7 @@ class SystemMediaControlsTest {
         val controller = connectNotificationController()
         session.player.setMediaItems(songs(3).map { it.toMediaItem() }, 1, 0L)
         session.player.prepare()
-        waitUntil { controller.playbackState == Player.STATE_READY }
+        waitUntil(PLAYER_STEP) { controller.playbackState == Player.STATE_READY }
 
         listOf(
             Player.COMMAND_PLAY_PAUSE,
@@ -194,11 +176,11 @@ class SystemMediaControlsTest {
         player.setMediaItems(songs(2, seconds = 60).map { it.toMediaItem() }, 0, 0L)
         player.prepare()
         player.play()
-        waitUntil { player.currentPosition > 500 }
+        waitUntil(PLAYER_STEP) { player.currentPosition > 500 }
         statesSaid()
 
         player.seekTo(30_000)
-        waitUntil { player.currentPosition > 30_500 }
+        waitUntil(PLAYER_STEP) { player.currentPosition > 30_500 }
 
         assertTrue("the new position is announced", RecordingPlatformSession.states.any { it.position in 30_000L..30_500L })
         assertEquals("the music never seems to stop", setOf(PlaybackState.STATE_PLAYING), statesSaid().toSet())
@@ -217,11 +199,11 @@ class SystemMediaControlsTest {
         player.setMediaItems(songs(2, seconds = 60).map { it.toMediaItem() }, 0, 0L)
         player.prepare()
         player.play()
-        waitUntil { player.currentPosition > 500 && RecordingPlatformSession.title == "Song 0" }
+        waitUntil(PLAYER_STEP) { player.currentPosition > 500 && RecordingPlatformSession.title == "Song 0" }
         statesSaid()
 
         player.seekToNext()
-        waitUntil { player.currentMediaItemIndex == 1 && player.currentPosition > 500 }
+        waitUntil(PLAYER_STEP) { player.currentMediaItemIndex == 1 && player.currentPosition > 500 }
 
         assertEquals("Song 1", RecordingPlatformSession.title)
         assertEquals(setOf(PlaybackState.STATE_PLAYING), statesSaid().toSet())
@@ -238,11 +220,11 @@ class SystemMediaControlsTest {
         player.seekTo(order.last(), 3_900)
         player.prepare()
         player.play()
-        waitUntil { player.playbackState == Player.STATE_ENDED }
+        waitUntil(PLAYER_STEP) { player.playbackState == Player.STATE_ENDED }
         assertEquals(order.last(), player.currentMediaItemIndex)
 
         controller.play()
-        waitUntil { player.playbackState == Player.STATE_READY }
+        waitUntil(PLAYER_STEP) { player.playbackState == Player.STATE_READY }
 
         assertEquals(order.first(), player.currentMediaItemIndex)
         assertTrue(player.isPlaying)
@@ -272,10 +254,10 @@ class SystemMediaControlsTest {
             player.seekTo(1, 3_900)
             player.prepare()
             player.play()
-            waitUntil { player.playbackState == Player.STATE_ENDED && history.visits.value.size == 1 }
+            waitUntil(PLAYER_STEP) { player.playbackState == Player.STATE_ENDED && history.visits.value.size == 1 }
 
             assertTrue(service.get().manualQueue!!.run(command, Bundle().apply(args)))
-            waitUntil { player.playbackState == Player.STATE_READY }
+            waitUntil(PLAYER_STEP) { player.playbackState == Player.STATE_READY }
 
             assertEquals(way, song, player.currentMediaItem?.mediaId)
             assertEquals(way, 0L, player.currentPosition)
@@ -288,13 +270,13 @@ class SystemMediaControlsTest {
         val controller = connectNotificationController()
         session.player.setMediaItems(songs(1, seconds = 60).map { it.toMediaItem() }, 0, 30_000L)
         session.player.prepare()
-        waitUntil { controller.playbackState == Player.STATE_READY }
+        waitUntil(PLAYER_STEP) { controller.playbackState == Player.STATE_READY }
 
         controller.seekForward()
-        waitUntil { session.player.currentPosition == 40_000L }
+        waitUntil(PLAYER_STEP) { session.player.currentPosition == 40_000L }
         controller.seekBack()
         controller.seekBack()
-        waitUntil { session.player.currentPosition == 20_000L }
+        waitUntil(PLAYER_STEP) { session.player.currentPosition == 20_000L }
     }
 
     /** A song whose file comes from a slow place, such as a cloud drive. */

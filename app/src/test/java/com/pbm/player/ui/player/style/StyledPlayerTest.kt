@@ -1,6 +1,5 @@
 package com.pbm.player.ui.player.style
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +23,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.SkipDirection
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.player.NOW_PLAYING_COVER_TAG
 import com.pbm.player.ui.player.NowPlayingArtwork
 import com.pbm.player.ui.player.NowPlayingScreen
@@ -33,11 +33,9 @@ import com.pbm.player.ui.player.RecompositionCounter
 import com.pbm.player.ui.player.style.StyleLab.bitmap
 import com.pbm.player.ui.player.style.StyleLab.loadImages
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,10 +52,8 @@ class StyledPlayerTest {
     val compose = createComposeRule()
     private val counter = RecompositionCounter()
 
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
 
     @After
     fun tearDown() = counter.uninstall()
@@ -202,12 +198,12 @@ class StyledPlayerTest {
         compose.setContent {
             PbmTheme { Surface { NowPlayingScreen(StyleLab.state(covers, 0), NoOpPlayerActions, onCollapse = {}, positionMs = { position.longValue }, style = style) } }
         }
-        val styles = listOf(
-            PlayerStyle(CoverShape.Vinyl, SkipAnimation.Jukebox, SeekBarStyle.Squiggle, PlayerBackground.Aurora),
-            PlayerStyle(CoverShape.WavySquare, SkipAnimation.CardDeck, SeekBarStyle.Waveform, PlayerBackground.BlurredCover),
-            PlayerStyle(CoverShape.Cassette, SkipAnimation.Carousel, SeekBarStyle.Liquid, PlayerBackground.Gradient),
-            PlayerStyle(CoverShape.Sleeve, SkipAnimation.Cube, SeekBarStyle.GuitarString, PlayerBackground.Aurora),
-        )
+        // Every option of every part, each in some combination with the others.
+        val count = maxOf(CoverShape.entries.size, SkipAnimation.entries.size, SeekBarStyle.entries.size, PlayerBackground.entries.size)
+        val styles = List(count) { i ->
+            fun <T> List<T>.nth() = this[i % size]
+            PlayerStyle(CoverShape.entries.nth(), SkipAnimation.entries.nth(), SeekBarStyle.entries.nth(), PlayerBackground.entries.nth())
+        }
         compose.mainClock.autoAdvance = false
         for (next in styles) {
             compose.runOnUiThread { Snapshot.withMutableSnapshot { style = next } }

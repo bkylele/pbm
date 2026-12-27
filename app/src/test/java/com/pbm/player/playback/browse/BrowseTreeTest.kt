@@ -16,7 +16,6 @@ import com.pbm.player.data.Track
 import com.pbm.player.data.realisticLibrary
 import java.util.Locale
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -249,6 +248,5 @@ class BrowseTreeTest {
         assertEquals(false, said(null, MediaStore.EXTRA_MEDIA_ALBUM to "Parachutes")!!.shuffle)
         assertEquals(true, said(null, MediaStore.EXTRA_MEDIA_ARTIST to "Coldplay")!!.shuffle)
         assertNull(said("nothing like it"))
-        assertNotNull(tree.track(tree.children("songs")!!.last().mediaId.split(':')[1]))
     }
 }

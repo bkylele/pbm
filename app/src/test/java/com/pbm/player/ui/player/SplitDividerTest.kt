@@ -1,6 +1,5 @@
 package com.pbm.player.ui.player
 
-import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,11 +23,10 @@ import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,15 +43,8 @@ class SplitDividerTest {
     @get:Rule
     val compose = createComposeRule()
 
-    /**
-     * Robolectric's native graphics looks up its java.nio buffer classes on first use; if that is
-     * on the thread that frees discarded drawings, the test process aborts. Look them up here
-     * first, on the main thread (see ScreenRenderTest).
-     */
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
 
     private val rows = List(20) { QueueEntry("context:$it", "track:$it", "Song $it", null) }
     private val played = mutableListOf<String>()
@@ -97,41 +88,27 @@ class SplitDividerTest {
     }
 
     @Test
-    fun theButtonBringsThePlayerBackAtTheLastRatio() {
-        val split = PlayerSplitState(fraction = 0f, restoreFraction = 2f / 3f)
-        show { split }
-        button.assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        assertEquals(2f / 3f, split.fraction)
-        button.assertDoesNotExist()
-        divider.assertIsDisplayed()
-    }
-
-    @Test
-    fun theButtonBringsTheQueueBackAtTheLastRatio() {
-        val split = PlayerSplitState(fraction = 1f, restoreFraction = 1f / 3f)
-        show { split }
-        divider.assertDoesNotExist()
-        compose.onNodeWithTag(QUEUE_LIST_TAG).assertDoesNotExist()
-        button.assertIsDisplayed().performClick()
-        compose.waitForIdle()
-        assertEquals(1f / 3f, split.fraction)
-        button.assertDoesNotExist()
-        compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
-    }
-
-    @Test
-    fun theButtonIsAtTheTopAwayFromTheEdges() {
+    fun aButtonAtTheTopBringsBothBackAtTheLastRatioFromEitherEdge() {
         var split by mutableStateOf(PlayerSplitState(fraction = 1f))
         show { split }
         val screen = compose.onRoot().getBoundsInRoot()
-        fun assertAtTheTop() {
+        // Which side is full screen (0 the queue, 1 the player), and the ratio before that.
+        for ((edge, ratio) in listOf(1f to 1f / 3f, 0f to 2f / 3f)) {
+            val shown = PlayerSplitState(fraction = edge, restoreFraction = ratio)
+            split = shown
+            divider.assertDoesNotExist()
+            if (edge == 1f) compose.onNodeWithTag(QUEUE_LIST_TAG).assertDoesNotExist()
             val bounds = button.assertIsDisplayed().getBoundsInRoot()
             assertTrue("$bounds", bounds.top < 24.dp && bounds.left > screen.right / 2 && bounds.right <= screen.right)
+
+            button.performClick()
+            compose.waitForIdle()
+
+            assertEquals(ratio, shown.fraction)
+            button.assertDoesNotExist()
+            divider.assertIsDisplayed()
+            compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
         }
-        assertAtTheTop()
-        split = PlayerSplitState(fraction = 0f)
-        assertAtTheTop()
     }
 
     @Test

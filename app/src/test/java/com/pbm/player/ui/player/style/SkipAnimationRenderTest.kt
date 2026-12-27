@@ -1,6 +1,5 @@
 package com.pbm.player.ui.player.style
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,15 +15,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.pbm.player.playback.SkipDirection
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.player.NowPlayingArtwork
 import com.pbm.player.ui.player.PlayerGestures
 import com.pbm.player.ui.player.style.StyleLab.bitmap
 import com.pbm.player.ui.player.style.StyleLab.loadImages
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
-import org.junit.Before
-import org.junit.Test
 import org.junit.Rule
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -44,10 +42,8 @@ class SkipAnimationRenderTest(private val animation: SkipAnimation) {
     @get:Rule
     val compose = createComposeRule()
 
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
 
     @Test
     fun filmstrip() {

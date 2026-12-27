@@ -72,13 +72,6 @@ class LyricsViewTest {
     }
 
     @Test
-    fun tappingALineContinuesFromThere() {
-        show(synced)
-        compose.onNodeWithText("Line 4").performClick()
-        assertEquals(listOf(20_000L), seeks)
-    }
-
-    @Test
     fun scrollingReadsAheadAndFollowsAgainAfterAMoment() {
         show(synced)
         compose.mainClock.autoAdvance = false

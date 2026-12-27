@@ -31,14 +31,13 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.pbm.player.data.ArtworkSource
 import com.pbm.player.playback.NoOpPlayerActions
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.player.NowPlayingScreen
 import com.pbm.player.ui.player.SeekBar
 import com.pbm.player.ui.player.TURNTABLE_ARM_TAG
 import com.pbm.player.ui.player.style.StyleLab.bitmap
 import com.pbm.player.ui.player.style.StyleLab.loadImages
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,10 +54,8 @@ class PlayerStyleRenderTest {
     @get:Rule
     val compose = createComposeRule()
 
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
 
     @Test
     fun coverShapes() {

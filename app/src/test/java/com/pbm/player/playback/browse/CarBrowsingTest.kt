@@ -10,7 +10,6 @@ import android.graphics.Color
 import android.media.browse.MediaBrowser as PlatformMediaBrowser
 import android.net.Uri
 import android.os.Bundle
-import android.os.Looper
 import android.os.Process
 import android.service.media.MediaBrowserService
 import androidx.annotation.OptIn
@@ -35,13 +34,10 @@ import com.pbm.player.playback.QueueCommands
 import com.pbm.player.playback.SessionCallback
 import com.pbm.player.playback.contextEntryId
 import com.pbm.player.testing.ClockSpeedSpeaker
+import com.pbm.player.testing.PLAYER_STEP
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
-import java.io.File
-import java.io.FileNotFoundException
-import java.time.Duration
-import java.util.Timer
-import kotlin.concurrent.schedule
+import com.pbm.player.testing.waitUntil
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -58,6 +54,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileNotFoundException
+import java.util.Timer
+import kotlin.concurrent.schedule
 
 /** The real service, browsed and played from the way a car does it. */
 @OptIn(UnstableApi::class)
@@ -89,17 +89,8 @@ class CarBrowsingTest {
         service.destroy()
     }
 
-    private fun waitUntil(condition: () -> Boolean) {
-        repeat(500) {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
-            if (condition()) return
-            Thread.sleep(5)
-        }
-        throw AssertionError("condition not met in time")
-    }
-
     private fun <T> ListenableFuture<T>.await(): T {
-        waitUntil { isDone }
+        waitUntil(PLAYER_STEP) { isDone }
         return get()
     }
 
@@ -130,7 +121,7 @@ class CarBrowsingTest {
         browser.setMediaItem(song)
         browser.prepare()
         browser.play()
-        waitUntil { browser.isPlaying }
+        waitUntil(PLAYER_STEP) { browser.isPlaying }
         assertEquals(listOf("Song 3", "Song 4", "Song 5"), browser.titles())
         assertEquals(1, browser.currentMediaItemIndex)
         assertEquals("Album 1", app.playbackContextName.value)
@@ -167,7 +158,7 @@ class CarBrowsingTest {
         val watchdog = Timer().apply { schedule(10_000) { froze = true; main.interrupt() } }
         try {
             browser.connect()
-            waitUntil { froze || children.isNotEmpty() }
+            waitUntil(PLAYER_STEP) { froze || children.isNotEmpty() }
         } finally {
             watchdog.cancel()
         }
@@ -186,7 +177,7 @@ class CarBrowsingTest {
             browser.setMediaItem(browser.children("songs").first { it.mediaMetadata.title == "Song ${if (shuffle) 2 else 3}" })
             browser.prepare()
             browser.play()
-            waitUntil { browser.currentMediaItem?.mediaId == if (shuffle) "2" else "3" }
+            waitUntil(PLAYER_STEP) { browser.currentMediaItem?.mediaId == if (shuffle) "2" else "3" }
             assertEquals(shuffle, browser.shuffleModeEnabled)
         }
     }
@@ -202,10 +193,10 @@ class CarBrowsingTest {
         browser.setMediaItem(browser.children("songs").first { it.mediaId == "shuffle:songs" })
         browser.prepare()
         browser.play()
-        waitUntil { browser.isPlaying && browser.mediaItemCount == 7 }
+        waitUntil(PLAYER_STEP) { browser.isPlaying && browser.mediaItemCount == 7 }
         assertTrue(browser.shuffleModeEnabled)
         browser.seekToNextMediaItem()
-        waitUntil { browser.currentMediaItem?.mediaId == "5" && browser.mediaItemCount == 7 }
+        waitUntil(PLAYER_STEP) { browser.currentMediaItem?.mediaId == "5" && browser.mediaItemCount == 7 }
     }
 
     @Test
@@ -217,15 +208,15 @@ class CarBrowsingTest {
         browser.setMediaItem(said)
         browser.prepare()
         browser.play()
-        waitUntil { browser.isPlaying }
+        waitUntil(PLAYER_STEP) { browser.isPlaying }
         assertEquals(listOf("Song 3", "Song 4", "Song 5"), browser.titles())
         // An album asked for by name plays in order, like the app's Play button.
-        waitUntil { !browser.shuffleModeEnabled }
+        waitUntil(PLAYER_STEP) { !browser.shuffleModeEnabled }
         assertEquals(0, browser.currentMediaItemIndex)
 
         // Something PBM doesn't have leaves the music alone.
         browser.setMediaItem(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery("zzz").build()).build())
-        waitUntil { browser.mediaItemCount == 3 }
+        waitUntil(PLAYER_STEP) { browser.mediaItemCount == 3 }
         assertEquals(listOf("Song 3", "Song 4", "Song 5"), browser.titles())
     }
 
@@ -253,10 +244,10 @@ class CarBrowsingTest {
         val browser = connect()
         assertEquals(0, browser.children("favorites").size)
         assertEquals(LibraryResult.RESULT_SUCCESS, browser.subscribe("favorites", null).await().resultCode)
-        waitUntil { heard.isNotEmpty() }
+        waitUntil(PLAYER_STEP) { heard.isNotEmpty() }
         heard.clear()
         app.favorites.set(listOf(tracks[2]), true)
-        waitUntil { "favorites" in heard }
+        waitUntil(PLAYER_STEP) { "favorites" in heard }
         assertEquals(listOf("Shuffle", "Song 2"), browser.children("favorites").map { it.mediaMetadata.title })
     }
 
@@ -294,7 +285,7 @@ class CarBrowsingTest {
         val uri = ArtworkProvider.uriFor(context, covered.key)
         val bytes = context.contentResolver.openInputStream(uri)!!.use { input ->
             // The picture is written while it is being read.
-            waitUntil { input.available() > 500 }
+            waitUntil(PLAYER_STEP) { input.available() > 500 }
             Thread.sleep(100)
             input.readBytes()
         }

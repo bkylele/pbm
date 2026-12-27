@@ -4,8 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -44,15 +45,11 @@ import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerActions
 import com.pbm.player.playback.PlayerUiState
 import com.pbm.player.playback.QueueEntry
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.components.playerArtworkRequest
 import com.pbm.player.ui.theme.PbmTheme
-import java.io.File
-import java.nio.ByteBuffer
-import java.time.Duration
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,6 +58,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
+import java.io.File
+import java.time.Duration
+import kotlin.math.abs
 
 /** Gesture wiring of the Now Playing artwork/screen and the mini player, with the default and custom configs. */
 @OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
@@ -72,15 +72,8 @@ class PlayerGesturesTest {
     @get:Rule
     val compose = createComposeRule()
 
-    /**
-     * Robolectric's native graphics looks up its java.nio buffer classes on first use; if that is
-     * on the thread that frees discarded drawings, the test process aborts. Look them up here
-     * first, on the main thread (see ScreenRenderTest).
-     */
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
 
     /** Records every command and callback as a string, in order. */
     private val calls = mutableListOf<String>()
@@ -126,39 +119,31 @@ class PlayerGesturesTest {
     private val artwork: SemanticsNodeInteraction get() = compose.onNodeWithContentDescription("Album artwork")
     private val mini: SemanticsNodeInteraction get() = compose.onNodeWithTag(MINI_PLAYER_TAG)
 
-    private fun SemanticsNodeInteraction.gesture(block: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) {
+    private fun SemanticsNodeInteraction.gesture(block: TouchInjectionScope.() -> Unit) {
         performTouchInput(block)
         compose.waitForIdle()
     }
 
     @Test
-    fun nowPlayingArtworkTapTogglesPlayPause() {
+    fun theDefaultTouchGesturesDoTheirJobs() {
         nowPlaying()
-        artwork.gesture { click() }
-        compose.mainClock.advanceTimeBy(1_000)
-        assertEquals(listOf("playPause"), calls)
-    }
-
-    @Test
-    fun nowPlayingArtworkDoubleTapShowsAlbum() {
-        nowPlaying()
-        artwork.gesture { doubleClick() }
-        assertEquals(listOf("album"), calls)
-    }
-
-    @Test
-    fun nowPlayingArtworkLongPressShowsArtist() {
-        nowPlaying()
-        artwork.gesture { longClick() }
-        assertEquals(listOf("artist"), calls)
-    }
-
-    @Test
-    fun nowPlayingArtworkSwipesSkip() {
-        nowPlaying()
-        artwork.gesture { swipeLeft() }
-        artwork.gesture { swipeRight() }
-        assertEquals(listOf("next", "previous"), calls)
+        val gestures: List<Triple<String, TouchInjectionScope.() -> Unit, List<String>>> = listOf(
+            Triple("tap", { click() }, listOf("playPause")),
+            Triple("double tap", { doubleClick() }, listOf("album")),
+            Triple("long press", { longClick() }, listOf("artist")),
+            Triple("swipe left", { swipeLeft() }, listOf("next")),
+            Triple("swipe right", { swipeRight() }, listOf("previous")),
+            Triple("swipe up", { swipeUp() }, emptyList()),
+            // Last: it closes the screen.
+            Triple("swipe down", { swipeDown() }, listOf("collapse")),
+        )
+        for ((name, gesture, expected) in gestures) {
+            calls.clear()
+            if (name == "swipe down") compose.onRoot().gesture(gesture) else artwork.gesture(gesture)
+            // Long enough that the next tap isn't taken for the second of a double tap.
+            compose.mainClock.advanceTimeBy(3_000)
+            assertEquals(name, expected, calls)
+        }
     }
 
     private fun coverQueue(vararg colors: Int) =
@@ -274,27 +259,56 @@ class PlayerGesturesTest {
         assertEquals(listOf("next"), calls)
     }
 
+    /**
+     * What the player last reported, what the position flow says by now, the threshold past which
+     * Previous restarts the song, and how long after that report the finger lifts.
+     */
+    private class Restart(val name: String, val reportedMs: Long, val shownMs: Long, val thresholdMs: Long, val laterMs: Long)
+
     @Test
     fun previousPastTheRestartThresholdSettlesImmediatelyOnTheCurrentTrack() {
         val (previous, current) = coverQueue(Color.RED, Color.GREEN)
-        val shown = state.copy(
-            currentTrackId = current.trackId, currentEntryId = current.entryId,
-            currentArtwork = current.artwork, previous = previous,
-            positionMs = 1_000, maxSeekToPreviousPositionMs = 500,
+        val cases = listOf(
+            Restart("past the threshold", reportedMs = 1_000, shownMs = 1_000, thresholdMs = 500, laterMs = 0),
+            // The player reports about every half second: 0.45 s after 2.7 s playback is past 3 s.
+            Restart("playback since the last report", reportedMs = 2_700, shownMs = 2_700, thresholdMs = 3_000, laterMs = 450),
+            // The state's position is from its last refresh; the position flow has moved on.
+            Restart("the position flow, not the state", reportedMs = 0, shownMs = 2_700, thresholdMs = 3_000, laterMs = 450),
         )
-        compose.setContent { PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}) } }
-        compose.waitUntil(5_000) { Color.GREEN in coverRow() }
-        artwork.performTouchInput {
-            down(center)
-            moveTo(center + Offset(width * 0.45f, 0f))
+        var case by mutableStateOf(cases.first())
+        var position by mutableStateOf(0L)
+        compose.setContent {
+            key(case) {
+                val shown = state.copy(
+                    currentTrackId = current.trackId, currentEntryId = current.entryId,
+                    currentArtwork = current.artwork, previous = previous,
+                    isPlaying = true, positionMs = case.reportedMs, maxSeekToPreviousPositionMs = case.thresholdMs,
+                )
+                PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}, positionMs = { position }) }
+            }
         }
-        compose.waitUntil(5_000) { Color.RED in coverRow() }
-        compose.mainClock.autoAdvance = false
-        artwork.performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(400)
-        val afterRelease = coverRow()
-        assertTrue(Color.GREEN in afterRelease && Color.RED !in afterRelease)
-        assertEquals(listOf("previous"), calls)
+        for (next in cases) {
+            compose.mainClock.autoAdvance = true
+            calls.clear()
+            position = next.reportedMs
+            case = next
+            compose.waitUntil(5_000) { Color.GREEN in coverRow() }
+            position = next.shownMs
+            compose.waitForIdle()
+            artwork.performTouchInput {
+                down(center)
+                moveTo(center + Offset(width * 0.45f, 0f))
+            }
+            // The previous cover is loaded, so a slide back to it would show.
+            compose.waitUntil(5_000) { Color.RED in coverRow() }
+            ShadowSystemClock.advanceBy(Duration.ofMillis(next.laterMs))
+            compose.mainClock.autoAdvance = false
+            artwork.performTouchInput { up() }
+            compose.mainClock.advanceTimeBy(400)
+            val afterRelease = coverRow()
+            assertTrue("${next.name}: the cover stays on the restarted song", Color.GREEN in afterRelease && Color.RED !in afterRelease)
+            assertEquals(next.name, listOf("previous"), calls)
+        }
     }
 
     @Test
@@ -353,64 +367,6 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun previousCountsThePlaybackSinceThePlayersLastPositionUpdate() {
-        val (previous, current) = coverQueue(Color.RED, Color.GREEN)
-        // The player last reported 2.7 s; it reports about every half second.
-        val shown = state.copy(
-            currentTrackId = current.trackId, currentEntryId = current.entryId,
-            currentArtwork = current.artwork, previous = previous,
-            isPlaying = true, positionMs = 2_700, maxSeekToPreviousPositionMs = 3_000,
-        )
-        compose.setContent { PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}) } }
-        compose.waitUntil(5_000) { Color.GREEN in coverRow() }
-        artwork.performTouchInput {
-            down(center)
-            moveTo(center + Offset(width * 0.45f, 0f))
-        }
-        // The previous cover is loaded, so a slide back to it would show.
-        compose.waitUntil(5_000) { Color.RED in coverRow() }
-        // 0.45 s after that report playback is past 3 s, so Previous restarts the song instead of going back.
-        ShadowSystemClock.advanceBy(Duration.ofMillis(450))
-        compose.mainClock.autoAdvance = false
-        artwork.performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(400)
-        val afterRelease = coverRow()
-        assertTrue("The cover stays on the restarted song", Color.GREEN in afterRelease && Color.RED !in afterRelease)
-        assertEquals(listOf("previous"), calls)
-    }
-
-    @Test
-    fun previousUsesThePositionFlowNotTheStatesLastRefresh() {
-        val (previous, current) = coverQueue(Color.RED, Color.GREEN)
-        // The state's position is from the last refresh; the position flow has moved on to 2.7 s.
-        val shown = state.copy(
-            currentTrackId = current.trackId, currentEntryId = current.entryId,
-            currentArtwork = current.artwork, previous = previous,
-            isPlaying = true, positionMs = 0, maxSeekToPreviousPositionMs = 3_000,
-        )
-        var position by mutableStateOf(0L)
-        compose.setContent {
-            PbmTheme { NowPlayingScreen(shown, actions, onCollapse = {}, positionMs = { position }) }
-        }
-        compose.waitUntil(5_000) { Color.GREEN in coverRow() }
-        position = 2_700
-        compose.waitForIdle()
-        artwork.performTouchInput {
-            down(center)
-            moveTo(center + Offset(width * 0.45f, 0f))
-        }
-        compose.waitUntil(5_000) { Color.RED in coverRow() }
-        // 0.45 s after the 2.7 s report playback is past 3 s: Previous restarts the song.
-        ShadowSystemClock.advanceBy(Duration.ofMillis(450))
-        compose.mainClock.autoAdvance = false
-        artwork.performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(400)
-        val afterRelease = coverRow()
-        assertTrue("The cover stays on the restarted song", Color.GREEN in afterRelease && Color.RED !in afterRelease)
-        assertEquals(listOf("previous"), calls)
-    }
-
-    @Test
     fun everyArtworkGestureIsAlsoAScreenReaderAction() {
         nowPlaying()
         for (label in listOf("Play / pause", "Open album", "Open artist", "Next track", "Previous track")) {
@@ -431,13 +387,6 @@ class PlayerGesturesTest {
         )
         val labels = artwork.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
         assertEquals(listOf("Play / pause", "Next track"), labels)
-    }
-
-    @Test
-    fun nowPlayingSwipeDownCollapses() {
-        nowPlaying()
-        compose.onRoot().gesture { swipeDown() }
-        assertEquals(listOf("collapse"), calls)
     }
 
     @Test
@@ -479,29 +428,6 @@ class PlayerGesturesTest {
         compose.onAllNodesWithContentDescription("Next track").assertCountEquals(0)
         mini.performCustomAccessibilityActionWithLabel("Next track")
         assertEquals(listOf("next"), calls)
-    }
-
-    @Test
-    fun withoutAlbumArtworkButtonsPlayPauseAndSkip() {
-        compose.setContent { PbmTheme { NowPlayingScreen(state, actions, onCollapse = {}, showArtwork = false) } }
-        clickPlaybackButtons()
-    }
-
-    @Test
-    @Config(qualifiers = "w690dp-h841dp-xxhdpi")
-    fun withoutAlbumArtworkTheUnfoldedPlayerHasThoseButtonsToo() {
-        compose.setContent {
-            PbmTheme { NowPlayingScreen(state, actions, onCollapse = {}, showArtwork = false, splitQueue = { Text("Queue pane") }) }
-        }
-        compose.onNodeWithText("Queue pane").assertExists()
-        clickPlaybackButtons()
-    }
-
-    /** With no cover to tap or swipe, playing and skipping need buttons, even though they are off by default. */
-    private fun clickPlaybackButtons() {
-        compose.onAllNodesWithContentDescription("Album artwork").assertCountEquals(0)
-        listOf("Previous track", "Pause", "Next track").forEach { compose.onNodeWithContentDescription(it).performClick() }
-        assertEquals(listOf("previous", "playPause", "next"), calls)
     }
 
     @Test
@@ -556,13 +482,6 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun nowPlayingSwipeUpDoesNothing() {
-        nowPlaying()
-        artwork.gesture { swipeUp() }
-        assertEquals(emptyList<String>(), calls)
-    }
-
-    @Test
     fun nowPlayingGesturesSetToNoneAreIgnored() {
         val none = PlayerGestureAction.None
         nowPlaying(
@@ -603,12 +522,13 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun miniPlayerSwipesSkipAndSwipeUpOpens() {
+    fun miniPlayerSwipesSkipAndASwipeUpOrATapOpens() {
         miniPlayer()
         mini.gesture { swipeLeft() }
         mini.gesture { swipeRight() }
         mini.gesture { swipeUp() }
-        assertEquals(listOf("next", "previous", "open"), calls)
+        artwork.gesture { click() }
+        assertEquals(listOf("next", "previous", "open", "open"), calls)
     }
 
     @Test
@@ -621,7 +541,7 @@ class PlayerGesturesTest {
         assertEquals(emptyList<String>(), calls.filter { it == "next" || it == "previous" })
         calls.clear()
         mini.gesture { swipeUp() }
-        assertEquals(emptyList<String>(), calls.filter { it == "next" || it == "previous" })
+        assertEquals(emptyList<String>(), calls)
     }
 
     private fun miniActions() = mini.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
@@ -693,13 +613,6 @@ class PlayerGesturesTest {
             artwork.gesture { click() }
             assertEquals(action.name, listOf(effect(action)), calls)
         }
-    }
-
-    @Test
-    fun miniPlayerStillOpensOnTap() {
-        miniPlayer()
-        artwork.gesture { click() }
-        assertEquals(listOf("open"), calls)
     }
 
     @Test

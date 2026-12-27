@@ -1,6 +1,5 @@
 package com.pbm.player.ui.player
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.getValue
@@ -15,10 +14,9 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.pbm.player.playback.NoOpPlayerActions
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,15 +33,8 @@ class TabletopSlideTest {
     @get:Rule
     val compose = createComposeRule()
 
-    /**
-     * Robolectric's native graphics looks up its java.nio buffer classes on first use; if that is
-     * on the thread that frees discarded drawings, the test process aborts. Look them up here
-     * first, on the main thread (see ScreenRenderTest).
-     */
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
+    @get:Rule
+    val nativeBuffers = NativeBuffersRule()
 
     @Test
     fun thePanesKeepTheirSizesWhileTheScreenSlides() {

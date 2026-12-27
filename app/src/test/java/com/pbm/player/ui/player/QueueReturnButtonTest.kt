@@ -14,12 +14,11 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -69,7 +68,7 @@ class QueueReturnButtonTest {
         compose.onNodeWithText("Current song").assertIsDisplayed()
         button.assertDoesNotExist()
 
-        list.scrollTo("Next 2999")
+        list.scrollTo("context:2999")
         button.assertIsDisplayed().assertHasClickAction()
         val gap = list.getBoundsInRoot().bottom - button.getBoundsInRoot().bottom
         assertTrue("$gap above the bottom of the list", gap in 0.dp..24.dp)
@@ -82,7 +81,7 @@ class QueueReturnButtonTest {
     @Test
     fun returnsFromThePlayedSongsAboveToo() {
         show { long }
-        list.scrollTo("Played 0")
+        list.scrollTo("history:0")
         button.assertIsDisplayed().performClick()
         compose.onNodeWithText("Current song").assertIsDisplayed()
         button.assertDoesNotExist()
@@ -91,9 +90,9 @@ class QueueReturnButtonTest {
     @Test
     fun hidesWhenScrollingBackByHand() {
         show { long }
-        list.scrollTo("Next 40")
+        list.scrollTo("context:40")
         button.assertIsDisplayed()
-        list.scrollTo("Current song")
+        list.scrollTo("current") // The current song's row.
         button.assertDoesNotExist()
     }
 
@@ -106,14 +105,14 @@ class QueueReturnButtonTest {
 
         state = PlayerUiState(upcomingContext = long.upcomingContext)
         compose.onNodeWithText("Current song").assertDoesNotExist()
-        list.scrollTo("Next 100")
+        list.scrollTo("context:100")
         button.assertDoesNotExist()
     }
 
     @Test
     fun theLastSongCanBeScrolledClearOfTheButton() {
         show { long }
-        list.scrollTo("Next 2999")
+        list.scrollTo("context:2999")
         list.performTouchInput { swipeUp() }
         val lastRow = compose.onNodeWithText("Next 2999").assertIsDisplayed().getBoundsInRoot()
         val button = button.assertIsDisplayed().getBoundsInRoot()
@@ -132,7 +131,7 @@ class QueueReturnButtonTest {
     @Test
     fun getsOutOfTheWayOfAHeldRow() {
         show { long }
-        list.scrollTo("Next 40")
+        list.scrollTo("context:40")
         button.assertIsDisplayed()
         val listBounds = list.fetchSemanticsNode().boundsInRoot
         val handle = compose.onNodeWithTag(queueHandleTag("context:40"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
@@ -152,7 +151,7 @@ class QueueReturnButtonTest {
     fun followsTheSongThatPlaysNext() {
         var state by mutableStateOf(long)
         show { state }
-        list.scrollTo("Next 40")
+        list.scrollTo("context:40")
         state = long.copy(
             currentEntryId = "context:0",
             currentTrackId = "next:0",
@@ -217,8 +216,9 @@ class QueueReturnButtonTest {
         }
     }
 
-    private fun SemanticsNodeInteraction.scrollTo(title: String) {
-        performScrollToNode(hasText(title))
+    /** Jumps to the row with [key]. Looking for a row by its text would compose every row on the way. */
+    private fun SemanticsNodeInteraction.scrollTo(key: String) {
+        performScrollToKey(key)
         compose.waitForIdle()
     }
 

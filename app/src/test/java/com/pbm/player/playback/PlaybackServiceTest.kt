@@ -2,7 +2,6 @@ package com.pbm.player.playback
 
 import android.content.Context
 import android.net.Uri
-import android.os.Bundle
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.FlagSet
@@ -13,17 +12,16 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.MediaSession
 import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
 import com.pbm.player.playback.sound.SoundSettings
 import com.pbm.player.playback.sound.VolumeLeveling
+import com.pbm.player.testing.PLAYER_STEP
+import com.pbm.player.testing.ownSession
 import com.pbm.player.testing.silentSong
+import com.pbm.player.testing.waitUntil
 import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.ui.settings.SettingsState
-import java.io.File
-import java.io.RandomAccessFile
-import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -43,6 +41,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import java.io.File
+import java.io.RandomAccessFile
 
 /** Runs the real [PlaybackService] (and its ExoPlayer) under Robolectric; nothing is played. */
 @OptIn(UnstableApi::class)
@@ -76,20 +76,7 @@ class PlaybackServiceTest {
         controller = Robolectric.buildService(PlaybackService::class.java).apply {
             if (runPendingWork) create() else get().onCreate()
         }
-        val testController = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
-            context.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true,
-        )
-        return controller!!.get().onGetSession(testController)!!.player
-    }
-
-    /** Lets background file work and main-thread callbacks run until [condition] holds. */
-    private fun waitUntil(condition: () -> Boolean) {
-        repeat(200) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (condition()) return
-            Thread.sleep(10)
-        }
-        throw AssertionError("condition not met in time")
+        return controller!!.ownSession().player
     }
 
     @Test
@@ -184,7 +171,7 @@ class PlaybackServiceTest {
         val player = startService(runPendingWork = false)
         // The restore finishes on the main thread, which hasn't run yet: act before it does.
         player.repeatMode = Player.REPEAT_MODE_ONE
-        repeat(50) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        restoreDone()
         assertEquals(0, player.mediaItemCount)
         assertEquals(Player.REPEAT_MODE_ONE, player.repeatMode)
     }
@@ -222,6 +209,13 @@ class PlaybackServiceTest {
 
     private fun fileWorkDone() = runBlocking { (context as PbmApplication).playbackFiles.launch { }.join() }
 
+    /** The saved queue is read with the other files; the restore then ends on the main thread. */
+    private fun restoreDone() {
+        shadowOf(Looper.getMainLooper()).idle() // Asks for the file, if it hasn't yet.
+        fileWorkDone()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test
     fun aRestoredQueueStillSaysWhereItsSongsAreFrom() {
         val name = (context as PbmApplication).playbackContextName
@@ -237,7 +231,7 @@ class PlaybackServiceTest {
         player.clearMediaItems()
         shadowOf(Looper.getMainLooper()).idle()
         restartWithNothingInMemory()
-        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        restoreDone()
         assertEquals(null, name.value)
     }
 
@@ -259,7 +253,7 @@ class PlaybackServiceTest {
     @Test
     fun startsEmptyWithoutASavedQueue() {
         val player = startService()
-        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        restoreDone()
         assertEquals(0, player.mediaItemCount)
     }
 
@@ -311,8 +305,7 @@ class PlaybackServiceTest {
         // Each failure skips inline, so an error stays visible only once the skipping stops.
         // Requests leave the queue once passed, so find the current song by its ID.
         fun tried() = missing.indexOfFirst { it.id == player.currentMediaItem?.mediaId } + 1
-        waitUntil {
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+        waitUntil(PLAYER_STEP) {
             player.playerError != null || tried() > 10
         }
         assertEquals(10, tried())
