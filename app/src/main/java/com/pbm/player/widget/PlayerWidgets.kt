@@ -17,7 +17,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import com.pbm.player.MainActivity
+import com.pbm.player.PbmApplication
 import com.pbm.player.R
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.Track
 import com.pbm.player.playback.QueueStore
 import com.pbm.player.playback.toTrack
@@ -27,7 +29,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -35,25 +39,57 @@ import kotlinx.coroutines.withTimeoutOrNull
  * the one it will continue with. Used on the main thread.
  */
 internal class PlayerWidgets(private val context: Context) {
-    data class NowPlaying(val track: Track?, val isPlaying: Boolean)
+    data class NowPlaying(val track: Track?, val isPlaying: Boolean, val shuffle: Boolean = false, val isFavorite: Boolean = false)
 
     /** One at a time, so that an older state can't overwrite a newer one. Outlives the player. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private var update: Job? = null
 
-    /** What the player says, null until it has run. */
+    /** What the player says, null until it has run. Its heart is only filled in when drawn. */
     private var live: NowPlaying? = null
+
+    /** What the widgets were last drawn with, null while there are none. Only used on [scope]. */
+    private var drawn: NowPlaying? = null
     private var cover: Pair<Track, Bitmap?>? = null
 
     /** Keeps the widgets up to date with the player. */
     @OptIn(UnstableApi::class)
     fun follow(player: Player) = player.addListener(object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
-            val now = NowPlaying(player.currentMediaItem?.toTrack(), isPlaying = !Util.shouldShowPlayButton(player))
+            val track = player.currentMediaItem?.toTrack()
+            val now = NowPlaying(track, isPlaying = !Util.shouldShowPlayButton(player), shuffle = player.shuffleModeEnabled)
             // A player that has just started is empty until it has read the last queue.
             if (now != live && (live != null || now.track != null)) show(now)
         }
     })
+
+    /** Draws again when the shown song gets or loses its heart, also without a player. Other songs' hearts don't show. */
+    fun followFavorites(favorites: StateFlow<FavoriteSongs?>) {
+        scope.launch {
+            favorites.collect { songs ->
+                val shown = drawn ?: return@collect
+                val track = shown.track ?: return@collect
+                if (songs != null && (track.id in songs) != shown.isFavorite) withContext(Dispatchers.Main) { refresh() }
+            }
+        }
+    }
+
+    /** The song the widgets show: the player's or, while it hasn't run, the saved queue's. */
+    suspend fun shownTrack(): Track? {
+        live?.let { return it.track }
+        return withContext(Dispatchers.IO) { savedTrack() }
+    }
+
+    private fun savedTrack(): Track? = QueueStore(context).load()?.run { tracks.getOrNull(index) }
+
+    /** Draws all widgets again and waits for it, also if something else asks for a newer drawing meanwhile. */
+    suspend fun redraw() {
+        var job = refresh()
+        while (true) {
+            job.join()
+            job = update?.takeIf { it !== job } ?: return
+        }
+    }
 
     /** The player ends; the song stays. */
     fun playerStopped() {
@@ -74,7 +110,12 @@ internal class PlayerWidgets(private val context: Context) {
             val manager: AppWidgetManager = AppWidgetManager.getInstance(context) ?: return@launch
             val ids = manager.getAppWidgetIds(ComponentName(context, PlayerWidget::class.java))
             if (ids.isEmpty()) return@launch
-            val state = known ?: NowPlaying(QueueStore(context).load()?.run { tracks.getOrNull(index) }, isPlaying = false)
+            val unhearted = known ?: NowPlaying(savedTrack(), isPlaying = false, shuffle = QueueStore(context).loadModes().shuffle)
+            val favorites = (context.applicationContext as PbmApplication).favorites
+            if (favorites.state.value == null) favorites.current()
+            // Nothing suspends from reading the heart to noting it in [drawn], so [followFavorites] can't miss a change.
+            val state = unhearted.copy(isFavorite = unhearted.track?.let { favorites.state.value?.contains(it.id) } == true)
+            drawn = state
             val picture = state.track?.let { track ->
                 cover?.takeIf { it.first == track }?.second
                     ?: withTimeoutOrNull(COVER_MS) { track.loadCover(context, COVER_PX)?.withRoundCorners() }.also { cover = track to it }
@@ -94,16 +135,25 @@ internal class PlayerWidgets(private val context: Context) {
         return if (upright == lying) views(upright, state, cover) else RemoteViews(views(lying, state, cover), views(upright, state, cover))
     }
 
-    /** The layouts, each with the smallest size (in dp) it is made for. Some are listed twice, so that they win at that size too. */
-    enum class Shape(@param:LayoutRes val layout: Int, val width: Float, val height: Float) {
+    /**
+     * The layouts, each with the smallest size (in dp) it is made for. Some are listed twice, so that they win at that size too.
+     * [extras] is whether shuffle and the heart fit too, with every button at least 40 dp wide.
+     */
+    enum class Shape(@param:LayoutRes val layout: Int, val width: Float, val height: Float, val extras: Boolean = false) {
         Compact(R.layout.widget_compact, 110f, 40f),
         Short(R.layout.widget_short, 170f, 40f),
         Row(R.layout.widget_row, 270f, 40f),
         Square(R.layout.widget_square, 140f, 120f),
         WideSquare(R.layout.widget_square, 250f, 120f),
         Big(R.layout.widget_big, 300f, 130f),
+        /** Four buttons in a row need 172 dp beside a cover that, in a higher widget, is up to 128 dp wide, and 38 dp of space. */
+        WideBig(R.layout.widget_big, 340f, 130f, extras = true),
         Tall(R.layout.widget_tall, 180f, 220f),
-        WideTall(R.layout.widget_tall, 300f, 230f);
+        /** Five in a row need 216 dp, and 32 dp of space. */
+        BroadTall(R.layout.widget_tall, 250f, 220f, extras = true),
+        WideTall(R.layout.widget_tall, 300f, 230f, extras = true),
+        /** Or [WideBig] would win over the big cover in a widget that is both very wide and high. */
+        WidestTall(R.layout.widget_tall, 380f, 230f, extras = true);
 
         companion object {
             /** Chooses like Android does since version 12: the closest one that fits. */
@@ -126,6 +176,16 @@ internal class PlayerWidgets(private val context: Context) {
         setOnClickPendingIntent(R.id.widget_play, press(PlayerWidget.Button.PlayPause))
         setOnClickPendingIntent(R.id.widget_previous, press(PlayerWidget.Button.Previous))
         setOnClickPendingIntent(R.id.widget_next, press(PlayerWidget.Button.Next))
+        val extras = if (shape.extras && track != null) View.VISIBLE else View.GONE
+        setViewVisibility(R.id.widget_shuffle, extras)
+        setViewVisibility(R.id.widget_favorite, extras)
+        // Like the app's buttons: shuffle says how it is, the heart what a tap does.
+        setImageViewResource(R.id.widget_shuffle, if (state.shuffle) R.drawable.ic_widget_shuffle_on else R.drawable.ic_widget_shuffle)
+        setContentDescription(R.id.widget_shuffle, context.getString(if (state.shuffle) R.string.player_shuffle_enabled else R.string.player_shuffle_disabled))
+        setImageViewResource(R.id.widget_favorite, if (state.isFavorite) R.drawable.ic_widget_favorite else R.drawable.ic_widget_favorite_border)
+        setContentDescription(R.id.widget_favorite, context.getString(if (state.isFavorite) R.string.favorite_remove else R.string.favorite_add))
+        setOnClickPendingIntent(R.id.widget_shuffle, press(PlayerWidget.Button.Shuffle))
+        setOnClickPendingIntent(R.id.widget_favorite, press(PlayerWidget.Button.Favorite))
         val openApp = Intent(context, MainActivity::class.java)
         setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(context, 0, openApp, FLAGS))
     }

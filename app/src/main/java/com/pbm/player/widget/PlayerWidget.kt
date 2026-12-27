@@ -25,19 +25,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * The home-screen widget: what Android and its buttons tell it. [PlayerWidgets] draws it.
  *
- * A button works like the ones on the lock screen, also when PBM isn't running: it connects to
- * [PlaybackService], which then starts and puts the last queue back.
+ * A playback button works like the ones on the lock screen, also when PBM isn't running: it connects
+ * to [PlaybackService], which then starts and puts the last queue back.
  */
 class PlayerWidget : AppWidgetProvider() {
     internal enum class Button(val action: String) {
         PlayPause("com.pbm.player.widget.PLAY_PAUSE"),
         Previous("com.pbm.player.widget.PREVIOUS"),
         Next("com.pbm.player.widget.NEXT"),
+        Shuffle("com.pbm.player.widget.SHUFFLE"),
+        Favorite("com.pbm.player.widget.FAVORITE"),
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         val button = Button.entries.find { it.action == intent.action } ?: return super.onReceive(context, intent)
-        inBackground { press(context.applicationContext, button) }
+        inBackground { if (button == Button.Favorite) toggleFavorite(context.applicationContext) else press(context.applicationContext, button) }
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
@@ -58,6 +60,15 @@ class PlayerWidget : AppWidgetProvider() {
         }
     }
 
+    /** Needs no player, so none is started. Returns once the change is on disk and on the widgets. */
+    private suspend fun toggleFavorite(context: Context) {
+        val app = context as PbmApplication
+        val track = app.widgets.shownTrack() ?: return
+        app.favorites.toggle(track)
+        app.favorites.current()
+        app.widgets.redraw()
+    }
+
     private suspend fun press(context: Context, button: Button) {
         val connection = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
         try {
@@ -68,6 +79,8 @@ class PlayerWidget : AppWidgetProvider() {
                 Button.PlayPause -> player.playOrPause()
                 Button.Previous -> player.seekToPrevious()
                 Button.Next -> player.seekToNext()
+                Button.Shuffle -> player.shuffleModeEnabled = !player.shuffleModeEnabled
+                Button.Favorite -> Unit // See toggleFavorite.
             }
             if (player.playWhenReady) {
                 // Without this connection the service goes on only once it shows its notification,

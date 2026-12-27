@@ -168,6 +168,9 @@ class FavoritesStore(
         if (favorite) songs.plus(tracks, now()) else songs.minus(tracks.mapTo(HashSet()) { it.id })
     }
 
+    /** Hearts [track], or takes its heart off. One step, so two quick taps undo each other. */
+    fun toggle(track: Track) = edit { songs -> if (track.id in songs) songs.minus(setOf(track.id)) else songs.plus(listOf(track), now()) }
+
     /** See [FavoriteSongs.relinkedTo]. Called with every completed scan. */
     fun relink(library: List<Track>) = edit { it.relinkedTo(library) }
 

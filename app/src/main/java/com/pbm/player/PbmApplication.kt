@@ -41,7 +41,7 @@ class PbmApplication : Application(), SingletonImageLoader.Factory {
     /** The lyrics in the current song's file. */
     internal val tagLyrics = TagLyrics()
     /** The hearted songs, shared by every screen and the playback service. */
-    internal val favorites by lazy { FavoritesStore(this) }
+    internal val favorites by lazy { FavoritesStore(this).also { widgets.followFavorites(it.state) } }
     /** The library for those who show it outside the app's screens. */
     internal val library by lazy { SharedLibrary(this) }
     internal val browsing by lazy { Browsing(this, library, favorites) }

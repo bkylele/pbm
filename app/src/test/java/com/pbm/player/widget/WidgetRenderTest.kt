@@ -53,6 +53,7 @@ class WidgetRenderTest {
     /** Sizes (in dp) of phones' home screens, from the smallest up. */
     private val sizes = listOf(
         110 to 48, 130 to 90, 170 to 60, 220 to 90, 250 to 48, 330 to 70, 370 to 105, 110 to 110, 140 to 120, 160 to 180, 250 to 160, 280 to 125, 290 to 200, 300 to 110, 300 to 130, 340 to 180, 180 to 220, 350 to 300,
+        340 to 130, 350 to 190, 420 to 200, 276 to 220, 400 to 240, 450 to 300,
     )
 
     private fun render(width: Int, height: Int, state: PlayerWidgets.NowPlaying, cover: Bitmap?): View {
@@ -69,6 +70,10 @@ class WidgetRenderTest {
     private fun drawAll(name: String) {
         val gap = (12 * density).toInt()
         val views = sizes.map { (width, height) -> render(width, height, PlayerWidgets.NowPlaying(song, true), cover) } +
+            // With shuffle on and a heart.
+            listOf(350 to 190, 276 to 220, 330 to 250).map { (width, height) ->
+                render(width, height, PlayerWidgets.NowPlaying(song, false, shuffle = true, isFavorite = true), cover)
+            } +
             render(330, 70, PlayerWidgets.NowPlaying(song.copy(artist = null), false), null) +
             render(330, 70, PlayerWidgets.NowPlaying(null, false), null) + render(160, 180, PlayerWidgets.NowPlaying(null, false), null)
         // In two columns on something like a wallpaper.
@@ -122,17 +127,23 @@ class WidgetRenderTest {
     fun nothingIsCutOffInAnySize() {
         for ((width, height) in sizes) {
             val widget = render(width, height, PlayerWidgets.NowPlaying(song, true), cover) as ViewGroup
-            val parts = widget.descendants().filter { it !is ViewGroup }
+            val parts = widget.descendants().filter { it !is ViewGroup && it.visibility != View.GONE }
             val places = parts.associateWith { part ->
                 val name = "${context.resources.getResourceEntryName(part.id)} at $width x $height"
                 val visible = Rect().also { assertTrue(name, part.getGlobalVisibleRect(it)) }
                 assertEquals("$name is cut off", part.width to part.height, visible.width() to visible.height())
-                val smallest = if (part is TextView) 48 to 14 else 32 to 32
+                // Where shuffle and the heart are shown, no button may be cramped.
+                val smallest = when {
+                    part is TextView -> 48 to 14
+                    part is ImageButton && PlayerWidgets.Shape.of(width, height).extras -> 40 to 48
+                    else -> 32 to 32
+                }
                 val size = part.width / density to part.height / density
                 assertTrue("$name is $size", size.first >= smallest.first && size.second >= smallest.second)
                 visible
             }
             assertTrue(parts.any { it.id == R.id.widget_play })
+            assertEquals("at $width x $height", PlayerWidgets.Shape.of(width, height).extras, parts.any { it.id == R.id.widget_favorite })
             val overlaps = parts.flatMap { a -> parts.filter { b -> a !== b && Rect.intersects(places.getValue(a), places.getValue(b)) } }
             assertEquals("overlaps at $width x $height", emptyList<View>(), overlaps)
         }
@@ -144,7 +155,7 @@ class WidgetRenderTest {
     fun largeTextLeavesTheButtonsAlone() {
         for ((width, height) in sizes) {
             val widget = render(width, height, PlayerWidgets.NowPlaying(song, true), cover) as ViewGroup
-            for (button in widget.descendants().filterIsInstance<ImageButton>()) {
+            for (button in widget.descendants().filterIsInstance<ImageButton>().filter { it.visibility != View.GONE }) {
                 val visible = Rect().also(button::getGlobalVisibleRect)
                 assertEquals("at $width x $height", button.width to button.height, visible.width() to visible.height())
             }

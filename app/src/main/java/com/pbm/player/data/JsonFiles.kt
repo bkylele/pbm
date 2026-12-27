@@ -60,8 +60,10 @@ internal class JsonFile(context: Context, private val name: String) {
 
     fun delete() = synchronized(lock) { file.delete() }
 
-    private companion object {
-        const val TAG = "JsonFile"
+    internal companion object {
+        private const val TAG = "JsonFile"
+
+        /** By file name. A test holds one to act as slow storage. */
         val locks = ConcurrentHashMap<String, Any>()
     }
 }

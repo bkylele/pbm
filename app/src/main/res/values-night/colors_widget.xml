@@ -5,4 +5,5 @@
     <color name="widget_text">#FFC7C5D0</color>
     <color name="widget_button">#FF353FAA</color>
     <color name="widget_on_button">#FFE0E0FF</color>
+    <color name="widget_accent">#FFBFC2FF</color>
 </resources>
