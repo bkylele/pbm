@@ -83,9 +83,58 @@ internal class ManualQueue(
                 removeItemsAt(pendingIndices())
             }
             QueueCommands.seek -> seekToEntry(entry)
+            QueueCommands.previous -> seekToPrevious()
             else -> return false
         }
         return true
+    }
+
+    /** What every Previous button does: once a song has been playing for a moment, it starts over first. */
+    fun seekToPrevious() {
+        if (player.currentPosition > player.maxSeekToPreviousPosition) player.seekTo(0L) else seekToPreviousSong()
+    }
+
+    /**
+     * Back to the song heard last, whatever list or request it was from: the last row of Played.
+     * Before anything was heard, back to the song before this one in the list. The song that is
+     * left wasn't heard to its end, so it comes next again (after the requests).
+     */
+    fun seekToPreviousSong() {
+        val current = player.currentMediaItem ?: return
+        val currentIndex = player.currentMediaItemIndex
+        val heard = history.visits.value.lastOrNull()
+        val previous = player.previousMediaItemIndex.takeIf { it != C.INDEX_UNSET && it != currentIndex }
+        if (heard == null && previous == null) {
+            player.seekTo(0L)
+            return
+        }
+        jumping = true
+        aligning = true
+        try {
+            if (heard != null) history.rewind(heard.entryId)
+            if (heard == null || previous != null && player.isRightAfter(heard)) {
+                player.seekTo(checkNotNull(previous), 0L)
+            } else {
+                // From another list, a request, or an order that has changed: put in before this song.
+                player.addMediaItem(currentIndex, heard.track.toMediaItem(heard.entryId))
+                if (player.shuffleModeEnabled) {
+                    editShuffleOrder {
+                        remove(currentIndex)
+                        add(indexOf(currentIndex + 1), currentIndex)
+                    }
+                }
+                player.seekTo(currentIndex, 0L)
+            }
+            alignPending()
+            // A request leaves the playlist when another song starts.
+            if (current.queueEntryId != null) {
+                current.toTrack()?.let { player.addMediaItem(player.currentMediaItemIndex + 1, it.toMediaItem(UUID.randomUUID().toString())) }
+                alignPending()
+            }
+        } finally {
+            aligning = false
+            jumping = false
+        }
     }
 
     private fun seekToEntry(id: String) {
@@ -252,15 +301,9 @@ internal class ManualQueue(
     private fun rewind(visits: List<HistoryVisit>, current: MediaItem) {
         jumping = true
         try {
-            if (visits.size == 1 && current.queueEntryId == null && pendingIndices().isEmpty()) {
-                val repeat = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
-                val previous = player.currentTimeline.getPreviousWindowIndex(
-                    player.currentMediaItemIndex, repeat, player.shuffleModeEnabled,
-                )
-                if (previous != C.INDEX_UNSET && player.getMediaItemAt(previous).occurrenceId(previous) == visits.single().originalEntryId) {
-                    player.seekTo(previous, 0L)
-                    return
-                }
+            if (visits.size == 1 && current.queueEntryId == null && pendingIndices().isEmpty() && player.isRightAfter(visits.single())) {
+                player.seekTo(player.previousMediaItemIndex, 0L)
+                return
             }
             // Every visit after the target becomes a one-shot request, independent of its
             // original section. Resume through the live song before the pending queue.
@@ -433,6 +476,12 @@ internal class ManualQueue(
         val order = player.currentTimeline.playOrder(shuffled = true).toMutableList().apply(edit)
         player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
     }
+}
+
+/** True when [visit] is of the song before the current one in the playlist. */
+internal fun Player.isRightAfter(visit: HistoryVisit): Boolean {
+    val previous = previousMediaItemIndex
+    return previous != C.INDEX_UNSET && getMediaItemAt(previous).occurrenceId(previous) == visit.originalEntryId
 }
 
 internal fun Timeline.playOrder(shuffled: Boolean): List<Int> = buildList(windowCount) {

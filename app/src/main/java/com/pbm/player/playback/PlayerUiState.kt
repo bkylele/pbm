@@ -48,7 +48,7 @@ data class PlayerUiState(
     val upcomingContext: List<QueueEntry> = emptyList(),
     /** The item the controller will skip to, before splitting the queue into sections. */
     val next: QueueEntry? = null,
-    /** The immediately previous item in the controller's playback order, when available. */
+    /** Where Previous goes: the song heard last or, before any was, the one before this in the list. */
     val previous: QueueEntry? = null,
     /** Name of the source whose remaining tracks follow manually queued songs. */
     val upcomingContextName: String? = null,
@@ -126,7 +126,7 @@ interface PlayerActions {
     fun togglePlayPause()
     fun skipToNext()
 
-    /** Restarts the current track, or goes to the previous one when near its start. */
+    /** Restarts the current track or, near its start, goes back to the song heard last ([PlayerUiState.previous]). */
     fun skipToPrevious()
     fun seekTo(positionMs: Long)
 

@@ -320,6 +320,51 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.shuffleEnabled }
     }
 
+    /** The list's own song before this one must not even flash by on the way to a request. */
+    @Test
+    fun previousShowsAndPlaysTheSongHeardLast() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 1, 0L)
+        waitUntil { vm.state.value.currentTrackId == tracks[1].id }
+        assertEquals("nothing was heard yet: the list's", tracks[0].id, vm.state.value.previous?.trackId)
+        vm.enqueue(listOf(tracks[4]))
+        waitUntil { vm.state.value.queued.size == 1 }
+        for (next in listOf(tracks[4], tracks[2])) {
+            vm.skipToNext()
+            waitUntil { vm.state.value.currentTrackId == next.id }
+        }
+        assertEquals("the request heard last", tracks[4].id, vm.state.value.previous?.trackId)
+
+        val seen = mutableListOf<String?>()
+        val watching = MainScope().launch { vm.state.collect { seen += it.currentTrackId } }
+        val shown = checkNotNull(vm.state.value.previous)
+        vm.skipToPrevious()
+        waitUntil { vm.state.value.currentTrackId == tracks[4].id }
+        watching.cancel()
+        assertEquals("the cover under the finger stays", shown.entryId, vm.state.value.currentEntryId)
+        assertEquals(SkipDirection.Backward, vm.state.value.skipDirection)
+        assertEquals(listOf(tracks[2].id, tracks[4].id), seen.distinct())
+        assertEquals("and what was left comes next", tracks[2].id, vm.state.value.next?.trackId)
+
+        vm.skipToPrevious()
+        waitUntil { vm.state.value.currentTrackId == tracks[1].id }
+        assertTrue(vm.state.value.playbackHistory.isEmpty())
+    }
+
+    @Test
+    fun previousFollowsEditsOfTheHistory() {
+        val vm = newViewModel()
+        waitUntil { service.get().sessions.isNotEmpty() }
+        servicePlayer.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0L)
+        for (index in listOf(3, 1)) servicePlayer.seekTo(index, 0L)
+        waitUntil { vm.state.value.currentTrackId == tracks[1].id && vm.state.value.playbackHistory.size == 2 }
+        assertEquals(tracks[3].id, vm.state.value.previous?.trackId)
+
+        vm.removeQueueEntries(setOf(vm.state.value.playbackHistory.last().entryId))
+        waitUntil(PLAYER_STEP) { vm.state.value.previous?.trackId == tracks[0].id }
+    }
+
     @Test
     fun theQueueSaysWhichListItsSongsAreFrom() {
         val vm = newViewModel()

@@ -139,7 +139,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         }
         viewModelScope.launch { tickPosition() }
         viewModelScope.launch {
-            history.visits.collect { visits -> _state.update { it.copy(playbackHistory = visits.rows) } }
+            history.visits.collectLatest { visits ->
+                _state.update { it.copy(playbackHistory = visits.rows) }
+                // A song that ends is in the history before the controller hears of the next one, and
+                // with that [refresh] sets both. What is left are edits of the history itself.
+                delay(HISTORY_SETTLES_MS)
+                controller?.let { player -> _state.update { it.copy(previous = previousOf(player)) } }
+            }
         }
         viewModelScope.launch {
             contextName.collect { name -> _state.update { it.copy(upcomingContextName = name) } }
@@ -276,7 +282,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     override fun skipToPrevious() = withController {
         queueJump = null
         requestedDirection = SkipDirection.Backward
-        it.seekToPrevious()
+        it.sendCustomCommand(QueueCommands.previous, Bundle.EMPTY)
     }
 
     override fun seekTo(positionMs: Long) {
@@ -351,7 +357,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         val timeline = player.currentTimeline
         val rebuildQueue = newQueue || reorderQueue || replacementOrder != null || queueOrder?.size != timeline.windowCount
         if (rebuildQueue) queueOrder = replacementOrder ?: QueueOrder(timeline, player.shuffleModeEnabled)
-        updateSkipDirection(player, newQueue, index, entryId)
+        updateSkipDirection(entryId)
+        shownIndex = index
         isPlaying.value = player.isPlaying
         val position = player.currentPosition
         _position.value = position
@@ -365,7 +372,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
                 player.getMediaItemAt(it).artworkSource()
             } else old.upcomingArtwork,
             next = queueEntryAt(player, player.nextMediaItemIndex),
-            previous = queueEntryAt(player, player.previousMediaItemIndex),
+            previous = previousOf(player),
             upcomingContextName = contextName.value,
             currentTrackId = currentItem?.mediaId,
             currentEntryId = entryId,
@@ -409,34 +416,34 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     }
 
     /**
-     * Sets [skipDirection] when the current song changed: Backward if the new song is the one
-     * before the old in play order, else Forward (automatic advance, a new queue, ...).
+     * Where Previous goes ([ManualQueue.seekToPreviousSong]). With the id that the song will have
+     * once it plays, so that its cover stays the same one.
      */
-    private fun updateSkipDirection(player: MediaController, newQueue: Boolean, index: Int, occurrenceId: String?) {
+    private fun previousOf(player: Player): QueueEntry? {
+        val heard = history.visits.value.lastOrNull()
+        return if (heard == null || player.isRightAfter(heard)) queueEntryAt(player, player.previousMediaItemIndex) else heard.row
+    }
+
+    /**
+     * Sets [skipDirection] when the current song changed: Backward if the new song is the one that
+     * [state] shows as the previous one, else Forward (automatic advance, a new queue, ...).
+     */
+    private fun updateSkipDirection(occurrenceId: String?) {
         if (occurrenceId != shownOccurrenceId) {
-            val timeline = player.currentTimeline
-            val shuffle = player.shuffleModeEnabled
-            val old = shownIndex
+            val shown = _state.value
             val jump = queueJump?.takeIf { occurrenceId != null && (occurrenceId == it.entryId || occurrenceId == it.originalEntryId) }
-            // Indices of a replaced queue mean nothing against the new one.
-            skipDirection = if (jump != null) {
-                jump.direction
-            } else if (newQueue || old !in 0 until timeline.windowCount) {
-                SkipDirection.Forward
-            } else {
-                val previous = timeline.getPreviousWindowIndex(old, Player.REPEAT_MODE_ALL, shuffle) == index
-                val next = timeline.getNextWindowIndex(old, Player.REPEAT_MODE_ALL, shuffle) == index
-                when {
-                    previous && next -> requestedDirection ?: SkipDirection.Forward
-                    previous -> SkipDirection.Backward
-                    else -> SkipDirection.Forward
-                }
+            val isPrevious = occurrenceId != null && occurrenceId == shown.previous?.entryId
+            val isNext = occurrenceId == shown.next?.entryId
+            skipDirection = when {
+                jump != null -> jump.direction
+                isPrevious && isNext -> requestedDirection ?: SkipDirection.Forward
+                isPrevious -> SkipDirection.Backward
+                else -> SkipDirection.Forward
             }
             requestedDirection = null
             queueJump = null
         }
         shownOccurrenceId = occurrenceId
-        shownIndex = index
     }
 
     /**
@@ -472,6 +479,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         private const val TAG = "PlayerViewModel"
         private const val PROGRESS_INTERVAL_MS = 500L
         private const val SOURCE_ORDER_CHECK_DELAY_MS = 300L
+        private const val HISTORY_SETTLES_MS = 200L
     }
 }
 

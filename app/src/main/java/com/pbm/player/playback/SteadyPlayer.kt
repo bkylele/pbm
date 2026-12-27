@@ -9,8 +9,8 @@ import androidx.media3.session.MediaSession
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
- * The player as the [MediaSession] sees it: a song that goes on after a moment never stopped, and
- * a finished queue starts over.
+ * The player as the [MediaSession] sees it: a song that goes on after a moment never stopped, a
+ * finished queue starts over, and Previous goes back to what was heard last ([queue]).
  *
  * After every seek and skip, ExoPlayer is "buffering" until it has read the new place in the file.
  * For files on the phone that takes a few milliseconds, but the session passed it on, and everyone
@@ -22,7 +22,7 @@ import java.util.concurrent.CopyOnWriteArraySet
  * told about a change, so [Player.Listener]s hear of the player's own changes as before.
  */
 @OptIn(UnstableApi::class)
-internal class SteadyPlayer(player: Player) : ForwardingPlayer(player) {
+internal class SteadyPlayer(player: Player, private val queue: ManualQueue) : ForwardingPlayer(player) {
 
     private val handler = Handler(player.applicationLooper)
     private val listeners = CopyOnWriteArraySet<Player.Listener>()
@@ -61,6 +61,10 @@ internal class SteadyPlayer(player: Player) : ForwardingPlayer(player) {
     override fun seekToDefaultPosition() {
         if (playbackState == Player.STATE_ENDED) seekToTop() else super.seekToDefaultPosition()
     }
+
+    override fun seekToPrevious() = queue.seekToPrevious()
+
+    override fun seekToPreviousMediaItem() = queue.seekToPreviousSong()
 
     override fun addListener(listener: Player.Listener) {
         listeners += listener

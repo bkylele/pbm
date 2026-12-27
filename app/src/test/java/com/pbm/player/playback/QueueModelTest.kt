@@ -134,6 +134,30 @@ class QueueModelTest {
     private fun Lists.backTo(target: String, played: List<String>, wasARequest: Boolean) =
         Lists(played, target, upNext - target, listOfNotNull(current.takeIf { !wasARequest }) + context - target)
 
+    /** The new row [again] of the song that was playing, which is to be heard again. */
+    private fun Rig.checkAgain(before: Lists, again: String) {
+        assertTrue("$again is new", again !in before.played + before.upNext + before.context && again != before.current)
+        assertEquals(before.current?.let(trackOf::getValue), trackOf.getValue(again))
+    }
+
+    /**
+     * The lists after going back to the first of [visits], which are the end of what was played.
+     * [previous] is the song before the current one in the playlist.
+     */
+    private fun Rig.rewound(before: Lists, visits: List<HistoryVisit>, previous: String?, wasARequest: Boolean, repeatAll: Boolean): Lists {
+        val target = visits.first()
+        val played = before.played.takeWhile { it != target.entryId }
+        // The song just heard is simply gone back to.
+        if (visits.size == 1 && !wasARequest && before.upNext.isEmpty() && target.originalEntryId == previous) {
+            return before.backTo(target.originalEntryId, played, wasARequest)
+        }
+        // What was played since comes again, then the song playing now, as requests.
+        val again = lists().upNext.getOrElse(visits.size - 1) { "missing" }
+        checkAgain(before, again)
+        val old = listOfNotNull(before.current.takeIf { repeatAll && !wasARequest })
+        return Lists(played, target.entryId, visits.drop(1).map { it.entryId } + again + before.upNext, before.context + old)
+    }
+
     /** The rows history gained since [before], which must be for the songs [of]. */
     private fun Rig.newVisits(before: Lists, of: List<String?>): List<String> {
         val added = history.visits.value.drop(before.played.size)
@@ -222,14 +246,19 @@ class QueueModelTest {
                     // The players aren't prepared, so no song is far enough along for Previous to restart it.
                     9 -> {
                         log += "previous"
-                        rig.player.seekToPrevious()
-                        rig.idle()
-                        if (previous == null || previous == before.current) before else {
-                            // With repeat all, the song before this one is the last to come.
-                            if (repeatAll) assertEquals((before.upNext + before.context).last(), previous)
-                            else assertTrue("$previous is still to come", previous !in before.upNext + before.context)
-                            val played = before.played + rig.newVisits(before, listOf(before.current))
-                            before.backTo(previous, played, wasARequest)
+                        val heard = rig.history.visits.value.lastOrNull()
+                        rig.send(QueueCommands.previous)
+                        val inTheList = previous?.takeIf { it != before.current && (heard == null || heard.originalEntryId == it) }
+                        val target = inTheList ?: heard?.entryId
+                        if (target == null) before else {
+                            if (inTheList != null) {
+                                // With repeat all, the song before this one is the last to come.
+                                if (repeatAll) assertEquals((before.upNext + before.context).last(), previous)
+                                else assertTrue("$previous is still to come", previous !in before.upNext + before.context)
+                            }
+                            // The song that was left comes again: a request first of all, a song of the list after the requests.
+                            val again = if (wasARequest) listOf(rig.lists().upNext.first()).onEach { rig.checkAgain(before, it) } else emptyList()
+                            before.backTo(target, before.played.dropLast(1), wasARequest).let { it.copy(upNext = again + it.upNext) }
                         }
                     }
                     10 -> if (everything.isEmpty()) null else {
@@ -240,22 +269,7 @@ class QueueModelTest {
                         if (id !in before.played) {
                             val passed = (before.upNext + before.context).takeWhile { it != id }
                             before.playing(id, rig.newVisits(before, listOf(before.current) + passed), wasARequest, repeatAll)
-                        } else {
-                            val played = before.played.takeWhile { it != id }
-                            val original = visits.first().originalEntryId
-                            if (visits.size == 1 && !wasARequest && before.upNext.isEmpty() && original == previous) {
-                                // The song just heard is simply gone back to.
-                                before.backTo(original, played, wasARequest)
-                            } else {
-                                // What was played since comes again, then the song playing now, as requests.
-                                val again = rig.lists().upNext.getOrElse(visits.size - 1) { "missing" }
-                                assertTrue("$again is new", again !in everything && again != before.current)
-                                assertEquals(before.current?.let { rig.trackOf.getValue(it) }, rig.trackOf.getValue(again))
-                                val replay = visits.drop(1).map { it.entryId } + again + before.upNext
-                                val old = listOfNotNull(before.current.takeIf { repeatAll && !wasARequest })
-                                Lists(played, id, replay, before.context + old)
-                            }
-                        }
+                        } else rig.rewound(before, visits, previous, wasARequest, repeatAll)
                     }
                     11 -> {
                         // Also the current song, which gets a second place.

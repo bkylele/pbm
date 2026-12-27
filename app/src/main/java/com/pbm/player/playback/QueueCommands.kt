@@ -35,7 +35,13 @@ internal object QueueCommands {
     /** Plays [ENTRY], from anywhere. */
     val seek = command("SEEK")
 
-    val all = listOf(add, queueEntry, move, transfer, moveToEnd, remove, clear, seek)
+    /**
+     * What the Previous button does. `MediaController.seekToPrevious` does the same, but shows the
+     * song before this one in the playlist until it hears where the player really went.
+     */
+    val previous = command("PREVIOUS")
+
+    val all = listOf(add, queueEntry, move, transfer, moveToEnd, remove, clear, seek, previous)
 
     const val TRACKS = "tracks"
     const val FRONT = "front"

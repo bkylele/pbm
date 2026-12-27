@@ -265,6 +265,37 @@ class SystemMediaControlsTest {
         }
     }
 
+    /** Headsets, cars, the widget and the notification all come in this way; the app's own button sends a command. */
+    @Test
+    fun previousGoesBackToTheSongHeardLast() {
+        val controller = connectNotificationController()
+        val player = session.player
+        val songs = songs(4)
+        fun song() = player.currentMediaItem?.mediaId
+        player.setMediaItems(songs.take(3).map { it.toMediaItem() }, 1, 0L)
+        player.prepare()
+        assertTrue(service.get().manualQueue!!.run(QueueCommands.add, QueueCommands.addArgs(songs.takeLast(1), atFront = true)))
+        repeat(2) { player.seekToNext() }
+        waitUntil(PLAYER_STEP) { controller.playbackState == Player.STATE_READY && controller.mediaMetadata.title == "Song 2" }
+
+        player.seekTo(3_500)
+        waitUntil(PLAYER_STEP) { controller.currentPosition == 3_500L }
+        controller.seekToPrevious()
+        waitUntil(PLAYER_STEP) { player.currentPosition == 0L }
+        assertEquals("a song that has been playing starts over", "song2", song())
+
+        controller.seekToPrevious()
+        waitUntil(PLAYER_STEP) { song() == "song3" }
+        controller.seekToPreviousMediaItem()
+        waitUntil(PLAYER_STEP) { song() == "song1" }
+        controller.seekToPrevious()
+        waitUntil(PLAYER_STEP) { song() == "song0" }
+        assertEquals("nothing was heard any more", emptyList<Any>(), (app as PbmApplication).playbackHistory.visits.value)
+        controller.seekToPrevious()
+        waitUntil(PLAYER_STEP) { controller.mediaMetadata.title == "Song 0" }
+        assertEquals("there is nothing before it", "song0", song())
+    }
+
     @Test
     fun rewindAndFastForwardMoveAsFarAsInTheApp() {
         val controller = connectNotificationController()
@@ -300,7 +331,7 @@ class SystemMediaControlsTest {
     @Test
     fun aSongThatReallyHasToLoadSaysSo() {
         val slow = SlowPlayer()
-        val steady = SteadyPlayer(slow)
+        val steady = SteadyPlayer(slow, service.get().manualQueue!!)
         val session = MediaSession.Builder(app, steady).setId("slow").build()
         try {
             play(100)

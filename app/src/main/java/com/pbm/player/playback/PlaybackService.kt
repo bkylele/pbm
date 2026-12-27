@@ -106,7 +106,7 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val callback = SessionCallback(app, scope, manualQueue)
-        mediaSession = MediaLibrarySession.Builder(this, SteadyPlayer(player), callback)
+        mediaSession = MediaLibrarySession.Builder(this, SteadyPlayer(player, manualQueue), callback)
             .setSessionActivity(openApp)
             .build()
             .also(callback::follow)
