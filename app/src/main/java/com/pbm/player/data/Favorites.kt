@@ -1,8 +1,6 @@
 package com.pbm.player.data
 
 import android.content.Context
-import android.util.AtomicFile
-import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -154,14 +152,14 @@ class FavoritesStore(
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private val file = AtomicFile(File(context.applicationContext.filesDir, FILE_NAME))
+    private val file = JsonFile(context, "favorites.json")
     private val scope = CoroutineScope(SupervisorJob() + dispatcher.limitedParallelism(1))
     private val _state = MutableStateFlow<FavoriteSongs?>(null)
     val state: StateFlow<FavoriteSongs?> = _state.asStateFlow()
 
     init {
         scope.launch {
-            _state.value = FavoriteSongs(file.readJson()?.let(::readFavorites).orEmpty())
+            _state.value = FavoriteSongs(file.read()?.let(::readFavorites).orEmpty())
         }
     }
 
@@ -192,12 +190,11 @@ class FavoritesStore(
             val new = change(old)
             if (new == old) return@launch
             _state.value = new
-            file.writeJson(JSONObject().put(KEY_VERSION, VERSION).put(KEY_SONGS, new.songs.toFavoritesJson()))
+            file.write(JSONObject().put(KEY_VERSION, VERSION).put(KEY_SONGS, new.songs.toFavoritesJson()))
         }
     }
 
     private companion object {
-        const val FILE_NAME = "favorites.json"
         const val VERSION = 1
     }
 }

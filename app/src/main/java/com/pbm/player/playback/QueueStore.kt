@@ -1,16 +1,13 @@
 package com.pbm.player.playback
 
 import android.content.Context
-import android.util.AtomicFile
 import androidx.core.content.edit
 import androidx.media3.common.Player
+import com.pbm.player.data.JsonFile
 import com.pbm.player.data.Track
 import com.pbm.player.data.optStringOrNull
-import com.pbm.player.data.readJson
 import com.pbm.player.data.toJsonArray
 import com.pbm.player.data.toTracks
-import com.pbm.player.data.writeJson
-import java.io.File
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -24,8 +21,8 @@ import org.json.JSONObject
  */
 class QueueStore(context: Context) {
 
-    private val file = AtomicFile(File(context.applicationContext.filesDir, FILE_NAME))
-    private val historyFile = AtomicFile(File(context.applicationContext.filesDir, HISTORY_FILE_NAME))
+    private val file = JsonFile(context, "queue.json")
+    private val historyFile = JsonFile(context, "queue_history.json")
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     data class SavedQueue(
@@ -54,13 +51,13 @@ class QueueStore(context: Context) {
         if (shuffleOrder != null) json.put(KEY_SHUFFLE_ORDER, JSONArray(shuffleOrder))
         if (entryIds.isNotEmpty()) json.put(KEY_ENTRIES, entryIds.toJson())
         if (contextEntryIds.isNotEmpty()) json.put(KEY_CONTEXT_ENTRIES, contextEntryIds.toJson())
-        synchronized(queueFileLock) { file.writeJson(json) }
+        file.write(json)
     }
 
     /** History is stored separately so a track transition never rewrites the whole playlist. */
     internal fun saveHistory(visits: List<HistoryVisit>) {
         if (visits.isEmpty()) {
-            synchronized(queueFileLock) { historyFile.delete() }
+            historyFile.delete()
             return
         }
         val rows = visits.map { it.track }.toJsonArray()
@@ -68,11 +65,11 @@ class QueueStore(context: Context) {
             rows.getJSONObject(index).put(KEY_VISIT_ID, visit.entryId).put(KEY_ORIGINAL_ENTRY_ID, visit.originalEntryId)
         }
         val json = JSONObject().put(KEY_VERSION, VERSION).put(KEY_TRACKS, rows)
-        synchronized(queueFileLock) { historyFile.writeJson(json) }
+        historyFile.write(json)
     }
 
     internal fun loadHistory(): List<HistoryVisit> {
-        val json = synchronized(queueFileLock) { historyFile.readJson() } ?: return emptyList()
+        val json = historyFile.read() ?: return emptyList()
         if (json.optInt(KEY_VERSION) != VERSION) return emptyList()
         val rows = json.optJSONArray(KEY_TRACKS) ?: return emptyList()
         return try {
@@ -106,7 +103,7 @@ class QueueStore(context: Context) {
 
     /** The saved queue, or null if there is none or it is unreadable. Blocking: call off the main thread. */
     fun load(): SavedQueue? {
-        val json = synchronized(queueFileLock) { file.readJson() } ?: return null
+        val json = file.read() ?: return null
         if (json.optInt(KEY_VERSION) != VERSION) return null
         val tracks = try {
             json.getJSONArray(KEY_TRACKS).toTracks()
@@ -161,10 +158,6 @@ class QueueStore(context: Context) {
     }
 
     private companion object {
-        // AtomicFile recovery can discard an in-progress write if a second store reads it.
-        val queueFileLock = Any()
-        const val FILE_NAME = "queue.json"
-        const val HISTORY_FILE_NAME = "queue_history.json"
         const val PREFS_NAME = "playback"
         const val VERSION = 1
         const val KEY_VERSION = "version"

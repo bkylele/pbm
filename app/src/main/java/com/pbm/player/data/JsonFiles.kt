@@ -1,49 +1,68 @@
 package com.pbm.player.data
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.util.AtomicFile
 import android.util.Log
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-// Small helpers for the app's JSON files (library cache, saved queue). Blocking: call them on a
-// background dispatcher.
+/**
+ * One of the app's own files (library, queue, favorites), holding a JSON object. A write is atomic:
+ * if it fails or the phone dies, the old content is still there.
+ *
+ * Reads and writes of a file take turns, also between two instances. [AtomicFile] takes a write
+ * that isn't finished for one that was cut off, so a read in the middle would throw it away.
+ *
+ * Blocking: use it on a background dispatcher.
+ */
+internal class JsonFile(context: Context, private val name: String) {
+    private val file = AtomicFile(File(context.applicationContext.filesDir, name))
+    private val lock = locks.computeIfAbsent(name) { Any() }
 
-private const val TAG = "JsonFiles"
-
-/** Reads the file as a JSON object, or null if it is missing, unreadable or corrupt. */
-internal fun AtomicFile.readJson(): JSONObject? =
-    try {
-        JSONObject(readFully().decodeToString())
+    /** The content, or null if the file is missing, unreadable or corrupt. */
+    fun read(): JSONObject? = try {
+        JSONObject(synchronized(lock) { file.readFully() }.decodeToString())
     } catch (_: FileNotFoundException) {
         null
     } catch (e: IOException) {
-        Log.w(TAG, "Could not read ${baseFile.name}", e)
+        Log.w(TAG, "Could not read $name", e)
         null
     } catch (e: JSONException) {
-        Log.w(TAG, "Ignoring corrupt ${baseFile.name}", e)
+        Log.w(TAG, "Ignoring corrupt $name", e)
         null
     }
 
-/** Replaces the file with [json] atomically: a failed write leaves the old content intact. */
-internal fun AtomicFile.writeJson(json: JSONObject) {
-    val stream = try {
-        startWrite()
-    } catch (e: IOException) {
-        Log.w(TAG, "Could not write ${baseFile.name}", e)
-        return
+    fun write(json: JSONObject) {
+        val content = json.toString().encodeToByteArray()
+        synchronized(lock) {
+            try {
+                val stream = file.startWrite()
+                try {
+                    stream.write(content)
+                    file.finishWrite(stream)
+                } catch (e: IOException) {
+                    file.failWrite(stream)
+                    throw e
+                }
+            } catch (e: IOException) {
+                Log.w(TAG, "Could not write $name", e)
+            }
+        }
     }
-    try {
-        stream.write(json.toString().encodeToByteArray())
-        finishWrite(stream)
-    } catch (e: IOException) {
-        Log.w(TAG, "Could not write ${baseFile.name}", e)
-        failWrite(stream)
+
+    fun delete() = synchronized(lock) { file.delete() }
+
+    private companion object {
+        const val TAG = "JsonFile"
+        val locks = ConcurrentHashMap<String, Any>()
     }
 }
 

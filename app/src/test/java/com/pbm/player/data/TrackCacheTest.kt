@@ -53,7 +53,7 @@ class TrackCacheTest {
     @Before
     fun setUp() {
         cache = TrackCache(context)
-        runBlocking { cache.clear() }
+        File(context.filesDir, "library_cache.json").delete()
     }
 
     @Test
@@ -103,13 +103,6 @@ class TrackCacheTest {
     fun missingOrCorruptCacheLoadsAsNull() = runBlocking {
         assertNull(cache.load(folder))
         File(context.filesDir, "library_cache.json").writeText("{ not json")
-        assertNull(cache.load(folder))
-    }
-
-    @Test
-    fun clearForgetsTheCache() = runBlocking {
-        cache.save(folder, "Music", tracks)
-        cache.clear()
         assertNull(cache.load(folder))
     }
 }

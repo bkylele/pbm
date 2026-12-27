@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -34,8 +35,7 @@ class SharedLibrary(context: Context) {
             val tracks = preferences.folderUri?.let { cache.load(it) }?.tracks.orEmpty()
             val library = if (tracks.isEmpty()) MusicLibrary.EMPTY else MusicLibrary(tracks)
             // Unless the app came up with its own meanwhile.
-            _state.compareAndSet(null, library)
-            checkNotNull(_state.value)
+            _state.updateAndGet { it ?: library }!!
         }
     }
 }
