@@ -76,7 +76,7 @@ fun ArtistRow(
     onLongClick: (() -> Unit)? = null,
 ) {
     ListRow(
-        title = artistName(artist),
+        title = artist.name,
         subtitle = artistCounts(artist),
         onClick = onClick,
         onLongClick = onLongClick,

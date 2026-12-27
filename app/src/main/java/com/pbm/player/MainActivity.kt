@@ -39,11 +39,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val crashLog = (application as PbmApplication).crashLog
-        if (savedInstanceState == null && !crashLog.keepsCrashingAtLaunch()) playWhatWasSaid(intent)
+        val keepsCrashing = crashLog.keepsCrashingAtLaunch()
+        if (savedInstanceState == null && !keepsCrashing) playWhatWasSaid(intent)
         setContent {
             PbmTheme {
                 // Nothing of the app itself (library, player) starts until the user opens it here.
-                var opened by rememberSaveable { mutableStateOf(!crashLog.keepsCrashingAtLaunch()) }
+                var opened by rememberSaveable { mutableStateOf(!keepsCrashing) }
                 if (opened) {
                     MusicApp()
                     LaunchedEffect(Unit) {

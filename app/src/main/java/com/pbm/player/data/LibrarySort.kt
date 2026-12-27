@@ -7,8 +7,9 @@ import java.text.Collator
 enum class SongSortKey { Title, Album, Artist, DateAdded, Year }
 
 /** What the Favorites list can be sorted by: when a song was hearted, or like the Songs list ([songKey]). */
-enum class FavoriteSortKey(internal val songKey: SongSortKey?) {
-    DateHearted(null),
+enum class FavoriteSortKey(internal val songKey: SongSortKey?, val reversedByDefault: Boolean = false) {
+    /** The newest hearts come first. */
+    DateHearted(null, reversedByDefault = true),
     Title(SongSortKey.Title),
     Album(SongSortKey.Album),
     Artist(SongSortKey.Artist),
@@ -65,7 +66,7 @@ fun sortSongs(
     }
     val byTrack = Comparator<SongRow> { a, b -> ALBUM_ORDER.compare(a.track, b.track) }
     // Group by the album key, not just the title, so equal titles of different albums stay apart.
-    val byAlbum = by<SongRow, CollationKey>(false) { it.album }
+    fun byAlbum(reversed: Boolean) = by<SongRow, CollationKey>(reversed) { it.album }
         .then(by<SongRow, String>(false) { it.albumKey })
         .then(byTrack)
     val comparator = when (order.key) {
@@ -73,12 +74,10 @@ fun sortSongs(
             .then(by<SongRow, CollationKey>(false) { it.artist })
             .then(by<SongRow, CollationKey>(false) { it.album })
             .then { a, b -> FolderTrackSource.PATH_ORDER.compare(a.track.path, b.track.path) }
-        SongSortKey.Album -> by<SongRow, CollationKey>(order.reversed) { it.album }
-            .then(by<SongRow, String>(false) { it.albumKey })
-            .then(byTrack)
-        SongSortKey.Artist -> by<SongRow, CollationKey>(order.reversed) { it.artist }.then(byAlbum)
-        SongSortKey.DateAdded -> by<SongRow, Long>(order.reversed) { it.track.dateAddedMs.knownDate() }.then(byAlbum)
-        SongSortKey.Year -> by<SongRow, Int>(order.reversed) { it.track.year }.then(byAlbum)
+        SongSortKey.Album -> byAlbum(order.reversed)
+        SongSortKey.Artist -> by<SongRow, CollationKey>(order.reversed) { it.artist }.then(byAlbum(false))
+        SongSortKey.DateAdded -> by<SongRow, Long>(order.reversed) { it.track.dateAddedMs.knownDate() }.then(byAlbum(false))
+        SongSortKey.Year -> by<SongRow, Int>(order.reversed) { it.track.year }.then(byAlbum(false))
     }
     return rows.sortedWith(comparator).map { it.track }
 }
@@ -112,14 +111,10 @@ fun sortAlbums(
 ): List<Album> {
     val collation = Collation()
     val rows = albums.map { AlbumRow(it, collation.key(it.title?.let(titles::strip)), collation.key(names.sortText(it.artist))) }
-    val byTitle = by<AlbumRow, CollationKey>(false) { it.title }
-    val ties = byTitle
-        .then(by<AlbumRow, CollationKey>(false) { it.artist })
-        .then(by<AlbumRow, String>(false) { it.album.id })
+    val sameTitle = by<AlbumRow, CollationKey>(false) { it.artist }.then(by<AlbumRow, String>(false) { it.album.id })
+    val ties = by<AlbumRow, CollationKey>(false) { it.title }.then(sameTitle)
     val comparator = when (order.key) {
-        AlbumSortKey.Title -> by<AlbumRow, CollationKey>(order.reversed) { it.title }
-            .then(by<AlbumRow, CollationKey>(false) { it.artist })
-            .then(by<AlbumRow, String>(false) { it.album.id })
+        AlbumSortKey.Title -> by<AlbumRow, CollationKey>(order.reversed) { it.title }.then(sameTitle)
         AlbumSortKey.Artist -> by<AlbumRow, CollationKey>(order.reversed) { it.artist }.then(ties)
         AlbumSortKey.DateAdded -> by<AlbumRow, Long>(order.reversed) { it.album.dateAddedMs.knownDate() }.then(ties)
         AlbumSortKey.Year -> by<AlbumRow, Int>(order.reversed) { it.album.year }.then(ties)

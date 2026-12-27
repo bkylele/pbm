@@ -32,7 +32,7 @@ internal data class ReplayGain(
             VolumeLeveling.Album -> if (albumDb != null) albumDb to albumPeak else songDb to songPeak
         }
         if (gainDb == null) return 1f
-        val loudest = if (peak != null && peak > 0f) maxOf(1f / peak, 0f) else 1f
+        val loudest = if (peak != null && peak > 0f) 1f / peak else 1f
         return minOf(10f.pow(gainDb / 20f), loudest)
     }
 }

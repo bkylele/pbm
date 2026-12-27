@@ -31,10 +31,6 @@ fun albumArtist(album: Album): String = album.artist ?: stringResource(
     if (album.hasVariousArtists) R.string.library_various_artists else R.string.library_unknown_artist,
 )
 
-/** The artist's name, or "Unknown artist". */
-@Composable
-fun artistName(artist: Artist): String = artist.name ?: stringResource(R.string.library_unknown_artist)
-
 /** "3 albums · 27 songs". */
 @Composable
 fun artistCounts(artist: Artist): String = listOf(

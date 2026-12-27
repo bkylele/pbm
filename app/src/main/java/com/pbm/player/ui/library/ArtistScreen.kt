@@ -75,7 +75,7 @@ fun ArtistScreen(
     val listState = rememberLazyListState()
     val selection = rememberDetailTrackSelection(artist?.tracks, loading)
     DetailScaffold(
-        title = artist?.let { artistName(it) }.orEmpty(),
+        title = artist?.name.orEmpty(),
         loading = loading,
         onBack = onBack,
         selection = selection,

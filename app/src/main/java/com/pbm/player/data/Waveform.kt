@@ -29,7 +29,7 @@ class Waveform(val levels: FloatArray) {
     fun at(fraction: Float): Float {
         if (levels.isEmpty()) return 0f
         val place = fraction.coerceIn(0f, 1f) * (levels.size - 1)
-        val index = place.toInt().coerceAtMost(levels.size - 1)
+        val index = place.toInt()
         val next = (index + 1).coerceAtMost(levels.size - 1)
         return levels[index] + (levels[next] - levels[index]) * (place - index)
     }
@@ -127,8 +127,8 @@ internal class WaveformDecoder(private val context: Context) {
             codec.configure(format, null, null, 0)
             codec.start()
 
-            val levels = WaveformLevels(LEVELS, durationMs * 1_000)
-            val probes = LEVELS * PROBES_PER_LEVEL
+            val levels = WaveformLevels(WaveformReader.LEVELS, durationMs * 1_000)
+            val probes = WaveformReader.LEVELS * PROBES_PER_LEVEL
             val info = MediaCodec.BufferInfo()
             val moments = Moments()
             var probe = 0
@@ -183,7 +183,6 @@ internal class WaveformDecoder(private val context: Context) {
     }
 
     private companion object {
-        const val LEVELS = WaveformReader.LEVELS
         const val PROBES_PER_LEVEL = 2
         const val DEQUEUE_US = 5_000L
         const val TIMEOUT_MS = 20_000L

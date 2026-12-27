@@ -40,7 +40,7 @@ data class LibraryUiState(
     val songSort: SortOrder<SongSortKey> = SortOrder(SongSortKey.Title),
     val albumSort: SortOrder<AlbumSortKey> = SortOrder(AlbumSortKey.Title),
     val artistSort: SortOrder<ArtistSortKey> = SortOrder(ArtistSortKey.Name),
-    val favoriteSort: SortOrder<FavoriteSortKey> = SortOrder(FavoriteSortKey.DateHearted, reversed = true),
+    val favoriteSort: SortOrder<FavoriteSortKey> = SortOrder(FavoriteSortKey.DateHearted, FavoriteSortKey.DateHearted.reversedByDefault),
     /** True while scanning with nothing to show yet. */
     val isLoading: Boolean = false,
     /** True while scanning again with [tracks] (possibly from the cache) still on screen. */

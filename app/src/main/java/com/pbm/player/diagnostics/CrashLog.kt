@@ -174,7 +174,7 @@ class CrashLog(
             val room = MAX_SHARE_CHARS - out.length
             if (room <= 0) break
             val text = "===== ${report.kind.label} ${report.file.name} =====\n${report.readText()}\n\n"
-            out.append(if (text.length > room) text.take(room) else text)
+            out.append(text.take(room))
         }
         return out.toString()
     }
@@ -183,11 +183,9 @@ class CrashLog(
         directory.mkdirs()
         // Zero-padded time sorts by name; bump the time on the rare clash so no report is lost.
         var stamp = timeMs
-        var file = File(directory, "%015d-%s.txt".format(stamp, kind.code))
-        while (file.exists()) {
-            stamp++
-            file = File(directory, "%015d-%s.txt".format(stamp, kind.code))
-        }
+        fun file() = File(directory, "%015d-%s.txt".format(stamp, kind.code))
+        while (file().exists()) stamp++
+        val file = file()
         file.writeText(text.take(MAX_REPORT_CHARS))
         directory.listFiles().orEmpty().sortedByDescending { it.name }.drop(MAX_REPORTS).forEach { it.delete() }
     }

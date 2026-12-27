@@ -85,7 +85,6 @@ import com.pbm.player.ui.library.LibraryTabRow
 import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.library.albumTitle
-import com.pbm.player.ui.library.artistName
 import com.pbm.player.ui.player.MINI_PLAYER_HEIGHT
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
@@ -520,7 +519,7 @@ fun MusicApp(
             page(Routes.ARTIST) { entry ->
                 val id = entry.arguments?.getString(ARG_ID)
                 val artist by remember(id) { derivedStateOf { id?.let(musicLibrary::artist) } }
-                val contextName = artist?.let { artistName(it) }
+                val contextName = artist?.name
                 val playback = remember(contextName, artist) { pagePlayback(contextName, artist?.tracks.orEmpty(), queuedArtistMessage) }
                 ArtistScreen(
                     artist = artist,

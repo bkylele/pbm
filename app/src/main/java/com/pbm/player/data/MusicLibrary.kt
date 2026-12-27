@@ -11,14 +11,15 @@ package com.pbm.player.data
  *   two different "Greatest Hits" in two folders stay two. Songs without an album tag form an
  *   "unknown album" per folder (or per album artist). Comparisons ignore case and surrounding
  *   whitespace.
- * - **Artists** group songs by their main artist (see [ArtistRules]: "X feat. Y", "X; Y", and
- *   "X & Y" when X has songs of their own, count as X), ignoring case and surrounding
- *   whitespace; songs without an artist tag form a single "unknown artist". An artist's albums are the albums holding at least one of their
- *   songs.
+ * - **Artists** group whole albums by the album's artist: its album artist tag, else the artist
+ *   all its songs share. That is read as the main artist (see [ArtistRules]: "X feat. Y",
+ *   "X; Y", and "X & Y" when X has songs of their own, count as X), ignoring case and
+ *   surrounding whitespace. There is no "unknown artist": albums without an artist, such as
+ *   compilations without an album artist tag, are on no artist's page.
  *
  * Extension points: [rules] (featuring words, separators, sort prefixes) are meant to become
- * settings; other artist rules (grouping by album artist, listing a song under every artist it
- * names) belong here too. Screens only see [albums] and [artists].
+ * settings; other artist rules (such as listing a song under every artist it names) belong here
+ * too. Screens only see [albums] and [artists].
  */
 class MusicLibrary(
     /** Every song, in the order given. */
@@ -58,7 +59,7 @@ class MusicLibrary(
     fun artistNamed(name: String?): Artist? = name.cleaned()?.let { artist(artistKey(it, artistNames)) }
 
     /** The album [track] belongs to, or null if [track] is not in this library. */
-    fun albumOf(track: Track): Album? = albumsByTrackId[track.id]
+    fun albumOf(track: Track): Album? = albumOf(track.id)
 
     /** The album of the song with [Track.id] [trackId] (e.g. the one playing), or null if it isn't in this library. */
     fun albumOf(trackId: String): Album? = albumsByTrackId[trackId]
@@ -98,15 +99,15 @@ data class Album(
     val artwork: ArtworkSource,
 )
 
-/** Songs grouped by their artist tag. */
+/** The albums of one artist and their songs. */
 data class Artist(
     /** Unique within a library and stable across rescans while the tags don't change. */
     val id: String,
-    /** The artist tag as written in the first song that has it; null for untagged songs. */
-    val name: String?,
-    /** The artist's songs in album order: albums as in [albums], each in its own album order. */
+    /** The main artist of the first of [albums], as written there. */
+    val name: String,
+    /** The songs of [albums], album by album, each in its own album order. */
     val tracks: List<Track>,
-    /** Albums holding at least one of the artist's songs: oldest year first (untagged last), then by title. */
+    /** The albums whose [Album.artist] this is: oldest year first (untagged last), then by title. */
     val albums: List<Album>,
 ) {
     /** Picture to show for the artist: their first album's artwork. */
@@ -131,11 +132,10 @@ internal fun albumKey(track: Track): String {
 }
 
 /**
- * The id of the artist a song tagged [artist] is credited to (its main artist, see
- * [ArtistRules.mainArtist]). Prefixed so even the unknown artist's id is not empty (ids go into
- * navigation routes).
+ * The id of the artist that the tag [artist] is credited to (its main artist, see
+ * [ArtistRules.mainArtist]). Ids go into navigation routes.
  */
-private fun artistKey(artist: String?, names: ArtistNames): String = "artist:" + names.mainArtist(artist).normalized()
+private fun artistKey(artist: String, names: ArtistNames): String = "artist:" + names.mainArtist(artist).normalized()
 
 /** Control character that cannot appear in a title, so two keys never run together ambiguously. */
 private const val KEY_SEPARATOR = "\u001F"
@@ -178,21 +178,13 @@ private fun buildAlbums(tracks: List<Track>, names: ArtistNames): List<Album> {
     }
 }
 
-private fun buildArtists(albums: List<Album>, names: ArtistNames, titles: SortPrefixes): List<Artist> {
-    val artistNames = LinkedHashMap<String, String?>() // key -> album artist as written on the first album
-    val songs = HashMap<String, MutableList<Track>>()
-    val artistAlbums = HashMap<String, MutableList<Album>>()
-    // An album belongs to its album artist, not each performer credited on its tracks. Albums
-    // without an album-artist tag use Album.artist's shared-artist fallback; compilations with
-    // several contributors and no album artist have no artist page.
-    for (album in sortAlbumsForArtist(albums, titles)) {
-        val albumArtist = album.artist ?: continue
-        val key = artistKey(albumArtist, names)
-        artistNames.putIfAbsent(key, names.mainArtist(albumArtist))
-        songs.getOrPut(key) { ArrayList() }.addAll(album.tracks)
-        artistAlbums.getOrPut(key) { ArrayList() }.add(album)
-    }
-    return artistNames.map { (key, name) ->
-        Artist(id = key, name = name, tracks = songs.getValue(key), albums = artistAlbums.getValue(key))
-    }
-}
+// An album belongs to its album artist, not each performer credited on its tracks. Albums without
+// an album-artist tag use Album.artist's shared-artist fallback; compilations with several
+// contributors and no album artist have no artist page.
+private fun buildArtists(albums: List<Album>, names: ArtistNames, titles: SortPrefixes): List<Artist> =
+    sortAlbumsForArtist(albums, titles)
+        .filter { it.artist != null }
+        .groupBy { artistKey(it.artist!!, names) }
+        .map { (key, own) ->
+            Artist(id = key, name = checkNotNull(names.mainArtist(own.first().artist)), tracks = own.flatMap { it.tracks }, albums = own)
+        }

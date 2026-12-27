@@ -154,7 +154,7 @@ class LibraryViewModel(
     fun setFavoriteSort(order: SortOrder<FavoriteSortKey>) {
         // Newest hearts first, but titles from A to Z: another key starts in its usual direction.
         val changed = order.key != input.value.favoriteSort.key
-        val usual = if (changed) order.copy(reversed = order.key == FavoriteSortKey.DateHearted) else order
+        val usual = if (changed) order.copy(reversed = order.key.reversedByDefault) else order
         preferences.favoriteSort = usual
         input.update { it.copy(favoriteSort = usual) }
     }

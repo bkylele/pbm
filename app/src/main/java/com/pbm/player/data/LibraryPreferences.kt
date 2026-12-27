@@ -37,7 +37,7 @@ class LibraryPreferences(context: Context) {
 
     /** Songs hearted last come first, until the user picks another order. */
     var favoriteSort: SortOrder<FavoriteSortKey>
-        get() = prefs.getSortOrder("favorite_sort", FavoriteSortKey.DateHearted, reversedByDefault = true)
+        get() = prefs.getSortOrder("favorite_sort", FavoriteSortKey.DateHearted, FavoriteSortKey.DateHearted.reversedByDefault)
         set(value) = prefs.putSortOrder("favorite_sort", value)
 
     /** How the tabs are sorted, for a backup. */

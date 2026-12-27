@@ -113,10 +113,7 @@ internal class CrossfadeSink(
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        failure?.let {
-            failure = null
-            throw it
-        }
+        throwFailure()
         work()
         if (arriving != null) {
             try {
@@ -174,10 +171,7 @@ internal class CrossfadeSink(
     }
 
     override fun playToEndOfStream() {
-        failure?.let {
-            failure = null
-            throw it
-        }
+        throwFailure()
         work()
         try {
             arriving?.let(::appendArrival)
@@ -201,6 +195,13 @@ internal class CrossfadeSink(
         playing.finish()
         work()
         return failure == null && !playing.isSilent
+    }
+
+    /** Passes on what went wrong while no sound was being handed over. */
+    private fun throwFailure() {
+        val e = failure ?: return
+        failure = null
+        throw e
     }
 
     // What has to happen all the time.

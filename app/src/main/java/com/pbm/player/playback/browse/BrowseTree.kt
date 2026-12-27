@@ -208,7 +208,7 @@ internal class BrowseTree(
             FAVORITES -> context.getString(R.string.library_tab_favorites)
             SONGS -> context.getString(R.string.library_tab_songs)
             ALBUM -> path.getOrNull(1)?.let(library::album)?.let { it.title ?: context.getString(R.string.library_unknown_album) }
-            ARTIST -> path.getOrNull(1)?.let(library::artist)?.let { it.name ?: context.getString(R.string.library_unknown_artist) }
+            ARTIST -> path.getOrNull(1)?.let(library::artist)?.name
             else -> path.getOrNull(1)
         }
     }
@@ -301,7 +301,7 @@ internal class BrowseTree(
 
     private fun artistItem(artist: Artist, group: Int? = null) = item(
         id = pathOf(ARTIST, artist.id),
-        title = artist.name ?: context.getString(R.string.library_unknown_artist),
+        title = artist.name,
         subtitle = countOf(SONGS, artist.tracks.size),
         artwork = artist.albums.firstOrNull()?.let(::artworkUri),
         type = MediaMetadata.MEDIA_TYPE_ARTIST,

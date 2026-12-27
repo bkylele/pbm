@@ -148,7 +148,7 @@ class MusicLibraryTest {
         assertEquals("Album", tagged.title)
         assertEquals(2, tagged.tracks.size)
         assertEquals(1, library.artists.size)
-        assertEquals("Band", library.artists.first { it.name != null }.name)
+        assertEquals("Band", library.artists.single().name)
     }
 
     @Test
