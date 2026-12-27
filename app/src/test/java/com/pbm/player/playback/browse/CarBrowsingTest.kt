@@ -33,6 +33,7 @@ import com.pbm.player.data.key
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.playback.QueueCommands
 import com.pbm.player.playback.contextEntryId
+import com.pbm.player.testing.ClockSpeedSpeaker
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
 import java.io.File
@@ -60,7 +61,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The real service, browsed and played from the way a car does it. */
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], shadows = [ClockSpeedSpeaker::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CarBrowsingTest {
     private val context: Application = RuntimeEnvironment.getApplication()
