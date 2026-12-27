@@ -96,7 +96,7 @@ class PlaybackServiceTest {
     fun restoresTheSavedQueuePausedWhereItWas() {
         QueueStore(context).apply {
             saveTracks(tracks)
-            savePosition(tracks[3].id, index = 3, positionMs = 42_000, shuffle = true, repeatMode = Player.REPEAT_MODE_ALL)
+            savePosition(tracks[3].id, index = 3, positionMs = 42_000, modes = QueueStore.Modes(shuffle = true, repeatMode = Player.REPEAT_MODE_ALL))
         }
         val player = startService()
         waitUntil { player.mediaItemCount == tracks.size }
@@ -161,7 +161,7 @@ class PlaybackServiceTest {
         val order = listOf(3, 0, 4, 1, 2)
         QueueStore(context).apply {
             saveTracks(tracks, order)
-            savePosition(tracks[4].id, index = 4, positionMs = 0, shuffle = true, repeatMode = Player.REPEAT_MODE_OFF)
+            savePosition(tracks[4].id, index = 4, positionMs = 0, modes = QueueStore.Modes(shuffle = true))
         }
         val player = startService()
         waitUntil { player.mediaItemCount == tracks.size }
@@ -179,7 +179,7 @@ class PlaybackServiceTest {
     fun skipsTheRestoreWhenTheUserActedFirst() {
         QueueStore(context).apply {
             saveTracks(tracks)
-            savePosition(tracks[1].id, index = 1, positionMs = 0, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+            savePosition(tracks[1].id, index = 1, positionMs = 0)
         }
         val player = startService(runPendingWork = false)
         // The restore finishes on the main thread, which hasn't run yet: act before it does.
@@ -196,21 +196,64 @@ class PlaybackServiceTest {
         val order = library.indices.reversed().toList()
         store.saveTracks(library, order, contextEntryIds = library.indices.associateWith { "context-$it" })
         store.savePosition(
-            library[7].id, index = 7, positionMs = 0, shuffle = true, repeatMode = Player.REPEAT_MODE_OFF, entryId = "context-7",
+            library[7].id, index = 7, positionMs = 0, modes = QueueStore.Modes(shuffle = true), entryId = "context-7",
         )
         // A rewrite of the file would drop this mark.
         val file = File(context.filesDir, "queue.json")
         file.writeText(JSONObject(file.readText()).put("mark", true).toString())
-        fun queuedFileWorkDone() = runBlocking { (context as PbmApplication).playbackFiles.launch { }.join() }
 
         val player = startService()
         waitUntil { player.mediaItemCount == library.size }
-        queuedFileWorkDone()
+        fileWorkDone()
 
         assertTrue("The unchanged queue file was rewritten", JSONObject(file.readText()).has("mark"))
         assertEquals(7, player.currentMediaItemIndex)
         player.moveMediaItem(0, 1)
         waitUntil { store.load()?.tracks?.take(2) == listOf(library[1], library[0]) }
+    }
+
+    /** Between two runs of the app, only what is on disk is left. */
+    private fun restartWithNothingInMemory(): Player {
+        controller!!.destroy()
+        fileWorkDone()
+        (context as PbmApplication).playbackContextName.value = null
+        return startService()
+    }
+
+    private fun fileWorkDone() = runBlocking { (context as PbmApplication).playbackFiles.launch { }.join() }
+
+    @Test
+    fun aRestoredQueueStillSaysWhereItsSongsAreFrom() {
+        val name = (context as PbmApplication).playbackContextName
+        name.value = "Parachutes"
+        startService().setMediaItems(tracks.map { it.toMediaItem() }, 2, 0L)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val player = restartWithNothingInMemory()
+        waitUntil { player.mediaItemCount == tracks.size }
+        assertEquals("Parachutes", name.value)
+
+        // Dismissing the player leaves nothing that the name could belong to.
+        player.clearMediaItems()
+        shadowOf(Looper.getMainLooper()).idle()
+        restartWithNothingInMemory()
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        assertEquals(null, name.value)
+    }
+
+    @Test
+    fun shuffleAndRepeatAreRememberedWithoutAQueue() {
+        val player = startService()
+        player.setMediaItems(tracks.map { it.toMediaItem() })
+        player.clearMediaItems()
+        player.shuffleModeEnabled = true
+        player.repeatMode = Player.REPEAT_MODE_ALL
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val next = restartWithNothingInMemory()
+        waitUntil { next.shuffleModeEnabled }
+        assertEquals(Player.REPEAT_MODE_ALL, next.repeatMode)
+        assertEquals(0, next.mediaItemCount)
     }
 
     @Test
@@ -256,7 +299,7 @@ class PlaybackServiceTest {
         }
         QueueStore(context).apply {
             saveTracks(missing, entryIds = if (requests) missing.indices.associateWith { "request-$it" } else emptyMap())
-            savePosition(missing[0].id, index = 0, positionMs = 0, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF,
+            savePosition(missing[0].id, index = 0, positionMs = 0,
                 entryId = if (requests) "request-0" else null)
         }
         val player = startService()

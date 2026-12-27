@@ -22,7 +22,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Application class: starts crash logging and provides the app-wide artwork image loader to Coil.
+ * Holds what the app's parts share: the UI, the playback service, the widgets and cars all run in
+ * this process, and find each other's stores and state here. Everything is made when first used.
+ *
+ * It also starts crash logging, and provides the artwork image loader to Coil.
  */
 class PbmApplication : Application(), SingletonImageLoader.Factory {
     internal val crashLog by lazy { CrashLog(this) }
@@ -39,11 +42,12 @@ class PbmApplication : Application(), SingletonImageLoader.Factory {
     /** The library for those who show it outside the app's screens. */
     internal val library by lazy { SharedLibrary(this) }
     internal val browsing by lazy { Browsing(this, library, favorites) }
-    /** Where the songs that play now are from, for the queue's header ("Next from: Songs"). */
+    /** Where the songs that play now are from, for the queue's header ("Next from: Songs"). Set it before they start. */
     internal val playbackContextName = MutableStateFlow<String?>(null)
     internal val widgets by lazy { PlayerWidgets(this) }
     /** Completed once the previous run's exit reasons are on disk, so the crash dialog can't miss them. */
     internal val exitReasonsRecorded = CompletableDeferred<Unit>()
+    /** For the playback service's files, one task at a time. */
     internal val playbackFiles = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     override fun onCreate() {

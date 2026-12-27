@@ -76,7 +76,7 @@ class PlayerWidgetTest {
     /** The queue of an earlier run: paused in the second song. */
     private fun saveQueue() = QueueStore(context).run {
         saveTracks(tracks, shuffleOrder = listOf(0, 1, 2), entryIds = emptyMap(), contextEntryIds = emptyMap())
-        savePosition("1", index = 1, positionMs = 1_500, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+        savePosition("1", index = 1, positionMs = 1_500)
     }
 
     private fun start(): Player {

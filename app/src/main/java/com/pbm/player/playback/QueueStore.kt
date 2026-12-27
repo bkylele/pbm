@@ -1,6 +1,7 @@
 package com.pbm.player.playback
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.media3.common.Player
 import com.pbm.player.data.JsonFile
@@ -13,8 +14,8 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * Saves the play queue so it survives the app being closed or killed; [PlaybackService] restores
- * it when it starts again. The track list (possibly long) is written only when the queue
+ * Saves the play queue so it survives the app being closed or killed; [QueueKeeper] restores
+ * it when the service starts again. The track list (possibly long) is written only when the queue
  * changes; the position is small and saved often.
  *
  * Extension point: more playback state to remember (speed, sleep timer, ...) goes here.
@@ -25,16 +26,19 @@ class QueueStore(context: Context) {
     private val historyFile = JsonFile(context, "queue_history.json")
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /** How the player goes through its songs. Remembered without a queue too. */
+    data class Modes(val shuffle: Boolean = false, val repeatMode: Int = Player.REPEAT_MODE_OFF)
+
     data class SavedQueue(
         val tracks: List<Track>,
         val index: Int,
         val positionMs: Long,
-        val shuffle: Boolean,
-        val repeatMode: Int,
         /** The shuffled play order (indices into [tracks]), or null if none was saved. */
         val shuffleOrder: List<Int>? = null,
         val entryIds: Map<Int, String> = emptyMap(),
         val contextEntryIds: Map<Int, String> = emptyMap(),
+        /** Where the songs are from, see `PbmApplication.playbackContextName`. */
+        val contextName: String? = null,
     )
 
     /**
@@ -90,16 +94,36 @@ class QueueStore(context: Context) {
      * [mediaId] identifies an untagged track when the playlist and position are saved separately.
      * Cheap and safe on the main thread (written asynchronously).
      */
-    fun savePosition(mediaId: String, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int, entryId: String? = null) {
+    fun savePosition(
+        mediaId: String,
+        index: Int,
+        positionMs: Long,
+        modes: Modes = Modes(),
+        entryId: String? = null,
+        contextName: String? = null,
+    ) {
         prefs.edit {
             putString(KEY_MEDIA_ID, mediaId)
             putString(KEY_ENTRY_ID, entryId)
             putInt(KEY_INDEX, index)
             putLong(KEY_POSITION, positionMs)
-            putBoolean(KEY_SHUFFLE, shuffle)
-            putInt(KEY_REPEAT, repeatMode)
+            putString(KEY_CONTEXT_NAME, contextName)
+            put(modes)
         }
     }
+
+    /** Like [savePosition], for a player without songs. */
+    fun saveModes(modes: Modes) = prefs.edit { put(modes) }
+
+    private fun SharedPreferences.Editor.put(modes: Modes) {
+        putBoolean(KEY_SHUFFLE, modes.shuffle)
+        putInt(KEY_REPEAT, modes.repeatMode)
+    }
+
+    fun loadModes() = Modes(
+        shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
+        repeatMode = prefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF).takeIf { it in VALID_REPEAT_MODES } ?: Player.REPEAT_MODE_OFF,
+    )
 
     /** The saved queue, or null if there is none or it is unreadable. Blocking: call off the main thread. */
     fun load(): SavedQueue? {
@@ -117,7 +141,6 @@ class QueueStore(context: Context) {
         if (tracks.isEmpty()) return null
         val entryIds = json.optJSONObject(KEY_ENTRIES).readEntryIds(tracks.indices)
         val contextEntryIds = json.optJSONObject(KEY_CONTEXT_ENTRIES).readEntryIds(tracks.indices)
-        val repeatMode = prefs.getInt(KEY_REPEAT, Player.REPEAT_MODE_OFF)
         // A playlist edit can shift the current item's index even while playback is paused.
         // Occurrence IDs distinguish repeats of a track and work with either saved playlist order.
         val mediaId = prefs.getString(KEY_MEDIA_ID, null)
@@ -135,11 +158,10 @@ class QueueStore(context: Context) {
             tracks = tracks,
             index = index.coerceAtLeast(0),
             positionMs = if (index >= 0) prefs.getLong(KEY_POSITION, 0L).coerceAtLeast(0L) else 0L,
-            shuffle = prefs.getBoolean(KEY_SHUFFLE, false),
-            repeatMode = repeatMode.takeIf { it in VALID_REPEAT_MODES } ?: Player.REPEAT_MODE_OFF,
             shuffleOrder = shuffleOrder,
             entryIds = entryIds,
             contextEntryIds = contextEntryIds,
+            contextName = prefs.getString(KEY_CONTEXT_NAME, null),
         )
     }
 
@@ -173,6 +195,7 @@ class QueueStore(context: Context) {
         const val KEY_POSITION = "positionMs"
         const val KEY_SHUFFLE = "shuffle"
         const val KEY_REPEAT = "repeatMode"
+        const val KEY_CONTEXT_NAME = "contextName"
         val VALID_REPEAT_MODES = setOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL)
     }
 }

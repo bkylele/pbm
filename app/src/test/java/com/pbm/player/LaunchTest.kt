@@ -73,7 +73,7 @@ class LaunchTest {
         QueueStore(app).apply {
             saveTracks(tracks, tracks.indices.toList())
             saveHistory(listOf(HistoryVisit("history:1", "context:1", tracks.last())))
-            savePosition(tracks[0].id, index = 0, positionMs = 1_000, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+            savePosition(tracks[0].id, index = 0, positionMs = 1_000)
         }
     }
 

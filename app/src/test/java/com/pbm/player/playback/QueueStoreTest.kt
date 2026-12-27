@@ -7,7 +7,6 @@ import androidx.media3.common.Player
 import com.pbm.player.data.Track
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -52,13 +51,12 @@ class QueueStoreTest {
     @Test
     fun roundTripsQueueAndPosition() {
         store.saveTracks(tracks)
-        store.savePosition(tracks[2].id, index = 2, positionMs = 42_000, shuffle = true, repeatMode = Player.REPEAT_MODE_ALL)
+        store.savePosition(tracks[2].id, index = 2, positionMs = 42_000, modes = QueueStore.Modes(shuffle = true, repeatMode = Player.REPEAT_MODE_ALL))
         val saved = store.load()!!
         assertEquals(tracks, saved.tracks)
         assertEquals(2, saved.index)
         assertEquals(42_000L, saved.positionMs)
-        assertEquals(true, saved.shuffle)
-        assertEquals(Player.REPEAT_MODE_ALL, saved.repeatMode)
+        assertEquals(QueueStore.Modes(shuffle = true, repeatMode = Player.REPEAT_MODE_ALL), store.loadModes())
     }
 
     @Test
@@ -75,8 +73,7 @@ class QueueStoreTest {
     fun roundTripsManualQueueOccurrencesAndResumesTheExactDuplicate() {
         val entryIds = mapOf(1 to "queued-a", 2 to "queued-b")
         store.saveTracks(listOf(tracks[0], tracks[1], tracks[1]), shuffleOrder = listOf(0, 2, 1), entryIds = entryIds)
-        store.savePosition(tracks[1].id, index = 2, positionMs = 1234, shuffle = true,
-            repeatMode = Player.REPEAT_MODE_OFF, entryId = "queued-b")
+        store.savePosition(tracks[1].id, index = 2, positionMs = 1234, modes = QueueStore.Modes(shuffle = true), entryId = "queued-b")
 
         val saved = store.load()!!
         assertEquals(entryIds, saved.entryIds)
@@ -121,19 +118,18 @@ class QueueStoreTest {
     @Test
     fun clampsOutOfRangeValues() {
         store.saveTracks(tracks)
-        store.savePosition(tracks[2].id, index = 99, positionMs = -5, shuffle = false, repeatMode = 1234)
+        store.savePosition(tracks[2].id, index = 99, positionMs = -5, modes = QueueStore.Modes(repeatMode = 1234))
         val saved = store.load()!!
         assertEquals(2, saved.index)
         assertEquals(0L, saved.positionMs)
-        assertFalse(saved.shuffle)
-        assertEquals(Player.REPEAT_MODE_OFF, saved.repeatMode)
+        assertEquals(QueueStore.Modes(), store.loadModes())
     }
 
     @Test
     fun findsTheSavedTrackWhenTheIndexIsStale() {
         // Position saved for a newer queue whose track list never made it to disk.
         store.saveTracks(tracks)
-        store.savePosition(tracks[1].id, index = 0, positionMs = 7_000, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+        store.savePosition(tracks[1].id, index = 0, positionMs = 7_000)
         val saved = store.load()!!
         assertEquals(1, saved.index)
         assertEquals(7_000L, saved.positionMs)
@@ -142,7 +138,7 @@ class QueueStoreTest {
     @Test
     fun startsFromTheTopWhenTheSavedTrackIsGone() {
         store.saveTracks(tracks)
-        store.savePosition("content://docs/document/gone", index = 1, positionMs = 7_000, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+        store.savePosition("content://docs/document/gone", index = 1, positionMs = 7_000)
         val saved = store.load()!!
         assertEquals(0, saved.index)
         assertEquals(0L, saved.positionMs)
