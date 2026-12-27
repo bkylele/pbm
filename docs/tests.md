@@ -110,6 +110,8 @@ How to run them, and their helpers, are in `AGENTS.md`.
   gestures, tabletop and unfolded phones, lyrics, backup, and requests from the assistant.
 - `LaunchTest`: the app opens when the next song was deleted, the memory card is gone, or any
   saved file is empty, zero-filled or cut short, as after a dead battery.
+- `AppIconTest`: no launcher cuts the mascot off, the themed icon is in the same place, and the mascot
+  beside the app's name has the theme's color.
 - `MenuTransitionsTest`: opening and Back are the same motion, frame by frame.
 
 ## Speed

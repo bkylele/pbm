@@ -243,3 +243,5 @@ add new steps at the end.
 71. Make the widget two rows high and as wide as the screen, then three rows high: it has shuffle and a
     heart. Try both while music plays, paused, and after swiping PBM away from the recent apps. The
     heart also changes when you tap the one in the app.
+72. The launcher shows the mascot whole. With **Themed icons** on (Wallpaper & style, Android 13 and
+    newer) it has the wallpaper's colors, like the small one beside "PBM" in the app.

@@ -90,7 +90,7 @@ all fits together is in `AGENTS.md`.
   the equalizer (items 48–51), lyrics (item 52), Android Auto and voice requests
   (items 53–54), the widget (item 55), the backup (item 56), seeking with KDE Connect
   (item 57), the fixes from the second code review (items 58–66) and what came of the answered
-  questions (items 67–71).
+  questions (items 67–71), and the icon (item 72).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears lint's `OldTargetApi` warning.
   Start here: `app/build.gradle.kts`.

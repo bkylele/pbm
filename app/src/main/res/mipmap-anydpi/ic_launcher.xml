@@ -2,5 +2,13 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <!-- For themed icons. The insets put the mascot where it is in the foreground. -->
+    <monochrome>
+        <inset
+            android:drawable="@drawable/ic_mascot"
+            android:insetLeft="23.87%"
+            android:insetTop="25.34%"
+            android:insetRight="20.55%"
+            android:insetBottom="27.62%" />
+    </monochrome>
 </adaptive-icon>

@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -41,6 +43,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -53,8 +56,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -194,9 +200,8 @@ fun LibraryScreen(
         TopAppBar(
             title = {
                 if (selection.isActive) LibrarySelectionTitle(selection.selectedIds.size)
-                else Text(
-                    stringResource(R.string.app_name),
-                    modifier = Modifier.clickable(onClickLabel = stringResource(R.string.library_scroll_to_top)) {
+                else AppName(
+                    Modifier.clickable(onClickLabel = stringResource(R.string.library_scroll_to_top)) {
                         requestTopScroll(LibraryTab.entries[pagerState.currentPage])
                     },
                 )
@@ -289,6 +294,24 @@ fun LibraryScreen(
         }
     }
 }
+
+/** The mascot of the app's icon in the theme's color, and the name. */
+@Composable
+private fun AppName(modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painterResource(R.drawable.ic_mascot),
+            contentDescription = null, // The name is beside it.
+            modifier = Modifier.testTag(MASCOT_TAG).height(28.dp).aspectRatio(MASCOT_ASPECT_RATIO),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(stringResource(R.string.app_name))
+    }
+}
+
+internal const val MASCOT_TAG = "mascot"
+/** Width to height of `ic_mascot`. */
+private const val MASCOT_ASPECT_RATIO = 1172f / 992f
 
 /** The state without a scan's status and progress: what the tabs list, which stays equal while a scan only moves on. */
 private fun LibraryUiState.listed() =
