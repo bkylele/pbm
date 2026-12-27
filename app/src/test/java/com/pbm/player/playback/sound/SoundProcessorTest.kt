@@ -142,6 +142,18 @@ class SoundProcessorTest {
     }
 
     @Test
+    fun aSongOfAnotherFormatMayArriveWhileTheEqualizerIsStillBeingTurnedOff() {
+        controls.settings = SoundSettings(equalizer = EqualizerSettings(true, EqualizerPreset.BassBoost.gainsDb))
+        startSong("a")
+        play(tone(100, 10_000, 1_000))
+        controls.settings = SoundSettings()
+        play(tone(100, 10_000, 100)) // A blend takes 2,205 samples.
+        startSong("b", channels = 2)
+        val samples = tone(100, 8_000, 4_000)
+        assertEquals(samples, play(samples))
+    }
+
+    @Test
     fun aBandAboveWhatTheFileCanHoldIsSkipped() {
         controls.settings = SoundSettings(equalizer = EqualizerSettings(true, List(10) { -6f }))
         startSong("a", sampleRate = 8_000)

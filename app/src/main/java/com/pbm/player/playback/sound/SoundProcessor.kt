@@ -56,7 +56,8 @@ internal class SoundProcessor(private val controls: SoundControls) : BaseAudioPr
             filter = null
             filterSettings = null
         }
-        if (filterSettings == null) formerShare = 0f
+        // Nor can a filter that is still being blended out take another format.
+        if (filterSettings == null || formerFilter?.fits(inputAudioFormat.sampleRate, inputAudioFormat.channelCount) == false) formerShare = 0f
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
