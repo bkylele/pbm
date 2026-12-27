@@ -33,6 +33,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.abs
+import kotlin.random.Random
 
 /** The moving outlines and backgrounds, checked by number. */
 @RunWith(RobolectricTestRunner::class)
@@ -110,12 +111,22 @@ class StyleDrawingTest {
         "checked" to cover { x, y -> if ((x + y) % 2 == 0) 0xFFFF2200.toInt() else 0xFF00FFCC.toInt() },
     )
 
+    /** Blocks of a few random colors, from single pixels to half the cover. */
+    private val randomCovers = Random(7).let { random ->
+        List(60) { n ->
+            val colors = IntArray(random.nextInt(1, 6)) { 0xFF000000.toInt() or random.nextInt(0x1000000) }
+            val block = listOf(1, 3, 8, 12)[random.nextInt(4)]
+            val blocks = IntArray(24 * 24) { colors.random(random) }
+            "random $n" to cover { x, y -> blocks[y / block * 24 + x / block] }
+        }
+    }
+
     @Test
     fun textStaysReadableOverEveryBackground() {
-        for ((name, cover) in covers) for (scheme in listOf(lightColorScheme(), darkColorScheme())) {
+        for ((name, cover) in covers.toList() + randomCovers) for (scheme in listOf(lightColorScheme(), darkColorScheme())) {
             val colors = checkNotNull(backdropColors(cover))
             for (text in listOf(scheme.onSurface, scheme.onSurfaceVariant)) {
-                val veil = veilFor(colors.all, scheme.surface, text)
+                val veil = veilFor(colors.extremes, scheme.surface, text)
                 val blurred = colors.blurred.asAndroidBitmap()
                 val behind = colors.lights + List(96 * 96) { Color(blurred.getPixel(it % 96, it / 96)) }
                 for (color in behind) {

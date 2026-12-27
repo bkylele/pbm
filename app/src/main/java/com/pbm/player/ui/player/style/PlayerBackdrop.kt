@@ -38,7 +38,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.core.graphics.get
 import androidx.core.graphics.scale
 import coil3.SingletonImageLoader
 import coil3.request.SuccessResult
@@ -108,7 +107,7 @@ private fun MovingBackdrop(
     val scheme = MaterialTheme.colorScheme
     val fallback = scheme.primaryContainer
     val (light, strong) = remember(colors, scheme, textEverywhere) {
-        val behind = colors?.all ?: listOf(fallback)
+        val behind = colors?.extremes ?: listOf(fallback)
         fun veil(text: Color) = veilFor(behind, scheme.surface, text)
         // Details have secondary text on them; the rest of the screen only the title bar's.
         val title = veil(scheme.onSurface)
@@ -157,10 +156,10 @@ internal fun veilFor(behind: List<Color>, surface: Color, text: Color): Float {
 }
 
 /**
- * What the backgrounds take from a cover: its four corners' colors, itself out of focus, and a
- * sample of [all] the colors in either.
+ * What the backgrounds take from a cover: its four corners' colors, itself out of focus, and the
+ * [extremes] of all the colors in either.
  */
-internal class BackdropColors(val lights: List<Color>, val blurred: ImageBitmap, val all: List<Color>)
+internal class BackdropColors(val lights: List<Color>, val blurred: ImageBitmap, val extremes: List<Color>)
 
 /** The [BackdropColors] of [artwork]; the last song's until they are ready, and null without a picture. */
 @Composable
@@ -185,8 +184,21 @@ internal fun backdropColors(cover: Bitmap): BackdropColors? {
     ) ?: main
     val lights = listOf(corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1))
     val blurred = blurred(cover)
-    val sample = (0 until BLURRED_SIDE step 4).flatMap { x -> (0 until BLURRED_SIDE step 4).map { y -> Color(blurred[x, y]) } } + lights
-    return BackdropColors(lights, blurred.asImageBitmap(), sample)
+    return BackdropColors(lights, blurred.asImageBitmap(), extremes(blurred) + lights)
+}
+
+/**
+ * The darkest and the lightest color of every small square of [picture]: text that can be read on
+ * those can be read on the whole of it, and they are few enough to check on the main thread.
+ */
+private fun extremes(picture: Bitmap): List<Color> {
+    val side = picture.width / EXTREMES_PER_ROW
+    val square = IntArray(side * side)
+    return List(EXTREMES_PER_ROW * EXTREMES_PER_ROW) { i ->
+        picture.getPixels(square, 0, side, i % EXTREMES_PER_ROW * side, i / EXTREMES_PER_ROW * side, side, side)
+        val colors = square.map(::Color)
+        listOf(colors.minBy { it.luminance() }, colors.maxBy { it.luminance() })
+    }.flatten()
 }
 
 /** Four soft lights wandering behind the player. */
@@ -323,4 +335,6 @@ private const val DETAILS_VEIL = 0.72f
 private const val READABLE_CONTRAST = 4.6f
 /** The side the blurred cover is made at: it is blurred anyway, so small is enough, and quick. */
 private const val BLURRED_SIDE = 96
+/** Squares of the blurred cover per row, see [extremes]. */
+private const val EXTREMES_PER_ROW = 16
 private const val BLUR_RADIUS = 7
