@@ -11,3 +11,6 @@
 .kotlin/
 .claude/worktrees/
 .direnv/
+# Signing keys never belong in the repository.
+*.jks
+*.keystore
