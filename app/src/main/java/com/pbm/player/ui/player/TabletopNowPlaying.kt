@@ -36,6 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
@@ -72,21 +75,20 @@ internal fun TabletopNowPlaying(
     state: PlayerUiState,
     positionMs: () -> Long,
     actions: PlayerActions,
-    gestures: PlayerGestures,
+    setup: PlayerSetup,
     onAction: (PlayerGestureAction) -> Unit,
     onCollapse: () -> Unit,
     onOpenQueue: () -> Unit,
-    showArtwork: Boolean,
-    showTrackDetails: Boolean,
-    showFavorite: Boolean,
-    relativeSeeking: Boolean,
-    style: PlayerStyle,
     topBarActions: @Composable RowScope.() -> Unit,
     queue: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     /** Shown instead of the artwork. */
     lyrics: Lyrics? = null,
 ) {
+    val showFavorite = setup.buttons.nowPlayingFavorite
+    // All the other buttons are always here, so the heart is the only one that can be missing. Its
+    // screen-reader action goes on the song's title, or without one on play/pause.
+    val hiddenActions = hiddenButtonActions(state, actions, onCollapse, PlayerButtons.All.copy(nowPlayingFavorite = showFavorite))
     TabletopPanes(
         fold = fold,
         modifier = modifier,
@@ -98,19 +100,25 @@ internal fun TabletopNowPlaying(
             ) {
                 if (lyrics != null) {
                     LyricsView(lyrics, positionMs, state.isPlaying, actions::seekTo, Modifier.weight(1.6f).fillMaxHeight())
-                } else if (showArtwork) {
+                } else if (setup.showArtwork) {
                     NowPlayingArtwork(
-                        state, gestures, onAction,
+                        state, setup.gestures, onAction,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         coverModifier = Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true),
                         positionMs = positionMs,
-                        style = style,
+                        style = setup.style,
                         fadeSides = true,
                     )
                 }
                 Column(Modifier.weight(1.3f).verticalScroll(rememberScrollState())) {
-                    if (showTrackDetails) {
-                        TrackInfo(state.title, state.artist, skipDirection = state.skipDirection) {
+                    if (setup.showTrackDetails) {
+                        TrackInfo(
+                            state.title, state.artist,
+                            modifier = if (hiddenActions.isEmpty()) Modifier else {
+                                Modifier.semantics(mergeDescendants = true) { customActions = hiddenActions }
+                            },
+                            skipDirection = state.skipDirection,
+                        ) {
                             if (showFavorite) CurrentSongFavoriteButton(state, actions)
                         }
                         Spacer(Modifier.size(12.dp))
@@ -128,8 +136,9 @@ internal fun TabletopNowPlaying(
                     queue()
                 } else {
                     TabletopControls(
-                        state, positionMs, actions, onAction, onCollapse, onOpenQueue, relativeSeeking, style, topBarActions,
-                        favoriteHere = showFavorite && !showTrackDetails,
+                        state, positionMs, actions, onAction, onCollapse, onOpenQueue, setup.relativeSeeking, setup.style, topBarActions,
+                        favoriteHere = showFavorite && !setup.showTrackDetails,
+                        playPauseActions = if (setup.showTrackDetails) emptyList() else hiddenActions,
                     )
                 }
             }
@@ -185,6 +194,8 @@ private fun TabletopControls(
     topBarActions: @Composable RowScope.() -> Unit,
     /** Shows the heart here, since there is no title for it to sit beside. */
     favoriteHere: Boolean,
+    /** Screen-reader actions play/pause offers besides its own. */
+    playPauseActions: List<CustomAccessibilityAction>,
 ) {
     Column(
         modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()
@@ -200,7 +211,10 @@ private fun TabletopControls(
             IconButton(onClick = { onAction(PlayerGestureAction.SeekBackTenSeconds) }) {
                 Icon(Icons.Rounded.Replay10, contentDescription = stringResource(R.string.player_seek_back_ten_seconds))
             }
-            PlayPauseButton(state.isPlaying, actions::togglePlayPause, Modifier.size(56.dp))
+            PlayPauseButton(
+                state.isPlaying, actions::togglePlayPause,
+                Modifier.size(56.dp).semantics { if (playPauseActions.isNotEmpty()) customActions = playPauseActions },
+            )
             IconButton(onClick = { onAction(PlayerGestureAction.SeekForwardTenSeconds) }) {
                 Icon(Icons.Rounded.Forward10, contentDescription = stringResource(R.string.player_seek_forward_ten_seconds))
             }

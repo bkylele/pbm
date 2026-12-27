@@ -321,6 +321,6 @@ private const val MIN_VEIL = 0.10f
 private const val DETAILS_VEIL = 0.72f
 /** The guidelines ask for 4.5; the rest is for the colors between the sampled ones. */
 private const val READABLE_CONTRAST = 4.6f
-/** Width-to-height ratio from which the player puts its details beside the cover. */
+/** The side the blurred cover is made at: it is blurred anyway, so small is enough, and quick. */
 private const val BLURRED_SIDE = 96
 private const val BLUR_RADIUS = 7

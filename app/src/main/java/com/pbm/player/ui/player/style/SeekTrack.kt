@@ -67,7 +67,7 @@ internal class LiveWaveform(waveform: Waveform? = null) {
     private val progress = Animatable(1f)
 
     /** How far the bar at [along] has come on its way to its new height. */
-    private fun stage(along: Float) = overshoot(smooth((progress.value * 1.6f - along * 0.6f).coerceIn(0f, 1f)))
+    private fun stage(along: Float) = overshoot(smooth((progress.value * 1.6f - along * 0.6f).coerceIn(0f, 1f)), GROW_OVERSHOOT)
 
     fun at(along: Float): Float =
         lerp(from[(along * from.lastIndex).roundToInt()], to?.at(along) ?: 0f, stage(along)).coerceAtLeast(0f)
@@ -361,17 +361,13 @@ private fun bump(distance: Float, width: Float): Float {
     return exp(-t * t)
 }
 
-/** From 0 to 1, going a little past 1 before settling. */
-private fun overshoot(t: Float): Float {
-    val back = t - 1f
-    return 1f + back * back * (2.7f * back + 1.7f)
-}
-
 /** As tall as Material's slider handle, so the seek bar takes the same room in every style. */
 internal val SEEK_TRACK_HEIGHT = 44.dp
 
 private const val TAU = (2 * PI).toFloat()
 private const val GROW_MS = 900
+/** How far a shape flowing in swings past its place; see [overshoot]. */
+private const val GROW_OVERSHOOT = 1.7f
 private const val TRACK_ALPHA = 0.36f
 private const val LIQUID_STEPS = 14
 private const val BUBBLES = 6

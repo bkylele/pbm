@@ -75,7 +75,7 @@ internal fun morphing(path: Path, size: Size, seconds: Double) {
     val from = (step % MORPH_SHAPES).toInt()
     val to = (from + 1) % MORPH_SHAPES
     // Holds each shape for a moment, then flows into the next with a slight overshoot.
-    val blend = overshoot(smooth(((step % 1.0).toFloat() - MORPH_HOLD).coerceAtLeast(0f) / (1f - MORPH_HOLD)))
+    val blend = overshoot(smooth(((step % 1.0).toFloat() - MORPH_HOLD).coerceAtLeast(0f) / (1f - MORPH_HOLD)), MORPH_OVERSHOOT)
     val turn = (seconds * MORPH_TURN % 1.0).toFloat() * TAU
     smoothLoop(path, size, ROUND_POINTS) { i, out ->
         val angle = TAU * i / ROUND_POINTS
@@ -97,10 +97,10 @@ private fun morphShape(index: Int, angle: Float): Float = when (index) {
 
 private fun lobes(angle: Float, count: Int, depth: Float) = 1f - depth + depth * cos(count * angle)
 
-/** From 0 to 1, going a little past 1 before settling. */
-private fun overshoot(t: Float): Float {
+/** From 0 to 1, going a little past 1 before settling; the larger [amount], the further past. */
+internal fun overshoot(t: Float, amount: Float): Float {
     val back = t - 1f
-    return 1f + back * back * ((OVERSHOOT + 1f) * back + OVERSHOOT)
+    return 1f + back * back * ((amount + 1f) * back + amount)
 }
 
 internal class LoopPoint {
@@ -146,7 +146,7 @@ private const val MORPH_HOLD = 0.55f
 private const val MORPH_TURN = 0.045
 /** Leaves room for the overshoot inside the cover's place, where the edge would be cut off. */
 private const val MORPH_ROOM = 0.985f
-private const val OVERSHOOT = 1.4f
+private const val MORPH_OVERSHOOT = 1.4f
 
 /** Fits the soft square's corners, its furthest points, into the cover's place. */
 private const val SOFT_SQUARE_SCALE = 0.8409f

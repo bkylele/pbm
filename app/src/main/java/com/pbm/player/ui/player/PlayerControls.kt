@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -43,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,50 +121,18 @@ internal fun skipTransform(direction: SkipDirection, fraction: Float): ContentTr
 private const val SKIP_ANIMATION_MS = 350
 
 @Composable
-fun SkipPreviousButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SkipPreviousButton(onClick: () -> Unit) = SkipButton(Icons.Rounded.SkipPrevious, R.string.player_previous, onClick)
+
+@Composable
+fun SkipNextButton(onClick: () -> Unit) = SkipButton(Icons.Rounded.SkipNext, R.string.player_next, onClick)
+
+@Composable
+private fun SkipButton(icon: ImageVector, @StringRes label: Int, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    IconButton(onClick = onClick, modifier = modifier.pressScale(interaction), interactionSource = interaction) {
-        Icon(
-            Icons.Rounded.SkipPrevious,
-            contentDescription = stringResource(R.string.player_previous),
-            modifier = Modifier.size(36.dp),
-        )
+    IconButton(onClick = onClick, modifier = Modifier.pressScale(interaction), interactionSource = interaction) {
+        Icon(icon, contentDescription = stringResource(label), modifier = Modifier.size(36.dp))
     }
 }
-
-@Composable
-fun SkipNextButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    IconButton(onClick = onClick, modifier = modifier.pressScale(interaction), interactionSource = interaction) {
-        Icon(
-            Icons.Rounded.SkipNext,
-            contentDescription = stringResource(R.string.player_next),
-            modifier = Modifier.size(36.dp),
-        )
-    }
-}
-
-/** Selected toggles use a filled circle so their state is clear at a glance. */
-@Composable
-private fun toggleBackground(on: Boolean) = animateColorAsState(
-    targetValue = if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-    animationSpec = tween(MOTION_MEDIUM),
-    label = "toggleBackground",
-).value
-
-@Composable
-private fun toggleTint(on: Boolean) = animateColorAsState(
-    targetValue = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-    animationSpec = tween(MOTION_MEDIUM),
-    label = "toggleTint",
-).value
-
-@Composable
-private fun toggleEmphasis(on: Boolean) = animateFloatAsState(
-    targetValue = if (on) 1.06f else 1f,
-    animationSpec = tween(MOTION_MEDIUM),
-    label = "toggleEmphasis",
-).value
 
 /** The heart of the current song. */
 @Composable
@@ -170,58 +141,79 @@ internal fun CurrentSongFavoriteButton(state: PlayerUiState, actions: PlayerActi
 }
 
 @Composable
-fun ShuffleButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    val emphasis = toggleEmphasis(enabled)
-    val description = stringResource(R.string.player_shuffle)
-    val stateText = stringResource(if (enabled) R.string.player_shuffle_enabled else R.string.player_shuffle_disabled)
-    IconButton(
+fun ShuffleButton(enabled: Boolean, onClick: () -> Unit) {
+    ToggleButton(
+        on = enabled,
+        description = stringResource(R.string.player_shuffle),
+        stateText = stringResource(if (enabled) R.string.player_shuffle_enabled else R.string.player_shuffle_disabled),
         onClick = onClick,
-        modifier = modifier
-            .background(toggleBackground(enabled), CircleShape)
-            .pressScale(interaction)
-            .semantics { contentDescription = description; stateDescription = stateText },
-        interactionSource = interaction,
-    ) {
-        Icon(
-            Icons.Rounded.Shuffle,
-            contentDescription = null,
-            modifier = Modifier.graphicsLayer { scaleX = emphasis; scaleY = emphasis },
-            tint = toggleTint(enabled),
-        )
+    ) { iconModifier, tint ->
+        Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = iconModifier, tint = tint)
     }
 }
 
 @Composable
-fun RepeatButton(mode: RepeatMode, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val interaction = remember { MutableInteractionSource() }
-    val enabled = mode != RepeatMode.Off
-    val description = stringResource(R.string.player_repeat)
-    val stateText = stringResource(
-        when (mode) {
-            RepeatMode.Off -> R.string.player_repeat_off
-            RepeatMode.All -> R.string.player_repeat_all
-            RepeatMode.One -> R.string.player_repeat_one
-        },
-    )
-    val tint = toggleTint(enabled)
-    val emphasis = toggleEmphasis(enabled)
-    IconButton(
+fun RepeatButton(mode: RepeatMode, onClick: () -> Unit) {
+    ToggleButton(
+        on = mode != RepeatMode.Off,
+        description = stringResource(R.string.player_repeat),
+        stateText = stringResource(
+            when (mode) {
+                RepeatMode.Off -> R.string.player_repeat_off
+                RepeatMode.All -> R.string.player_repeat_all
+                RepeatMode.One -> R.string.player_repeat_one
+            },
+        ),
         onClick = onClick,
-        modifier = modifier
-            .background(toggleBackground(enabled), CircleShape)
-            .pressScale(interaction)
-            .semantics { contentDescription = description; stateDescription = stateText },
-        interactionSource = interaction,
-    ) {
+    ) { iconModifier, tint ->
         Crossfade(targetState = mode == RepeatMode.One, label = "repeatIcon") { one ->
             Icon(
                 imageVector = if (one) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                 contentDescription = null,
-                modifier = Modifier.graphicsLayer { scaleX = emphasis; scaleY = emphasis },
+                modifier = iconModifier,
                 tint = tint,
             )
         }
+    }
+}
+
+/**
+ * A button that stays on or off. While on it has a filled circle, so its state is clear at a
+ * glance. The [icon] takes the modifier and tint it is given.
+ */
+@Composable
+private fun ToggleButton(
+    on: Boolean,
+    description: String,
+    stateText: String,
+    onClick: () -> Unit,
+    icon: @Composable (Modifier, Color) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val background by animateColorAsState(
+        targetValue = if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        animationSpec = tween(MOTION_MEDIUM),
+        label = "toggleBackground",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(MOTION_MEDIUM),
+        label = "toggleTint",
+    )
+    val emphasis by animateFloatAsState(
+        targetValue = if (on) 1.06f else 1f,
+        animationSpec = tween(MOTION_MEDIUM),
+        label = "toggleEmphasis",
+    )
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .background(background, CircleShape)
+            .pressScale(interaction)
+            .semantics { contentDescription = description; stateDescription = stateText },
+        interactionSource = interaction,
+    ) {
+        icon(Modifier.graphicsLayer { scaleX = emphasis; scaleY = emphasis }, tint)
     }
 }
 
@@ -234,12 +226,11 @@ fun PlayerControlsRow(
     state: PlayerUiState,
     actions: PlayerActions,
     onOpenQueue: () -> Unit,
-    modifier: Modifier = Modifier,
     buttons: PlayerButtons = PlayerButtons.Default,
     /** The heart, when it isn't beside the title. */
     favorite: @Composable () -> Unit = {},
 ) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

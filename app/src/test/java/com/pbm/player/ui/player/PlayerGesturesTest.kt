@@ -4,12 +4,14 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -32,6 +34,8 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.request.Options
@@ -85,6 +89,7 @@ class PlayerGesturesTest {
         override fun togglePlayPause() { calls += "playPause" }
         override fun skipToNext() { calls += "next" }
         override fun skipToPrevious() { calls += "previous" }
+        override fun toggleFavorite() { calls += "favorite" }
     }
 
     private val state = PlayerUiState(
@@ -467,6 +472,60 @@ class PlayerGesturesTest {
         compose.onAllNodesWithContentDescription("Next track").assertCountEquals(0)
         mini.performCustomAccessibilityActionWithLabel("Next track")
         assertEquals(listOf("next"), calls)
+    }
+
+    @Test
+    fun withoutAlbumArtworkButtonsPlayPauseAndSkip() {
+        compose.setContent { PbmTheme { NowPlayingScreen(state, actions, onCollapse = {}, showArtwork = false) } }
+        clickPlaybackButtons()
+    }
+
+    @Test
+    @Config(qualifiers = "w690dp-h841dp-xxhdpi")
+    fun withoutAlbumArtworkTheUnfoldedPlayerHasThoseButtonsToo() {
+        compose.setContent {
+            PbmTheme { NowPlayingScreen(state, actions, onCollapse = {}, showArtwork = false, splitQueue = { Text("Queue pane") }) }
+        }
+        compose.onNodeWithText("Queue pane").assertExists()
+        clickPlaybackButtons()
+    }
+
+    /** With no cover to tap or swipe, playing and skipping need buttons, even though they are off by default. */
+    private fun clickPlaybackButtons() {
+        compose.onAllNodesWithContentDescription("Album artwork").assertCountEquals(0)
+        listOf("Previous track", "Pause", "Next track").forEach { compose.onNodeWithContentDescription(it).performClick() }
+        assertEquals(listOf("previous", "playPause", "next"), calls)
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h560dp-land-xxhdpi")
+    fun onATabletopTheTitleOffersTheHiddenHeartToScreenReaders() {
+        tabletop(showTrackDetails = true)
+        compose.onNodeWithText("Song").performCustomAccessibilityActionWithLabel("Add to favorites")
+        assertEquals(listOf("favorite"), calls)
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h560dp-land-xxhdpi")
+    fun onATabletopWithoutTheTitlePlayPauseOffersTheHiddenHeart() {
+        tabletop(showTrackDetails = false)
+        compose.onNodeWithContentDescription("Pause").performCustomAccessibilityActionWithLabel("Add to favorites")
+        assertEquals(listOf("favorite"), calls)
+    }
+
+    private fun tabletop(showTrackDetails: Boolean) {
+        compose.setContent {
+            val fold = with(LocalDensity.current) { IntRect(0, 280.dp.roundToPx(), 891.dp.roundToPx(), 280.dp.roundToPx()) }
+            PbmTheme {
+                NowPlayingScreen(
+                    state, actions, onCollapse = {},
+                    buttons = PlayerButtons(nowPlayingFavorite = false),
+                    showTrackDetails = showTrackDetails,
+                    tabletopFold = fold,
+                )
+            }
+        }
+        compose.onAllNodesWithContentDescription("Add to favorites").assertCountEquals(0)
     }
 
     @Test
