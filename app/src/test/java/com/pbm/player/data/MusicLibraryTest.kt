@@ -1,7 +1,6 @@
 package com.pbm.player.data
 
 import android.net.Uri
-import kotlin.system.measureTimeMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -273,16 +272,6 @@ class MusicLibraryTest {
         val second = MusicLibrary(songs.reversed())
         assertEquals(first.albums.map { it.id }, second.albums.map { it.id })
         assertEquals(first.artists.map { it.id }, second.artists.map { it.id })
-    }
-
-    @Test
-    fun tenThousandSongsBuildQuickly() {
-        val songs = generateSongs(10_000)
-        lateinit var library: MusicLibrary
-        val ms = measureTimeMillis { library = MusicLibrary(songs) }
-        println("MusicLibrary build of 10,000 songs: $ms ms (${library.albums.size} albums, ${library.artists.size} artists)")
-        assertTrue("took $ms ms", ms < 2_000)
-        assertEquals(10_000, library.albums.sumOf { it.tracks.size })
     }
 
     @Test

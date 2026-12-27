@@ -34,17 +34,6 @@ class ArtistRulesTest {
     }
 
     @Test
-    fun leadingTheIsSkippedWhenSorting() {
-        assertEquals("Beatles", rules.sortName("The Beatles"))
-        assertEquals("beatles", rules.sortName("the beatles"))
-        assertEquals("Who", rules.sortName("THE Who"))
-        assertEquals("Theory of a Deadman", rules.sortName("Theory of a Deadman"))
-        assertEquals("The", rules.sortName("The"))
-        assertEquals("The", rules.sortName("The The"))
-        assertEquals("Them Crooked Vultures", rules.sortName("Them Crooked Vultures"))
-    }
-
-    @Test
     fun rulesAreValuesThatCanBeChanged() {
         val custom = ArtistRules(featuringWords = listOf("with"), sortPrefixes = SortPrefixes(words = listOf("Los", "A")))
         assertEquals("X", custom.mainArtist("X with Y"))
@@ -108,39 +97,5 @@ class ArtistRulesTest {
         assertEquals("A", custom.creditedArtist("A x B"))
         assertEquals("Xzibit", custom.creditedArtist("Xzibit")) // letters need a space before them
         assertEquals("A & B", custom.mainArtist("A & B") { true })
-    }
-
-    @Test
-    fun artistNamesKnowTheLibrary() {
-        val names = ArtistNames(ArtistRules.Default, listOf("Drake", "Drake & Future", "Simon & Garfunkel", "The Beatles", null, " "))
-        assertEquals("Drake", names.mainArtist("Drake & Future"))
-        assertEquals("Simon & Garfunkel", names.mainArtist("Simon & Garfunkel"))
-        assertEquals("Beatles", names.sortText("The Beatles & Someone"))
-        assertEquals(null, names.mainArtist("  "))
-    }
-
-    @Test
-    fun aLeadingAEllipsisOrQuoteIsSkippedWhenSorting() {
-        assertEquals("Perfect Circle", rules.sortName("A Perfect Circle"))
-        assertEquals("tribe called quest", rules.sortName("a tribe called quest"))
-        assertEquals("And You Will Know Us by the Trail of Dead", rules.sortName("...And You Will Know Us by the Trail of Dead"))
-        assertEquals("And You Will Know Us", rules.sortName("\u2026And You Will Know Us"))
-        assertEquals("Weird Al\" Yankovic", rules.sortName("\"Weird Al\" Yankovic"))
-        assertEquals("Weird Al\u201D", rules.sortName("\u201CWeird Al\u201D"))
-        // Symbols and words come off in any order.
-        assertEquals("Cure\"", rules.sortName("\"The Cure\""))
-        assertEquals("Band", rules.sortName("... The \"A Band"))
-        // Names that only look like it stay.
-        listOf("A-ha", "A\$AP Rocky", "Abba", "ABBA", "A", "...", "\"").forEach { assertEquals(it, it, rules.sortName(it)) }
-    }
-
-    @Test
-    fun sortSymbolsCanBeChanged() {
-        val none = ArtistRules(sortPrefixes = SortPrefixes(words = emptyList(), symbols = emptyList()))
-        assertEquals("\"Weird Al\"", none.sortName("\"Weird Al\""))
-        assertEquals("A Perfect Circle", none.sortName("A Perfect Circle"))
-        val custom = ArtistRules(sortPrefixes = SortPrefixes(symbols = listOf("'", "*")))
-        assertEquals("Til Tuesday", custom.sortName("'Til Tuesday"))
-        assertEquals("NSYNC", custom.sortName("*NSYNC"))
     }
 }

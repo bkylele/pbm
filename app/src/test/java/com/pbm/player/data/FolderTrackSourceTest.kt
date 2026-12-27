@@ -272,12 +272,6 @@ class FolderTrackSourceTest {
     }
 
     @Test
-    fun coverFilesAreNotTracks() {
-        FakeDocuments.dir("root", "Music", "a.mp3" to MP3, "cover.jpg" to "image/jpeg")
-        assertEquals(listOf("a"), load().map { it.title })
-    }
-
-    @Test
     fun discFolderNamesAreRecognised() {
         listOf("CD1", "cd 2", "Disc 01", "Disk2 (bonus)", "DISC3").forEach { assertTrue(it, FolderTrackSource.isDiscFolderName(it)) }
         listOf("Discography", "CD", "Album CD1", "Disc", "Bonus").forEach { assertFalse(it, FolderTrackSource.isDiscFolderName(it)) }

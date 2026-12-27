@@ -106,27 +106,21 @@ class FavoritesTest {
         assertEquals(listOf("new", "old"), reopened.ids())
     }
 
+    /** Whichever songs are taken off, alone or out of an album hearted as one, Undo puts them back where they were. */
     @Test
     fun undoingARemovalPutsTheSongsBackWhereTheyWere() {
         val store = store()
-        listOf("a", "b", "c").forEach { store.set(listOf(song(it)), true) }
-        settle()
-        val removed = store.state.value!!.of(listOf(song("b")))
-        store.set(listOf(song("b")), false)
-        assertEquals(listOf("c", "a"), store.ids())
-        store.add(removed)
-        assertEquals(listOf("c", "b", "a"), store.ids())
-    }
-
-    @Test
-    fun undoingTheRemovalOfPartOfAnAlbumKeepsTheAlbumsOrder() {
-        val store = store()
-        store.set(listOf(song("1"), song("2"), song("3")), true)
-        settle()
-        val removed = store.state.value!!.of(listOf(song("1"), song("3")))
-        store.set(listOf(song("1"), song("3")), false)
-        store.add(removed)
-        assertEquals(listOf("1", "2", "3"), store.ids())
+        listOf(listOf("a"), listOf("1", "2", "3"), listOf("b"), listOf("4", "5")).forEach { group -> store.set(group.map { song(it) }, true) }
+        val all = listOf("4", "5", "b", "1", "2", "3", "a")
+        assertEquals(all, store.ids())
+        for (subset in 1 until (1 shl all.size)) {
+            val off = all.filterIndexed { i, _ -> subset and (1 shl i) != 0 }
+            val removed = store.state.value!!.of(off.map { song(it) })
+            store.set(off.map { song(it) }, false)
+            assertEquals("without $off", all - off.toSet(), store.ids())
+            store.add(removed)
+            assertEquals("$off put back", all, store.ids())
+        }
     }
 
     @Test

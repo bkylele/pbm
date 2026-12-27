@@ -1,7 +1,7 @@
 package com.pbm.player.data
 
 import android.net.Uri
-import kotlin.system.measureTimeMillis
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -113,13 +113,6 @@ class LibrarySortTest {
     }
 
     @Test
-    fun songsByDateAdded() {
-        val songs = listOf(song("b", added = 20), song("a", added = 10), song("c", added = 30))
-        assertEquals(listOf("a", "b", "c"), ids(sortSongs(songs, SortOrder(SongSortKey.DateAdded))))
-        assertEquals(listOf("c", "b", "a"), ids(sortSongs(songs, SortOrder(SongSortKey.DateAdded, true))))
-    }
-
-    @Test
     fun songsWithAnUnknownDateAddedAreLastInBothDirections() {
         val songs = listOf(song("unknown", added = 0), song("new", added = 20), song("old", added = 10))
         assertEquals(listOf("old", "new", "unknown"), ids(sortSongs(songs, SortOrder(SongSortKey.DateAdded))))
@@ -218,26 +211,64 @@ class LibrarySortTest {
         assertEquals(listOf("bob", "Cy"), names(SortOrder(ArtistSortKey.AlbumCount, true)))
     }
 
-    // --- Performance ---
+    // --- Every order ---
+
+    /** Songs with every kind of gap: no title, artist, album, year or date added, and many ties. */
+    private val gappy = generateSongs(600).mapIndexed { i, song ->
+        song.copy(
+            title = if (i % 17 == 0) " " else song.title.take(7),
+            // Whole albums without a year or a date, so albums miss them too.
+            year = if (song.album?.endsWith('1') == true) null else song.year,
+            dateAddedMs = if (song.album?.endsWith('2') == true || i % 13 == 0) 0L else song.dateAddedMs,
+        )
+    }
+
+    /**
+     * Sorting [items], however they come in, gives one result: all of them, the ones for which
+     * [isMissing] says they have no value to sort by at the end.
+     */
+    private fun <T> assertOrder(name: String, items: List<T>, isMissing: ((T) -> Boolean)?, sort: (List<T>) -> List<T>) {
+        val sorted = sort(items)
+        assertEquals("$name: lost or repeated", items.groupingBy { it }.eachCount(), sorted.groupingBy { it }.eachCount())
+        for (seed in 1..3) assertTrue("$name: depends on the input's order", sorted == sort(items.shuffled(Random(seed))))
+        if (isMissing == null) return
+        val missing = items.count(isMissing)
+        assertTrue("$name: $missing of ${items.size} without a value", missing in 1 until items.size)
+        assertEquals("$name: without a value but not last", missing, sorted.takeLastWhile(isMissing).size)
+    }
 
     @Test
-    fun tenThousandSongsSortQuickly() {
-        val songs = generateSongs(10_000)
-        val library = MusicLibrary(songs)
-        val report = StringBuilder()
-        fun timed(name: String, block: () -> Unit) {
-            block() // warm up
-            val ms = measureTimeMillis(block)
-            report.append("$name=$ms ms; ")
-            assertTrue("$name took $ms ms", ms < 2_000)
+    fun everyOrderKeepsEverythingIgnoresTheInputsOrderAndPutsUnknownsLast() {
+        val library = MusicLibrary(gappy)
+        val names = library.artistNames
+        for (reversed in listOf(false, true)) {
+            for (key in SongSortKey.entries) {
+                val isMissing: (Track) -> Boolean = when (key) {
+                    SongSortKey.Title -> { song -> song.title.isBlank() }
+                    SongSortKey.Album -> { song -> song.album == null }
+                    SongSortKey.Artist -> { song -> song.artist == null }
+                    SongSortKey.DateAdded -> { song -> song.dateAddedMs == 0L }
+                    SongSortKey.Year -> { song -> song.year == null }
+                }
+                assertOrder("songs by $key, reversed=$reversed", gappy, isMissing) { sortSongs(it, SortOrder(key, reversed), names) }
+            }
+            for (key in AlbumSortKey.entries) {
+                val isMissing: (Album) -> Boolean = when (key) {
+                    AlbumSortKey.Title -> { album -> album.title == null }
+                    AlbumSortKey.Artist -> { album -> album.artist == null }
+                    AlbumSortKey.DateAdded -> { album -> album.dateAddedMs == 0L }
+                    AlbumSortKey.Year -> { album -> album.year == null }
+                }
+                assertOrder("albums by $key, reversed=$reversed", library.albums, isMissing) { sortAlbums(it, SortOrder(key, reversed), names) }
+            }
+            // Every artist has a name and counts.
+            for (key in ArtistSortKey.entries) {
+                assertOrder("artists by $key, reversed=$reversed", library.artists, null) { sortArtists(it, SortOrder(key, reversed), names) }
+            }
         }
-        for (key in SongSortKey.entries) for (reversed in listOf(false, true)) {
-            timed("songs.$key.$reversed") { assertEquals(10_000, sortSongs(songs, SortOrder(key, reversed)).size) }
-        }
-        for (key in AlbumSortKey.entries) timed("albums.$key") { sortAlbums(library.albums, SortOrder(key, true)) }
-        for (key in ArtistSortKey.entries) timed("artists.$key") { sortArtists(library.artists, SortOrder(key, true)) }
-        println("Sort timings (10,000 songs): $report")
     }
+
+    // --- Names ---
 
     @Test
     fun artistsSortWithoutALeadingTheAndWithTheirGuests() {

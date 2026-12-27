@@ -39,6 +39,7 @@ class ArtistNamesTest {
         assertEquals("Drake", names.mainArtist("Drake & Rihanna"))
         assertEquals("Paul & Art", names.mainArtist("Paul & Art"))
         assertEquals("Who", names.sortText("The Who ft. Someone"))
+        assertEquals("Beatles", names.sortText("The Beatles & Someone"))
         assertNull(names.sortText(" "))
     }
 }

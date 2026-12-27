@@ -48,6 +48,8 @@ class TrackCacheTest {
             album = null,
             durationMs = 0,
         ),
+        // Its uri is saved too: it can't be worked out from the id.
+        Track("custom-id-1", Uri.parse("content://elsewhere/song.mp3"), "Song"),
     )
 
     @Before
@@ -62,15 +64,9 @@ class TrackCacheTest {
         val entry = cache.load(folder)!!
         assertEquals("Music", entry.folderName)
         assertEquals(tracks, entry.tracks)
-    }
 
-    @Test
-    fun keepsNullFieldsNull() = runBlocking {
         cache.save(folder, null, tracks)
-        val entry = cache.load(folder)!!
-        assertNull(entry.folderName)
-        assertNull(entry.tracks[1].artist)
-        assertNull(entry.tracks[1].album)
+        assertNull(cache.load(folder)!!.folderName)
     }
 
     @Test
@@ -84,13 +80,6 @@ class TrackCacheTest {
         assertEquals(1234L, track.dateAddedMs)
         // ...but never counted as unchanged, so the next scan reads its tags again.
         assertEquals(0L, track.modifiedMs)
-    }
-
-    @Test
-    fun keepsAUriThatDiffersFromTheId() = runBlocking {
-        val track = Track("custom-id-1", Uri.parse("content://elsewhere/song.mp3"), "Song")
-        cache.save(folder, "Music", listOf(track))
-        assertEquals(listOf(track), cache.load(folder)!!.tracks)
     }
 
     @Test

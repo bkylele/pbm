@@ -26,6 +26,21 @@ class PlaybackHistoryTest {
     }
 
     @Test
+    fun rewindingAcrossHistoryBlocksKeepsEarlierSnapshotsReadable() {
+        val history = PlaybackHistory()
+        repeat(70) { index -> history.remember(visit(index % 3).track.toMediaItem(), index) }
+        val original = history.visits.value
+        val replay = history.rewind(original[32].entryId)
+        assertEquals(original.drop(32), replay)
+        assertEquals(original.take(32), history.visits.value)
+
+        history.remember(visit(0).track.toMediaItem(), 0)
+        assertEquals(33, history.visits.value.size)
+        assertEquals(original[32].entryId, replay!!.first().entryId)
+        assertEquals(70, original.rows.size)
+    }
+
+    @Test
     fun aSavedOrEditedHistoryIsCappedToo() {
         val snapshot = HistorySnapshot.of(List(5_000) { visit(it) })
         assertEquals(MAX_HISTORY_VISITS, snapshot.size)

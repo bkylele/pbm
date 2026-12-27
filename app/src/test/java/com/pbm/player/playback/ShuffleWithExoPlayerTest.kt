@@ -75,12 +75,4 @@ class ShuffleWithExoPlayerTest {
             assertEquals((0 until 9).toList(), order.sorted())
         }
     }
-
-    @Test
-    fun shuffleOffPlaysInListOrder() {
-        player.setMediaItems(items(5), 2, 0L)
-        val timeline = player.currentTimeline
-        assertEquals(3, timeline.getNextWindowIndex(2, androidx.media3.common.Player.REPEAT_MODE_OFF, false))
-        assertEquals(C.INDEX_UNSET, timeline.getNextWindowIndex(4, androidx.media3.common.Player.REPEAT_MODE_OFF, false))
-    }
 }

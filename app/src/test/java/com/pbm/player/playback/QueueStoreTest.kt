@@ -101,21 +101,6 @@ class QueueStoreTest {
     }
 
     @Test
-    fun rewindingAcrossHistoryBlocksKeepsEarlierSnapshotsReadable() {
-        val history = PlaybackHistory()
-        repeat(70) { index -> history.remember(tracks[index % tracks.size].toMediaItem(), index) }
-        val original = history.visits.value
-        val replay = history.rewind(original[32].entryId)
-        assertEquals(original.drop(32), replay)
-        assertEquals(original.take(32), history.visits.value)
-
-        history.remember(tracks[0].toMediaItem(), 0)
-        assertEquals(33, history.visits.value.size)
-        assertEquals(original[32].entryId, replay!!.first().entryId)
-        assertEquals(70, original.rows.size)
-    }
-
-    @Test
     fun clampsOutOfRangeValues() {
         store.saveTracks(tracks)
         store.savePosition(tracks[2].id, index = 99, positionMs = -5, modes = QueueStore.Modes(repeatMode = 1234))

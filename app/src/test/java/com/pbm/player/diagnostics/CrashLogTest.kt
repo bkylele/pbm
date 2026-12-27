@@ -66,7 +66,7 @@ class CrashLogTest {
         assertEquals(now, report.timeMs)
         val text = report.readText()
         assertTrue(text, "Time: 2023-11-14T22:13:20Z" in text)
-        assertTrue(text, "App: " in text && "release" in text || "debug" in text)
+        assertTrue(text, Regex("""(?m)^App: .+ \(\d+\), (release|debug)$""").containsMatchIn(text))
         assertTrue(text, "Android: " in text && "SDK 36" in text)
         assertTrue(text, "Device: " in text)
         assertTrue(text, "Process: " in text)
@@ -213,7 +213,7 @@ class CrashLogTest {
             crash(log, "crash $i")
         }
         val text = log.shareText()
-        assertTrue(text.length <= CrashLog.MAX_SHARE_CHARS)
+        assertEquals(CrashLog.MAX_SHARE_CHARS, text.length)
         // The newest report is first and always present; older ones are cut when over the cap.
         assertTrue(text.startsWith("===== crash ") && "crash 3" in text)
         assertTrue("IllegalStateException: crash 0" !in text)
@@ -228,20 +228,6 @@ class CrashLogTest {
         val all = small.shareText()
         assertTrue(all.indexOf("small 2") < all.indexOf("small 1"))
         assertTrue(all.indexOf("small 1") < all.indexOf("small 0"))
-    }
-
-    @Test
-    fun shareTextNeverExceedsCapWithLargeReports() {
-        Thread.setDefaultUncaughtExceptionHandler { _, _ -> }
-        val log = newLog(log = "z".repeat(100_000))
-        log.install()
-        repeat(5) { i ->
-            now += 1_000
-            crash(log, "big $i")
-        }
-        val text = log.shareText()
-        assertEquals(CrashLog.MAX_SHARE_CHARS, text.length)
-        assertTrue("big 4" in text)
     }
 
     private fun addExit(reason: Int, timestamp: Long, description: String, trace: String? = null) {

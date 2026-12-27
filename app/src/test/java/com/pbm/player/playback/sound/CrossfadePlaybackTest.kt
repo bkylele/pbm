@@ -48,14 +48,11 @@ class CrossfadePlaybackTest {
     @get:Rule val folder = TemporaryFolder()
 
     private val context: Context = RuntimeEnvironment.getApplication()
-    private val speaker = FakeSpeaker()
-    private val controls = SoundControls()
+    private var speaker = FakeSpeaker()
+    private var controls = SoundControls()
     private var decoders = FakeDecoder.Factory()
-    private val player = ExoPlayer.Builder(context, object : SoundRenderersFactory(context, controls) {
-        override fun voiceBuilder(context: Context) = DefaultAudioSink.Builder(context).setAudioOutputProvider(speaker.provider())
-        override fun getCodecAdapterFactory() = MediaCodecAdapter.Factory { decoders.createAdapter(it) }
-    }.setMediaCodecSelector(anyDecoder)).setLoadControl(CrossfadeLoadControl(controls)).build()
-    private val planner = CrossfadePlanner(player, controls).also(player::addListener)
+    private var player = newPlayer()
+    private var planner = CrossfadePlanner(player, controls).also(player::addListener)
 
     /** How often a step had to wait for a file so far. */
     private var waits = 0
@@ -65,6 +62,15 @@ class CrossfadePlaybackTest {
     private val errors = mutableListOf<PlaybackException>()
 
     init {
+        watch()
+    }
+
+    private fun newPlayer(): ExoPlayer = ExoPlayer.Builder(context, object : SoundRenderersFactory(context, controls) {
+        override fun voiceBuilder(context: Context) = DefaultAudioSink.Builder(context).setAudioOutputProvider(speaker.provider())
+        override fun getCodecAdapterFactory() = MediaCodecAdapter.Factory { decoders.createAdapter(it) }
+    }.setMediaCodecSelector(anyDecoder)).setLoadControl(CrossfadeLoadControl(controls)).build()
+
+    private fun watch() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) moves += player.currentMediaItemIndex
@@ -74,6 +80,20 @@ class CrossfadePlaybackTest {
                 errors += error
             }
         })
+    }
+
+    /** Starts over with a new player and speaker, for the next case of a test. */
+    private fun startOver() {
+        player.release()
+        speaker = FakeSpeaker()
+        controls = SoundControls()
+        decoders = FakeDecoder.Factory()
+        player = newPlayer()
+        planner = CrossfadePlanner(player, controls).also(player::addListener)
+        moves.clear()
+        errors.clear()
+        waits = 0
+        watch()
     }
 
     @After
@@ -173,6 +193,8 @@ class CrossfadePlaybackTest {
         assertEquals(listOf(1), moves)
         assertEquals(1f, first.moments.first().volume)
         assertEquals(1f, second.moments.last().volume)
+        // Both songs share one audio session, so effects apply to both.
+        assertEquals(listOf(player.audioSessionId), speaker.outputs.map { it.sessionId }.distinct())
     }
 
     @Test
@@ -432,17 +454,6 @@ class CrossfadePlaybackTest {
     }
 
     @Test
-    fun aMissingNextSongDoesNotCutTheCurrentOne() {
-        crossfade(5)
-        val gone = song(2, 20)
-        File(folder.root, "2.wav").delete()
-        start(song(1, 20), gone)
-        runUntil { errors.isNotEmpty() }
-        assertEverySampleHeard(speaker.outputs.single(), 1 to 20)
-        assertEquals(1, player.currentMediaItemIndex)
-    }
-
-    @Test
     fun encodedSongsCrossfadeToo() {
         crossfade(5)
         start(encodedSong(1, 20), encodedSong(2, 20))
@@ -453,28 +464,44 @@ class CrossfadePlaybackTest {
         assertEquals(5_000.0, overlapMs(first, second).toDouble(), 60.0)
     }
 
-    @Test
-    fun aNextSongThatCannotBeDecodedDoesNotCutTheCurrentOne() {
-        crossfade(12)
-        decoders = FakeDecoder.Factory(opens = false)
-        start(song(1, 40), encodedSong(2, 20))
-        runUntil { errors.isNotEmpty() }
-        assertEverySampleHeard(speaker.outputs.single(), 1 to 40)
-        assertEquals(1f, speaker.outputs.single().moments.last().volume)
-        assertEquals(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, errors.single().errorCode)
-        assertEquals(1, player.currentMediaItemIndex)
-    }
+    /**
+     * Why a next song can't be played: what it is like, the error that says so, and how much of it
+     * can be heard all the same ([soundFrames], from before the damage).
+     */
+    private class Unplayable(val name: String, val error: Int, val soundFrames: Int = 0, val song: () -> MediaItem)
 
     @Test
-    fun aNextSongThatIsDamagedAtItsStartDoesNotCutTheCurrentOne() {
-        crossfade(12)
-        decoders = FakeDecoder.Factory(damagedAfter = 2)
-        start(song(1, 40), encodedSong(2, 20))
-        runUntil { errors.isNotEmpty() }
-        assertEverySampleHeard(speaker.outputs.first(), 1 to 40)
-        assertEquals(1f, speaker.outputs.first().moments.last().volume)
-        assertEquals(PlaybackException.ERROR_CODE_DECODING_FAILED, errors.single().errorCode)
-        assertEquals(1, player.currentMediaItemIndex)
+    fun aNextSongThatCannotBePlayedNeverCutsTheCurrentOne() {
+        val cases = listOf(
+            Unplayable("its file is gone", PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) {
+                song(2, 20).also { File(folder.root, "2.wav").delete() }
+            },
+            Unplayable("no decoder opens it", PlaybackException.ERROR_CODE_DECODER_INIT_FAILED) {
+                decoders = FakeDecoder.Factory(opens = false)
+                encodedSong(2, 20)
+            },
+            Unplayable("it is damaged after 200 ms", PlaybackException.ERROR_CODE_DECODING_FAILED, soundFrames = 2 * 800) {
+                decoders = FakeDecoder.Factory(damagedAfter = 2)
+                encodedSong(2, 20)
+            },
+        )
+        for (case in cases) for (seconds in listOf(12, 0)) {
+            startOver()
+            val what = "${case.name}, crossfade $seconds s"
+            crossfade(seconds)
+            start(song(1, 20), case.song())
+            runUntil { errors.isNotEmpty() }
+
+            // Without a crossfade, what can be heard of the next song follows in the same output.
+            val after = if (seconds == 0) case.soundFrames else 0
+            val current = speaker.outputs.first()
+            assertEquals(what, 20 * 8_000 + after, current.heardFrames)
+            assertHeard(numberedSamples(1, 20) + decodedSamples(after), current)
+            assertTrue(what, current.moments.all { it.volume == 1f })
+            assertTrue(what, speaker.outputs.drop(1).all { it.heardFrames == 0 })
+            assertEquals(what, listOf(case.error), errors.map { it.errorCode })
+            assertEquals(what, 1, player.currentMediaItemIndex)
+        }
     }
 
     @Test
@@ -586,15 +613,6 @@ class CrossfadePlaybackTest {
         runUntil { !first.isPlaying }
         run(100)
         assertEquals(0.2f, second.moments.last().volume)
-    }
-
-    @Test
-    fun bothSongsShareOneAudioSession() {
-        crossfade(5)
-        start(song(1, 20), song(2, 20))
-        runToEnd()
-        assertEquals(1, speaker.outputs.map { it.sessionId }.distinct().size)
-        assertEquals(player.audioSessionId, speaker.outputs.first().sessionId)
     }
 
     @Test

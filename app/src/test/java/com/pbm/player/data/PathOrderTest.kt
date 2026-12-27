@@ -13,9 +13,4 @@ class PathOrderTest {
             paths.sortedWith(FolderTrackSource.PATH_ORDER),
         )
     }
-
-    @Test
-    fun isCaseInsensitive() {
-        assertEquals(listOf("a.mp3", "B.mp3", "c.mp3"), listOf("c.mp3", "B.mp3", "a.mp3").sortedWith(FolderTrackSource.PATH_ORDER))
-    }
 }

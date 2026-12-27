@@ -121,7 +121,8 @@ class LargeFolderScanTest {
             "Launch rescan of 3,000 unchanged songs: calling thread busy %.1f ms (CPU) of %.1f ms the first time; %.1f ms of %.1f ms warmed up"
                 .format(callerCpu.first(), wall.first(), caller, total),
         )
-        assertTrue("the calling thread was busy for $caller ms", caller < 2_000)
+        // Compared with the whole call, so that it holds on a slow machine and still means something on a fast one.
+        assertTrue("the calling thread was busy for $caller ms of $total ms", caller < total / 20)
     }
 
     private companion object {

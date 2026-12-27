@@ -1,53 +1,24 @@
 package com.pbm.player.data
 
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AudioFileRuleTest {
 
-    @Test
-    fun mp3WithAudioMime() {
-        assertTrue(FolderTrackSource.isAudioFile("song.mp3", "audio/mpeg"))
-    }
+    private data class Case(val rule: String, val file: String, val mime: String?, val isAudio: Boolean)
 
     @Test
-    fun flacWithNullMimeUsesExtension() {
-        assertTrue(FolderTrackSource.isAudioFile("song.flac", null))
-    }
-
-    @Test
-    fun extensionIsCaseInsensitive() {
-        assertTrue(FolderTrackSource.isAudioFile("song.OGG", "application/ogg"))
-    }
-
-    @Test
-    fun imageIsNotAudio() {
-        assertFalse(FolderTrackSource.isAudioFile("cover.jpg", "image/jpeg"))
-    }
-
-    @Test
-    fun textWithNullMimeIsNotAudio() {
-        assertFalse(FolderTrackSource.isAudioFile("notes.txt", null))
-    }
-
-    @Test
-    fun m3uPlaylistExcludedEvenWithAudioMime() {
-        assertFalse(FolderTrackSource.isAudioFile("list.m3u", "audio/x-mpegurl"))
-    }
-
-    @Test
-    fun m3u8PlaylistExcluded() {
-        assertFalse(FolderTrackSource.isAudioFile("list.m3u8", "audio/mpegurl"))
-    }
-
-    @Test
-    fun noExtensionWithAudioMimeIsAudio() {
-        assertTrue(FolderTrackSource.isAudioFile("noextension", "audio/mpeg"))
-    }
-
-    @Test
-    fun noExtensionWithNullMimeIsNotAudio() {
-        assertFalse(FolderTrackSource.isAudioFile("noextension", null))
+    fun audioIsToldByTheMimeTypeOrTheExtensionButNeverForPlaylists() {
+        listOf(
+            Case("an audio mime type", "song.mp3", "audio/mpeg", true),
+            Case("no mime type, so the extension decides", "song.flac", null, true),
+            Case("an extension in capitals", "song.OGG", "application/ogg", true),
+            Case("no extension, but an audio mime type", "noextension", "audio/mpeg", true),
+            Case("no extension and no mime type", "noextension", null, false),
+            Case("an image", "cover.jpg", "image/jpeg", false),
+            Case("a text file without a mime type", "notes.txt", null, false),
+            Case("an m3u playlist with an audio mime type", "list.m3u", "audio/x-mpegurl", false),
+            Case("an m3u8 playlist", "list.m3u8", "audio/mpegurl", false),
+        ).forEach { assertEquals(it.rule, it.isAudio, FolderTrackSource.isAudioFile(it.file, it.mime)) }
     }
 }

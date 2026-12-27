@@ -17,29 +17,38 @@ import org.robolectric.annotation.Config
 class LibrarySpeedTest {
 
     @Test
-    fun aRealisticLibraryBuildsAndSortsQuickly() {
-        for (count in listOf(3_000, 10_000)) {
-            val songs = realisticLibrary(count)
+    fun libraryBuildsAndSortsQuickly() {
+        val libraries = listOf(
+            "3,000 realistic songs" to realisticLibrary(3_000),
+            "10,000 realistic songs" to realisticLibrary(10_000),
+            // Few artists, many albums, and many songs with tags missing.
+            "10,000 gappy songs" to generateSongs(10_000),
+        )
+        for ((name, songs) in libraries) {
             val library = MusicLibrary(songs)
             val names = library.artistNames
             val titles = library.titleSortPrefixes
-            val build = medianMs { MusicLibrary(songs) }
-            val byArtist = medianMs { sortSongs(library.tracks, SortOrder(SongSortKey.Artist), names, titles) }
-            val byAlbum = medianMs { sortSongs(library.tracks, SortOrder(SongSortKey.Album), names, titles) }
-            val byTitle = medianMs { sortSongs(library.tracks, SortOrder(SongSortKey.Title), names, titles) }
-            val albumsByArtist = medianMs { sortAlbums(library.albums, SortOrder(AlbumSortKey.Artist), names, titles) }
+            val report = StringBuilder()
+            fun timed(what: String, block: () -> Unit) {
+                val ms = medianMs(warmUp = 1, runs = 3, block = block)
+                report.append("$what=%.1f ms; ".format(ms))
+                assertTrue("$name: $what took $ms ms", ms < 2_000)
+            }
+            assertEquals(name, songs.size, library.albums.sumOf { it.tracks.size })
+            timed("build") { MusicLibrary(songs) }
+            for (key in SongSortKey.entries) for (reversed in listOf(false, true)) {
+                timed("songs.$key.$reversed") { assertEquals(songs.size, sortSongs(library.tracks, SortOrder(key, reversed), names, titles).size) }
+            }
+            for (key in AlbumSortKey.entries) for (reversed in listOf(false, true)) {
+                timed("albums.$key.$reversed") { sortAlbums(library.albums, SortOrder(key, reversed), names, titles) }
+            }
+            for (key in ArtistSortKey.entries) for (reversed in listOf(false, true)) {
+                timed("artists.$key.$reversed") { sortArtists(library.artists, SortOrder(key, reversed), names) }
+            }
             val sorted = sortSongs(library.tracks, SortOrder(SongSortKey.Artist), names, titles)
-            val labels = medianMs { sorted.forEach { sectionLabel(it, SongSortKey.Artist, names, titles) } }
-            val titleLabels = medianMs { sorted.forEach { sectionLabel(it, SongSortKey.Title, names, titles) } }
-            println(
-                "Library speed ($count songs, ${library.artists.size} artists, ${library.albums.size} albums): " +
-                    "build=%.1f ms; songs by artist=%.1f ms; by album=%.1f ms; by title=%.1f ms; ".format(build, byArtist, byAlbum, byTitle) +
-                    "albums by artist=%.1f ms; artist letters of every song=%.1f ms; title letters=%.1f ms"
-                        .format(albumsByArtist, labels, titleLabels),
-            )
-            assertEquals(count, sorted.size)
-            assertTrue("building took $build ms", build < 2_000)
-            assertTrue("sorting took $byArtist ms", byArtist < 2_000)
+            timed("artist letters of every song") { sorted.forEach { sectionLabel(it, SongSortKey.Artist, names, titles) } }
+            timed("title letters") { sorted.forEach { sectionLabel(it, SongSortKey.Title, names, titles) } }
+            println("Library speed ($name, ${library.artists.size} artists, ${library.albums.size} albums): $report")
         }
     }
 }

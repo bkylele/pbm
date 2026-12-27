@@ -23,84 +23,62 @@ class CurrentFirstShuffleOrderTest {
         return visited
     }
 
-    private fun assertPermutation(length: Int, visited: List<Int>) {
-        assertEquals((0 until length).toList(), visited.sorted())
-    }
-
-    @Test
-    fun startingAtVisitsEveryIndexOnceStartingFromStartIndex() {
-        val order = CurrentFirstShuffleOrder.startingAt(startIndex = 7, length = 20)
-        assertEquals(7, order.firstIndex)
+    /** [order] is ours, over [length] items, and its walk reaches each of them once. */
+    private fun assertOrderOf(length: Int, order: ShuffleOrder, what: String) {
+        assertTrue("$what: ${order.javaClass}", order is CurrentFirstShuffleOrder)
+        assertEquals(what, length, order.length)
         val visited = walk(order)
-        assertPermutation(20, visited)
-        assertEquals(20, order.length)
-        assertEquals(visited.last(), order.lastIndex)
+        assertEquals(what, (0 until length).toList(), visited.sorted())
+        assertEquals("$what: first", visited.firstOrNull() ?: C.INDEX_UNSET, order.firstIndex)
+        assertEquals("$what: last", visited.lastOrNull() ?: C.INDEX_UNSET, order.lastIndex)
     }
 
     @Test
-    fun everyStartIndexInSmallOrderStartsFirstAndIsPermutation() {
-        repeat(20) {
-            for (start in 0 until 10) {
-                val order = CurrentFirstShuffleOrder.startingAt(start, 10)
-                assertEquals("start=$start", start, order.firstIndex)
-                assertPermutation(10, walk(order))
+    fun aNewOrderHasEveryItemOnceAndTheStartItemFirst() {
+        for (length in 0..20) {
+            // -1 is C.INDEX_UNSET; length and 99 are out of range too.
+            for (start in (-1..length) + 99) {
+                val made = mapOf(
+                    "startingAt" to CurrentFirstShuffleOrder.startingAt(start, length),
+                    "cloneAndSet" to CurrentFirstShuffleOrder.startingAt(0, 3).cloneAndSet(length, start),
+                )
+                for ((how, order) in made) {
+                    val what = "$how($start of $length)"
+                    assertOrderOf(length, order, what)
+                    if (start in 0 until length) assertEquals(what, start, order.firstIndex)
+                }
             }
         }
     }
 
+    /** A change to the items keeps our class, so the next [ShuffleOrder.cloneAndSet] still starts where asked. */
     @Test
-    fun cloneAndSetStartsAtStartIndex() {
-        val order = CurrentFirstShuffleOrder().cloneAndSet(insertionCount = 15, startIndex = 4)
-        assertEquals(4, order.firstIndex)
-        assertEquals(15, order.length)
-        assertPermutation(15, walk(order))
-    }
-
-    @Test
-    fun unsetStartIndexStillGivesFullPermutation() {
-        assertPermutation(5, walk(CurrentFirstShuffleOrder.startingAt(C.INDEX_UNSET, 5)))
-    }
-
-    @Test
-    fun outOfRangeStartIndexStillGivesFullPermutation() {
-        assertPermutation(5, walk(CurrentFirstShuffleOrder.startingAt(99, 5)))
-    }
-
-    @Test
-    fun singleElementOrder() {
-        val order = CurrentFirstShuffleOrder.startingAt(0, 1)
-        assertEquals(0, order.firstIndex)
-        assertEquals(C.INDEX_UNSET, order.getNextIndex(0))
-    }
-
-    @Test
-    fun emptyOrder() {
-        val order = CurrentFirstShuffleOrder.startingAt(0, 0)
-        assertEquals(0, order.length)
-        assertEquals(C.INDEX_UNSET, order.firstIndex)
-    }
-
-    @Test
-    fun cloneAndInsertKeepsCustomClass() {
-        val order = CurrentFirstShuffleOrder().cloneAndInsert(insertionIndex = 0, insertionCount = 3)
-        assertTrue(order is CurrentFirstShuffleOrder)
-        assertEquals(3, order.length)
-    }
-
-    @Test
-    fun cloneAndClearKeepsCustomClass() {
-        val source = CurrentFirstShuffleOrder.startingAt(0, 3)
-        val order = source.cloneAndClear()
-        assertTrue(order is CurrentFirstShuffleOrder)
-        assertEquals(0, order.length)
-    }
-
-    @Test
-    fun cloneAndRemoveKeepsCustomClass() {
-        val source = CurrentFirstShuffleOrder.startingAt(0, 3)
-        val order = source.cloneAndRemove(0, 1)
-        assertTrue(order is CurrentFirstShuffleOrder)
-        assertEquals(2, order.length)
-        assertPermutation(2, walk(order))
+    fun changingTheItemsKeepsTheOrderOfTheOthers() {
+        for (length in 0..6) {
+            val before = CurrentFirstShuffleOrder.startingAt(length / 2, length)
+            val walked = walk(before)
+            fun check(what: String, newLength: Int, order: ShuffleOrder, kept: List<Int>, keptAfter: (Int) -> Boolean = { true }) {
+                assertOrderOf(newLength, order, "$what of $length")
+                assertEquals("$what of $length", kept, walk(order).filter(keptAfter))
+            }
+            check("cloneAndClear", 0, before.cloneAndClear(), emptyList())
+            for (at in 0..length) {
+                val shifted = walked.map { if (it < at) it else it + 3 }
+                check("cloneAndInsert(3 at $at)", length + 3, before.cloneAndInsert(at, 3), shifted) { it !in at until at + 3 }
+            }
+            for (from in 0..length) for (to in from..length) {
+                val count = to - from
+                val left = walked.filter { it !in from until to }.map { if (it < from) it else it - count }
+                check("cloneAndRemove($from, $to)", length - count, before.cloneAndRemove(from, to), left)
+                for (newFrom in 0..length - count) {
+                    // The items as they lie after the move, named by where they lay before.
+                    val items = (0 until length).toMutableList()
+                    val moved = items.subList(from, to).toList()
+                    items.subList(from, to).clear()
+                    items.addAll(newFrom, moved)
+                    check("cloneAndMove($from, $to, $newFrom)", length, before.cloneAndMove(from, to, newFrom), walked.map(items::indexOf))
+                }
+            }
+        }
     }
 }
