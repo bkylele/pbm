@@ -219,44 +219,33 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
         startTracks(tracks, 0, clearQueue)
     }
 
-    override fun enqueue(track: Track, atFront: Boolean) = withController {
-        it.sendCustomCommand(QueueCommands.add, QueueCommands.enqueueArgs(track, atFront))
-    }
+    override fun enqueue(track: Track, atFront: Boolean) = enqueue(listOf(track), atFront)
 
-    override fun enqueueAll(tracks: List<Track>) {
+    override fun enqueueAll(tracks: List<Track>) = enqueue(tracks, atFront = false)
+
+    private fun enqueue(tracks: List<Track>, atFront: Boolean) {
         if (tracks.isEmpty()) return
         // The session is in this process, so Media3 passes the arguments without a Binder
         // transaction (no size limit). One command makes one playlist edit for the whole selection.
-        withController { it.sendCustomCommand(QueueCommands.addAll, QueueCommands.enqueueAllArgs(tracks)) }
+        withController { it.sendCustomCommand(QueueCommands.add, QueueCommands.addArgs(tracks, atFront)) }
     }
 
-    override fun moveQueued(entryId: String, toEntryId: String) = move(QueueCommands.move, entryId, toEntryId)
-
-    override fun moveContext(entryId: String, toEntryId: String) = move(QueueCommands.moveContext, entryId, toEntryId)
-
-    override fun moveHistory(entryId: String, toEntryId: String) = move(QueueCommands.moveHistory, entryId, toEntryId)
-
-    override fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) = withController {
-        it.sendCustomCommand(QueueCommands.transfer, Bundle().apply {
-            putString(QueueCommands.ENTRY, entryId)
-            putString(QueueCommands.SECTION, section.name)
-            putString(QueueCommands.DESTINATION, anchorId)
-            putBoolean(QueueCommands.AFTER, after)
-        })
+    override fun moveWithinSection(section: QueueSection, entryId: String, toEntryId: String) = send(QueueCommands.move) {
+        putString(QueueCommands.SECTION, section.name)
+        putString(QueueCommands.ENTRY, entryId)
+        putString(QueueCommands.DESTINATION, toEntryId)
     }
 
-    override fun queueEntry(entryId: String, atFront: Boolean) = withController {
-        it.sendCustomCommand(QueueCommands.queueEntry, Bundle().apply {
-            putString(QueueCommands.ENTRY, entryId)
-            putBoolean(QueueCommands.FRONT, atFront)
-        })
+    override fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) = send(QueueCommands.transfer) {
+        putString(QueueCommands.ENTRY, entryId)
+        putString(QueueCommands.SECTION, section.name)
+        putString(QueueCommands.DESTINATION, anchorId)
+        putBoolean(QueueCommands.AFTER, after)
     }
 
-    private fun move(command: SessionCommand, entryId: String, toEntryId: String) = withController {
-        it.sendCustomCommand(command, Bundle().apply {
-            putString(QueueCommands.ENTRY, entryId)
-            putString(QueueCommands.DESTINATION, toEntryId)
-        })
+    override fun queueEntry(entryId: String, atFront: Boolean) = send(QueueCommands.queueEntry) {
+        putString(QueueCommands.ENTRY, entryId)
+        putBoolean(QueueCommands.FRONT, atFront)
     }
 
     override fun removeQueueEntries(entryIds: Set<String>) = editQueueEntries(QueueCommands.remove, entryIds)
@@ -264,22 +253,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application),
     override fun moveQueueEntriesToEnd(entryIds: Set<String>) = editQueueEntries(QueueCommands.moveToEnd, entryIds)
 
     private fun editQueueEntries(command: SessionCommand, entryIds: Set<String>) {
-        if (entryIds.isEmpty()) return
-        withController {
-            it.sendCustomCommand(command, Bundle().apply {
-                putStringArrayList(QueueCommands.ENTRIES, ArrayList(entryIds))
-            })
-        }
+        if (entryIds.isNotEmpty()) send(command) { putStringArrayList(QueueCommands.ENTRIES, ArrayList(entryIds)) }
+    }
+
+    override fun clearQueue() = send(QueueCommands.clear)
+
+    private fun send(command: SessionCommand, args: Bundle.() -> Unit = {}) = withController {
+        it.sendCustomCommand(command, Bundle().apply(args))
     }
 
     override fun skipToQueueEntry(entryId: String) = withController {
         val visit = history.visits.value.firstOrNull { it.entryId == entryId }
         queueJump = QueueJump(entryId, visit?.originalEntryId, if (visit == null) SkipDirection.Forward else SkipDirection.Backward)
         it.sendCustomCommand(QueueCommands.seek, Bundle().apply { putString(QueueCommands.ENTRY, entryId) })
-    }
-
-    override fun clearQueue() = withController {
-        it.sendCustomCommand(QueueCommands.clear, Bundle.EMPTY)
     }
 
     override fun dismissPlayback() {

@@ -13,8 +13,10 @@ import androidx.media3.common.SimpleBasePlayer
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.pbm.player.PbmApplication
 import com.pbm.player.data.Track
 import com.pbm.player.testing.ClockSpeedSpeaker
 import com.pbm.player.testing.silentSong
@@ -244,6 +246,41 @@ class SystemMediaControlsTest {
 
         assertEquals(order.first(), player.currentMediaItemIndex)
         assertTrue(player.isPlaying)
+    }
+
+    /** However a song gets behind the last one, the play button plays it, rather than all songs again. */
+    @Test
+    fun aFinishedQueueGoesOnWithWhatIsAddedToIt() {
+        val player = session.player
+        val history = (app as PbmApplication).playbackHistory
+        fun played() = history.visits.value.first().entryId
+        fun current() = player.currentMediaItem!!.occurrenceId(player.currentMediaItemIndex)
+        val ways = mapOf<String, Triple<SessionCommand, String, Bundle.() -> Unit>>(
+            "a song from the library" to Triple(QueueCommands.add, "song2") { putAll(QueueCommands.addArgs(songs(3).takeLast(1), atFront = false)) },
+            "the current song again" to Triple(QueueCommands.queueEntry, "song1") { putString(QueueCommands.ENTRY, current()) },
+            "a played song" to Triple(QueueCommands.queueEntry, "song0") { putString(QueueCommands.ENTRY, played()) },
+            "a selected played song" to Triple(QueueCommands.moveToEnd, "song0") { putStringArrayList(QueueCommands.ENTRIES, arrayListOf(played())) },
+            "a played song dragged into the playlist" to Triple(QueueCommands.transfer, "song0") {
+                putString(QueueCommands.ENTRY, played())
+                putString(QueueCommands.SECTION, QueueSection.Playlist.name)
+            },
+        )
+        for ((way, added) in ways) {
+            val (command, song, args) = added
+            player.setMediaItems(songs(2).map { it.toMediaItem() })
+            history.clear()
+            player.seekTo(1, 3_900)
+            player.prepare()
+            player.play()
+            waitUntil { player.playbackState == Player.STATE_ENDED && history.visits.value.size == 1 }
+
+            assertTrue(service.get().manualQueue!!.run(command, Bundle().apply(args)))
+            waitUntil { player.playbackState == Player.STATE_READY }
+
+            assertEquals(way, song, player.currentMediaItem?.mediaId)
+            assertEquals(way, 0L, player.currentPosition)
+            assertFalse("$way waits for the play button", player.isPlaying)
+        }
     }
 
     @Test

@@ -438,7 +438,7 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.queued.size == 1 && vm.state.value.upcomingContext.size == 4 }
         val context = vm.state.value.upcomingContext
         assertEquals(listOf(3, 4, 0, 1).map { tracks[it].id }, context.map { it.trackId })
-        vm.moveContext(context[1].entryId, context[2].entryId)
+        vm.moveWithinSection(QueueSection.Playlist, context[1].entryId, context[2].entryId)
         val expected = listOf(context[0], context[2], context[1], context[3])
         waitUntil { vm.state.value.upcomingContext == expected }
         assertEquals(listOf(0, 3, 0, 4, 1).map { tracks[it].id },
@@ -458,7 +458,7 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.queued.size == 2 && vm.state.value.upcomingContext.size == 4 }
         val manual = vm.state.value.queued
         val context = vm.state.value.upcomingContext
-        vm.moveContext(context[2].entryId, context[0].entryId)
+        vm.moveWithinSection(QueueSection.Playlist, context[2].entryId, context[0].entryId)
         val expected = listOf(context[2], context[0], context[1], context[3])
         waitUntil { vm.state.value.upcomingContext == expected }
         assertEquals(manual, vm.state.value.queued)
@@ -512,7 +512,7 @@ class PlayerViewModelTest {
         waitUntil { vm.state.value.playbackHistory.size == 3 }
         val (first, second, third) = vm.state.value.playbackHistory
 
-        vm.moveHistory(third.entryId, first.entryId)
+        vm.moveWithinSection(QueueSection.Played, third.entryId, first.entryId)
         waitUntil { vm.state.value.playbackHistory == listOf(third, first, second) }
         vm.removeQueueEntries(setOf(first.entryId))
         waitUntil { vm.state.value.playbackHistory == listOf(third, second) }

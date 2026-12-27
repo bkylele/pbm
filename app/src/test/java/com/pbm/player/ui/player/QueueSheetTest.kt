@@ -187,7 +187,8 @@ class QueueSheetTest {
         val second = QueueEntry("history:2", "another", "Another played song", null)
         var state by mutableStateOf(current.copy(playbackHistory = listOf(earlier, second), queued = listOf(request)))
         val actions = object : PlayerActions by NoOpPlayerActions {
-            override fun moveHistory(entryId: String, toEntryId: String) {
+            override fun moveWithinSection(section: QueueSection, entryId: String, toEntryId: String) {
+                assertEquals(QueueSection.Played, section)
                 moves += entryId to toEntryId
                 state = state.copy(playbackHistory = listOf(second, earlier))
             }
@@ -314,7 +315,7 @@ class QueueSheetTest {
             override fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) {
                 moves += Triple(entryId, section, anchorId)
             }
-            override fun moveContext(entryId: String, toEntryId: String) = error("Moved within the playlist")
+            override fun moveWithinSection(section: QueueSection, entryId: String, toEntryId: String) = error("Moved within the playlist")
         }
         val list = embeddedQueue(actions) { state }
         compose.mainClock.autoAdvance = false
@@ -562,7 +563,8 @@ class QueueSheetTest {
     private fun scrolledPlaylist(moves: MutableList<Pair<String, String>>): SemanticsNodeInteraction {
         var state by mutableStateOf(current.copy(upcomingContext = longPlaylist))
         val actions = object : PlayerActions by NoOpPlayerActions {
-            override fun moveContext(entryId: String, toEntryId: String) {
+            override fun moveWithinSection(section: QueueSection, entryId: String, toEntryId: String) {
+                assertEquals(QueueSection.Playlist, section)
                 moves += entryId to toEntryId
                 val rows = state.upcomingContext.toMutableList()
                 val to = rows.indexOfFirst { it.entryId == toEntryId }

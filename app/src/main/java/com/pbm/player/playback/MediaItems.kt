@@ -64,6 +64,9 @@ internal fun MediaItem.withQueueClearRequest(): MediaItem = buildUpon()
         .build())
     .build()
 
+internal fun MediaItem.withoutQueueClearRequest(): MediaItem =
+    buildUpon().setRequestMetadata(MediaItem.RequestMetadata.EMPTY).build()
+
 internal val MediaItem.requestsQueueClear: Boolean
     get() = requestMetadata.extras?.getBoolean(EXTRA_QUEUE_CLEAR_REQUEST) == true
 

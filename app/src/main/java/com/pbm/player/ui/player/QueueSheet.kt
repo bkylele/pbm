@@ -236,11 +236,7 @@ fun QueueSheet(
                 val position = rows(active.origin).indexOfFirst { it.entryId == active.id }
                 val previousId = active.base.getValue(active.origin).getOrNull(position)?.entryId
                 if (previousId != null && previousId != active.id) {
-                    when (active.origin) {
-                        QueueSection.Played -> actions.moveHistory(active.id, previousId)
-                        QueueSection.UpNext -> actions.moveQueued(active.id, previousId)
-                        QueueSection.Playlist -> actions.moveContext(active.id, previousId)
-                    }
+                    actions.moveWithinSection(active.origin, active.id, previousId)
                 }
             } else {
                 actions.moveQueueEntry(active.id, destination.section, destination.anchor, destination.after)

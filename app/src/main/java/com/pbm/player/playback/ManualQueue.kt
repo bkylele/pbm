@@ -1,7 +1,6 @@
 package com.pbm.player.playback
 
 import android.os.Bundle
-import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -10,56 +9,19 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.session.SessionCommand
-import androidx.media3.session.SessionResult
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
 import com.pbm.player.data.Track
-import com.pbm.player.data.toJsonArray
 import com.pbm.player.data.toTracks
 import java.util.UUID
 import org.json.JSONArray
-import org.json.JSONException
-
-internal object QueueCommands {
-    val add = SessionCommand("com.pbm.player.ENQUEUE", Bundle.EMPTY)
-    val addAll = SessionCommand("com.pbm.player.ENQUEUE_ALL", Bundle.EMPTY)
-    val move = SessionCommand("com.pbm.player.MOVE_QUEUED", Bundle.EMPTY)
-    val moveContext = SessionCommand("com.pbm.player.MOVE_CONTEXT", Bundle.EMPTY)
-    val moveHistory = SessionCommand("com.pbm.player.MOVE_HISTORY", Bundle.EMPTY)
-    val moveToEnd = SessionCommand("com.pbm.player.MOVE_QUEUE_ENTRIES_TO_END", Bundle.EMPTY)
-    val transfer = SessionCommand("com.pbm.player.MOVE_QUEUE_ENTRY_TO_SECTION", Bundle.EMPTY)
-    val queueEntry = SessionCommand("com.pbm.player.QUEUE_ENTRY", Bundle.EMPTY)
-    val remove = SessionCommand("com.pbm.player.REMOVE_QUEUE_ENTRIES", Bundle.EMPTY)
-    val clear = SessionCommand("com.pbm.player.CLEAR_QUEUE", Bundle.EMPTY)
-    val seek = SessionCommand("com.pbm.player.SEEK_QUEUE_ENTRY", Bundle.EMPTY)
-
-    const val TRACK = "track"
-    const val TRACKS = "tracks"
-    const val FRONT = "front"
-    const val ENTRY = "entry"
-    const val ENTRIES = "entries"
-    const val DESTINATION = "destination"
-    const val SECTION = "section"
-    const val AFTER = "after"
-
-    fun enqueueArgs(track: Track, atFront: Boolean) = Bundle().apply {
-        putString(TRACK, listOf(track).toJsonArray().toString())
-        putBoolean(FRONT, atFront)
-    }
-
-    fun enqueueAllArgs(tracks: List<Track>) = Bundle().apply {
-        putString(TRACKS, tracks.toJsonArray().toString())
-    }
-}
 
 /** Native playlist entries tagged with an occurrence ID play before the remaining album or list. */
 @OptIn(UnstableApi::class)
 internal class ManualQueue(
     private val player: ExoPlayer,
     private val history: PlaybackHistory = PlaybackHistory(),
-) : MediaSession.Callback, Player.Listener {
+) : Player.Listener {
     private var aligning = false
     private var indexedTimeline: Timeline? = null
     private var manualIndices: List<Int> = emptyList()
@@ -102,73 +64,28 @@ internal class ManualQueue(
         ) timeline else null
     }
 
-    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-        if (session.isMediaNotificationController(controller)) {
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                .setAvailablePlayerCommands(PLATFORM_SESSION_PLAYER_COMMANDS)
-                .build()
-        }
-        if (controller.uid != Process.myUid()) return super.onConnect(session, controller)
-        val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-            .add(QueueCommands.add).add(QueueCommands.addAll).add(QueueCommands.move).add(QueueCommands.moveContext)
-            .add(QueueCommands.moveHistory).add(QueueCommands.moveToEnd)
-            .add(QueueCommands.transfer).add(QueueCommands.queueEntry)
-            .add(QueueCommands.remove).add(QueueCommands.clear).add(QueueCommands.seek).build()
-        return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
-    }
-
-    override fun onCustomCommand(
-        session: MediaSession,
-        controller: MediaSession.ControllerInfo,
-        customCommand: SessionCommand,
-        args: Bundle,
-    ): ListenableFuture<SessionResult> {
-        when (customCommand.customAction) {
-            QueueCommands.add.customAction -> {
-                val track = try {
-                    JSONArray(args.getString(QueueCommands.TRACK).orEmpty()).toTracks().singleOrNull()
-                } catch (_: JSONException) {
-                    null
-                }
-                if (track != null) enqueue(track, args.getBoolean(QueueCommands.FRONT))
-            }
-            QueueCommands.addAll.customAction -> {
-                val tracks = try {
-                    JSONArray(args.getString(QueueCommands.TRACKS).orEmpty()).toTracks()
-                } catch (_: JSONException) {
-                    emptyList()
-                }
-                enqueueAll(tracks)
-            }
-            QueueCommands.move.customAction -> {
-                val from = pendingIndexOf(args.getString(QueueCommands.ENTRY))
-                val to = pendingIndexOf(args.getString(QueueCommands.DESTINATION))
-                if (from != null && to != null && from != to) player.moveMediaItem(from, to)
-            }
-            QueueCommands.remove.customAction, QueueCommands.moveToEnd.customAction -> editEntries(
-                args.getStringArrayList(QueueCommands.ENTRIES).orEmpty().toSet(),
-                moveToEnd = customCommand == QueueCommands.moveToEnd,
-            )
-            QueueCommands.clear.customAction -> {
+    /** Does one of the [QueueCommands]. False if [command] isn't one. */
+    fun run(command: SessionCommand, args: Bundle): Boolean {
+        val entry = args.getString(QueueCommands.ENTRY).orEmpty()
+        val destination = args.getString(QueueCommands.DESTINATION)
+        val section = QueueSection.entries.firstOrNull { it.name == args.getString(QueueCommands.SECTION) }
+        val entries = args.getStringArrayList(QueueCommands.ENTRIES).orEmpty().toSet()
+        val atFront = args.getBoolean(QueueCommands.FRONT)
+        when (command) {
+            QueueCommands.add -> enqueue(JSONArray(args.getString(QueueCommands.TRACKS)).toTracks(), atFront)
+            QueueCommands.queueEntry -> queueEntry(entry, atFront)
+            QueueCommands.move -> if (section != null && destination != null && entry != destination) move(entry, destination, section)
+            QueueCommands.transfer -> if (section != null) transfer(entry, section, destination, args.getBoolean(QueueCommands.AFTER))
+            QueueCommands.moveToEnd -> editEntries(entries, moveToEnd = true)
+            QueueCommands.remove -> editEntries(entries, moveToEnd = false)
+            QueueCommands.clear -> {
                 history.clear()
                 removeItemsAt(pendingIndices())
             }
-            QueueCommands.seek.customAction -> args.getString(QueueCommands.ENTRY)?.let(::seekToEntry)
-            QueueCommands.moveContext.customAction -> moveContext(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
-            QueueCommands.moveHistory.customAction -> history.move(args.getString(QueueCommands.ENTRY), args.getString(QueueCommands.DESTINATION))
-            QueueCommands.transfer.customAction -> {
-                val id = args.getString(QueueCommands.ENTRY)
-                val section = QueueSection.entries.firstOrNull { it.name == args.getString(QueueCommands.SECTION) }
-                if (id != null && section != null) {
-                    transfer(id, section, args.getString(QueueCommands.DESTINATION), args.getBoolean(QueueCommands.AFTER))
-                }
-            }
-            QueueCommands.queueEntry.customAction -> args.getString(QueueCommands.ENTRY)?.let {
-                queueEntry(it, args.getBoolean(QueueCommands.FRONT))
-            }
-            else -> return super.onCustomCommand(session, controller, customCommand, args)
+            QueueCommands.seek -> seekToEntry(entry)
+            else -> return false
         }
-        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        return true
     }
 
     private fun seekToEntry(id: String) {
@@ -232,6 +149,7 @@ internal class ManualQueue(
         if (items.isNotEmpty()) {
             val after = pendingIndices().lastOrNull() ?: player.currentMediaItemIndex
             player.addMediaItems(after + 1, items)
+            goOnAfterTheEnd()
         }
         // Schedule the updated playlist before dropping history rows that were moved into it.
         history.remove(entryIds)
@@ -254,6 +172,7 @@ internal class ManualQueue(
         if (id == current.occurrenceId(currentIndex)) {
             val after = if (atFront) currentIndex else pendingIndices().lastOrNull() ?: currentIndex
             current.toTrack()?.let { player.addMediaItem(after + 1, it.toMediaItem(UUID.randomUUID().toString())) }
+            goOnAfterTheEnd()
         } else {
             transfer(id, QueueSection.UpNext, anchorId = null, after = !atFront)
         }
@@ -317,16 +236,17 @@ internal class ManualQueue(
             if (!manual && player.shuffleModeEnabled) {
                 val adjusted = reference - if (from != null && from < reference) 1 else 0
                 val referenceIndex = adjusted + if (destination <= adjusted) 1 else 0
-                val order = player.currentTimeline.playOrder(shuffled = true).toMutableList()
-                order.remove(destination)
-                order.add(order.indexOf(referenceIndex) + if (placeAfter) 1 else 0, destination)
-                player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
+                editShuffleOrder {
+                    remove(destination)
+                    add(indexOf(referenceIndex) + if (placeAfter) 1 else 0, destination)
+                }
             }
             if (visit != null) history.remove(setOf(id))
             alignPending()
         } finally {
             aligning = false
         }
+        goOnAfterTheEnd()
     }
 
     private fun rewind(visits: List<HistoryVisit>, current: MediaItem) {
@@ -355,35 +275,39 @@ internal class ManualQueue(
         }
     }
 
-    private fun moveContext(sourceId: String?, destinationId: String?) {
-        if (sourceId == null || destinationId == null || sourceId == destinationId) return
+    /** Gives a row the place of another one in the same section. A transition may have consumed either of them. */
+    private fun move(id: String, destinationId: String, section: QueueSection) {
+        when (section) {
+            QueueSection.Played -> history.move(id, destinationId)
+            QueueSection.UpNext -> {
+                val from = pendingIndexOf(id) ?: return
+                val to = pendingIndexOf(destinationId) ?: return
+                player.moveMediaItem(from, to)
+            }
+            QueueSection.Playlist -> moveContext(id, destinationId)
+        }
+    }
+
+    private fun moveContext(sourceId: String, destinationId: String) {
         val upcoming = player.upcomingIndices().filter { player.getMediaItemAt(it).queueEntryId == null }
         val source = upcoming.indexOfFirst { player.getMediaItemAt(it).occurrenceId(it) == sourceId }
         val destination = upcoming.indexOfFirst { player.getMediaItemAt(it).occurrenceId(it) == destinationId }
-        if (source < 0 || destination < 0) return // A transition may have consumed either song.
+        if (source < 0 || destination < 0) return
         val from = upcoming[source]
         val target = upcoming[destination]
         val after = source < destination
 
         if (player.shuffleModeEnabled) {
-            val order = player.currentTimeline.playOrder(shuffled = true).toMutableList()
-            order.removeAt(order.indexOf(from))
-            order.add(order.indexOf(target) + if (after) 1 else 0, from)
-            player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
+            editShuffleOrder {
+                remove(from)
+                add(indexOf(target) + if (after) 1 else 0, from)
+            }
         } else {
             // In repeat-all, the target can be across the end of the playlist. Insert relative
             // to it in the direction shown by the UI, accounting for removing the source first.
             val targetAfterRemoval = if (from < target) target - 1 else target
             player.moveMediaItem(from, targetAfterRemoval + if (after) 1 else 0)
         }
-    }
-
-    private fun enqueue(track: Track, atFront: Boolean) {
-        enqueue(listOf(track), atFront)
-    }
-
-    private fun enqueueAll(tracks: List<Track>) {
-        enqueue(tracks, atFront = false)
     }
 
     private fun enqueue(tracks: List<Track>, atFront: Boolean) {
@@ -399,58 +323,33 @@ internal class ManualQueue(
         val items = tracks.map { it.toMediaItem(UUID.randomUUID().toString()) }
         val current = player.currentMediaItemIndex
         val after = if (atFront) current else pendingIndices().lastOrNull() ?: current
-        val ended = player.playbackState == Player.STATE_ENDED
         player.addMediaItems(after + 1, items)
-        if (ended) {
-            player.pause()
-            player.seekTo(after + 1, 0L)
-            player.prepare()
-        }
+        goOnAfterTheEnd()
     }
 
-    override fun onSetMediaItems(
-        mediaSession: MediaSession,
-        controller: MediaSession.ControllerInfo,
-        mediaItems: List<MediaItem>,
-        startIndex: Int,
-        startPositionMs: Long,
-    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-        if (startIndex !in mediaItems.indices || mediaItems.any { it.localConfiguration == null }) {
-            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
-        }
-        val selected = mediaItems[startIndex]
-        if (controller.uid == Process.myUid() && selected.requestsQueueClear && selected.contextEntryId != null) {
+    /** Once a queue is finished, the play button starts it over. Not if there is a new song after its last one. */
+    private fun goOnAfterTheEnd() {
+        if (player.playbackState != Player.STATE_ENDED) return
+        val next = pendingIndices().firstOrNull() ?: player.upcomingIndices(limit = 1).firstOrNull() ?: return
+        player.pause()
+        player.seekTo(next, 0L)
+        player.prepare()
+    }
+
+    /**
+     * What the player gets when the user starts a list. The current request, if any, has already
+     * started playing. The unplayed ones are carried over, to play right after the chosen song;
+     * with [clearQueue] they go, and so does the history.
+     */
+    fun startFrom(items: List<MediaItem>, startIndex: Int, startPositionMs: Long, clearQueue: Boolean): MediaItemsWithStartPosition {
+        if (clearQueue) {
             // Clear history when this occurrence becomes current, omitting the outgoing song.
-            historyResetEntryId = selected.contextEntryId
-            val items = mediaItems.toMutableList()
-            items[startIndex] = selected.buildUpon().setRequestMetadata(MediaItem.RequestMetadata.EMPTY).build()
-            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, startIndex, startPositionMs))
+            historyResetEntryId = items[startIndex].contextEntryId
+            return MediaItemsWithStartPosition(items, startIndex, startPositionMs)
         }
-        return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(withRequests(mediaItems, startIndex), startIndex, startPositionMs))
-    }
-
-    /**
-     * The current request, if any, has already started playing. Carry the unplayed requests
-     * over to the new context, immediately after the selected song.
-     */
-    private fun withRequests(items: List<MediaItem>, startIndex: Int): List<MediaItem> {
         val pending = pendingIndices().map(player::getMediaItemAt)
-        return if (pending.isEmpty()) items else items.toMutableList().apply { addAll(startIndex + 1, pending) }
-    }
-
-    /**
-     * What the player gets when a list is started from outside the app (a car): the same as when
-     * the app starts it. With [shuffle] true it begins with any song, and with [clearQueue] nothing
-     * else is left; false plays it in order; null leaves the player's shuffle as it is.
-     */
-    fun startFrom(items: List<MediaItem>, startIndex: Int, shuffle: Boolean?, clearQueue: Boolean): MediaSession.MediaItemsWithStartPosition {
-        val start = if (shuffle == true) items.indices.random() else startIndex
-        if (shuffle != null) player.shuffleModeEnabled = shuffle
-        if (shuffle == true && clearQueue) {
-            historyResetEntryId = items[start].contextEntryId
-            return MediaSession.MediaItemsWithStartPosition(items, start, 0L)
-        }
-        return MediaSession.MediaItemsWithStartPosition(withRequests(items, start), start, 0L)
+        val withRequests = if (pending.isEmpty()) items else items.toMutableList().apply { addAll(startIndex + 1, pending) }
+        return MediaItemsWithStartPosition(withRequests, startIndex, startPositionMs)
     }
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -523,32 +422,16 @@ internal class ManualQueue(
         }
         if (shuffleAligned) return
 
-        val old = timeline.playOrder(shuffled = true)
-        val pendingSet = pending.toSet()
-        val order = old.filterNot { it in pendingSet }.toMutableList()
-        val current = order.indexOf(player.currentMediaItemIndex)
-        if (current < 0) return
-        order.addAll(current + 1, pending)
-        player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
+        editShuffleOrder {
+            removeAll(pending.toSet())
+            addAll(indexOf(player.currentMediaItemIndex) + 1, pending)
+        }
     }
 
-    private companion object {
-        /**
-         * What the media notification's controller may do. Media3 also applies these commands
-         * to the platform session (lock screen, system media controls, Bluetooth), so leaving
-         * out [Player.COMMAND_GET_TIMELINE] keeps Media3 from copying the queue to the system.
-         *
-         * Media3 copies the queue every time the timeline changes, and the timeline changes the
-         * first time each song is opened (the player learns its exact length). With thousands
-         * of songs, the copy (thousands of queue items, sent to the system in many blocking IPC
-         * calls) ran on the main thread right as a skip to a song not played before took
-         * effect, and stuttered the artwork swipe. The notification, lock screen and headset
-         * controls don't need the queue: titles, artwork, play/pause, skip and seek still work.
-         */
-        val PLATFORM_SESSION_PLAYER_COMMANDS: Player.Commands =
-            MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-                .remove(Player.COMMAND_GET_TIMELINE)
-                .build()
+    /** Lets [edit] rearrange the songs' indices in the order they play in shuffle. */
+    private fun editShuffleOrder(edit: MutableList<Int>.() -> Unit) {
+        val order = player.currentTimeline.playOrder(shuffled = true).toMutableList().apply(edit)
+        player.setShuffleOrder(CurrentFirstShuffleOrder.of(order))
     }
 }
 

@@ -110,10 +110,9 @@ interface PlayerActions {
     fun enqueueAll(tracks: List<Track>) {
         tracks.forEach { enqueue(it, atFront = false) }
     }
-    fun moveQueued(entryId: String, toEntryId: String) {}
-    fun moveContext(entryId: String, toEntryId: String) {}
-    fun moveHistory(entryId: String, toEntryId: String) {}
-    /** Places this occurrence relative to a row, or at the edge of another section. */
+    /** Gives a row the place of another row of its [section]. */
+    fun moveWithinSection(section: QueueSection, entryId: String, toEntryId: String) {}
+    /** Places a row in another [section], before or [after] the row [anchorId], or at its edge. */
     fun moveQueueEntry(entryId: String, section: QueueSection, anchorId: String?, after: Boolean) {}
     /** Moves an editable row to the front or back of Up next. Copies the current row. */
     fun queueEntry(entryId: String, atFront: Boolean) {}

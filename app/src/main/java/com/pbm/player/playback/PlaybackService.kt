@@ -14,7 +14,6 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import com.pbm.player.MainActivity
 import com.pbm.player.PbmApplication
-import com.pbm.player.playback.browse.LibraryCallback
 import com.pbm.player.playback.sound.CrossfadeLoadControl
 import com.pbm.player.playback.sound.CrossfadePlanner
 import com.pbm.player.playback.sound.SoundControls
@@ -27,7 +26,7 @@ import kotlinx.coroutines.cancel
 /**
  * Owns the actual player. Running it in a [MediaLibraryService] gives background playback, the
  * media notification, lock-screen controls and headset/Bluetooth buttons for free, and lets cars
- * browse the library ([LibraryCallback]).
+ * browse the library ([SessionCallback]).
  *
  * What the service adds to ExoPlayer lives in classes of its own, put together in [onCreate]:
  * - shuffling starts from the chosen song ([CurrentFirstShuffleOrder]),
@@ -103,7 +102,7 @@ class PlaybackService : MediaLibraryService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val callback = LibraryCallback(this, scope, app.browsing, manualQueue, onPlayFrom = { app.playbackContextName.value = it })
+        val callback = SessionCallback(this, scope, app.browsing, manualQueue, onPlayFrom = { app.playbackContextName.value = it })
         mediaSession = MediaLibrarySession.Builder(this, SteadyPlayer(player), callback)
             .setSessionActivity(openApp)
             .build()

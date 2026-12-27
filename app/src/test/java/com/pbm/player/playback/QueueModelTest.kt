@@ -7,7 +7,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import com.pbm.player.data.Track
 import kotlin.random.Random
@@ -33,15 +32,24 @@ class QueueModelTest {
         val current: String?,
         val upNext: List<String>,
         val context: List<String>,
-    )
+    ) {
+        fun of(section: QueueSection) = when (section) {
+            QueueSection.Played -> played
+            QueueSection.UpNext -> upNext
+            QueueSection.Playlist -> context
+        }
+
+        fun with(section: QueueSection, rows: List<String>) = when (section) {
+            QueueSection.Played -> copy(played = rows)
+            QueueSection.UpNext -> copy(upNext = rows)
+            QueueSection.Playlist -> copy(context = rows)
+        }
+    }
 
     private class Rig {
-        val app = RuntimeEnvironment.getApplication()
-        val player = ExoPlayer.Builder(app).build()
+        val player = ExoPlayer.Builder(RuntimeEnvironment.getApplication()).build()
         val history = PlaybackHistory()
         val queue = ManualQueue(player, history)
-        val session = MediaSession.Builder(app, player).setCallback(queue).build()
-        val controller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(app.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true)
 
         init {
             player.setShuffleOrder(CurrentFirstShuffleOrder())
@@ -50,7 +58,7 @@ class QueueModelTest {
         }
 
         fun send(command: SessionCommand, args: Bundle.() -> Unit = {}) {
-            queue.onCustomCommand(session, controller, command, Bundle().apply(args))
+            queue.run(command, Bundle().apply(args))
             shadowOf(Looper.getMainLooper()).idle()
         }
 
@@ -72,10 +80,7 @@ class QueueModelTest {
             return lists
         }
 
-        fun release() {
-            session.release()
-            player.release()
-        }
+        fun release() = player.release()
     }
 
     private fun <T> List<T>.moved(from: T, to: T): List<T> = toMutableList().apply {
@@ -106,7 +111,7 @@ class QueueModelTest {
                     0, 1 -> {
                         val front = random.nextBoolean()
                         log += "enqueue front=$front"
-                        rig.send(QueueCommands.add) { putAll(QueueCommands.enqueueArgs(track(), front)) }
+                        rig.send(QueueCommands.add) { putAll(QueueCommands.addArgs(listOf(track()), front)) }
                         val added = rig.lists().upNext.let { if (front) it.first() else it.last() }
                         before.copy(upNext = if (front) listOf(added) + before.upNext else before.upNext + added)
                     }
@@ -121,31 +126,23 @@ class QueueModelTest {
                         before.without(some).let { it.copy(upNext = it.upNext + everything.filter(some::contains)) }
                     }
                     4 -> {
-                        val section = random.nextInt(3)
-                        val list = listOf(before.played, before.upNext, before.context)[section]
+                        val section = QueueSection.entries.random(random)
+                        val list = before.of(section)
                         if (list.size < 2) null else {
                             val (from, to) = list.shuffled(random)
                             log += "move $from to $to"
-                            rig.send(listOf(QueueCommands.moveHistory, QueueCommands.move, QueueCommands.moveContext)[section]) {
+                            rig.send(QueueCommands.move) {
+                                putString(QueueCommands.SECTION, section.name)
                                 putString(QueueCommands.ENTRY, from)
                                 putString(QueueCommands.DESTINATION, to)
                             }
-                            val moved = list.moved(from, to)
-                            when (section) {
-                                0 -> before.copy(played = moved)
-                                1 -> before.copy(upNext = moved)
-                                else -> before.copy(context = moved)
-                            }
+                            before.with(section, list.moved(from, to))
                         }
                     }
                     5, 6, 7 -> if (everything.isEmpty()) null else {
                         val id = everything.random(random)
                         val section = QueueSection.entries.random(random)
-                        val destination = when (section) {
-                            QueueSection.Played -> before.played
-                            QueueSection.UpNext -> before.upNext
-                            else -> before.context
-                        }
+                        val destination = before.of(section)
                         if (id in destination) null else {
                             val anchor = destination.randomOrNull(random)?.takeIf { random.nextInt(4) > 0 }
                             val after = random.nextBoolean()
@@ -158,12 +155,7 @@ class QueueModelTest {
                             }
                             val at = if (anchor == null) (if (after) destination.size else 0) else destination.indexOf(anchor) + if (after) 1 else 0
                             val inserted = destination.toMutableList().apply { add(at, id) }
-                            val rest = before.without(setOf(id))
-                            when (section) {
-                                QueueSection.Played -> rest.copy(played = inserted)
-                                QueueSection.UpNext -> rest.copy(upNext = inserted)
-                                else -> rest.copy(context = inserted)
-                            }
+                            before.without(setOf(id)).with(section, inserted)
                         }
                     }
                     8, 9 -> if (before.upNext.isEmpty() && before.context.isEmpty()) null else {

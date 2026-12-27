@@ -32,6 +32,7 @@ import com.pbm.player.data.TrackCache
 import com.pbm.player.data.key
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.playback.QueueCommands
+import com.pbm.player.playback.SessionCallback
 import com.pbm.player.playback.contextEntryId
 import com.pbm.player.testing.ClockSpeedSpeaker
 import com.pbm.player.testing.silentSong
@@ -194,8 +195,8 @@ class CarBrowsingTest {
     fun shufflesEverythingAndKeepsSongsTheUserQueued() {
         app.library.show(MusicLibrary(tracks))
         val browser = connect()
-        browser.sendCustomCommand(QueueCommands.add, QueueCommands.enqueueArgs(tracks[0], atFront = false)).await()
-        browser.sendCustomCommand(QueueCommands.add, QueueCommands.enqueueArgs(tracks[5], atFront = false)).await()
+        browser.sendCustomCommand(QueueCommands.add, QueueCommands.addArgs(listOf(tracks[0]), atFront = false)).await()
+        browser.sendCustomCommand(QueueCommands.add, QueueCommands.addArgs(listOf(tracks[5]), atFront = false)).await()
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("clear_queue_on_shuffle_play", false).commit()
 
         browser.setMediaItem(browser.children("songs").first { it.mediaId == "shuffle:songs" })
@@ -260,12 +261,12 @@ class CarBrowsingTest {
     }
 
     @Test
-    fun onlyCarsAndTrustedAppsSeeTheLibrary() {
+    fun onlyCarsAndTrustedAppsSeeTheLibraryAndTheQueue() {
         fun connected(packageName: String, trusted: Boolean): MediaSession.ConnectionResult {
             val uid = Process.myUid() + if (packageName == context.packageName) 0 else 1
             val controller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(packageName, 1, uid, 0, 0, trusted, Bundle.EMPTY, true)
             val session = service.get().onGetSession(controller)!!
-            val callback = LibraryCallback(context, MainScope(), app.browsing, checkNotNull(service.get().manualQueue)) {}
+            val callback = SessionCallback(context, MainScope(), app.browsing, checkNotNull(service.get().manualQueue)) {}
             val result = callback.onConnect(session, controller)
             // Media3 asks the second one when the first gives its default answer.
             return if (result.availableSessionCommands.commands.isEmpty() && trusted) callback.onConnectAsync(session, controller).get() else result
@@ -279,6 +280,9 @@ class CarBrowsingTest {
         assertFalse(stranger.availableSessionCommands.contains(browse))
         assertFalse(stranger.availablePlayerCommands.contains(Player.COMMAND_SET_MEDIA_ITEM))
         assertFalse(stranger.availablePlayerCommands.contains(Player.COMMAND_PLAY_PAUSE))
+        assertFalse(stranger.availablePlayerCommands.contains(Player.COMMAND_GET_TIMELINE)) // The queue.
+        assertFalse(QueueCommands.all.any { car.availableSessionCommands.contains(it) || stranger.availableSessionCommands.contains(it) })
+        assertTrue(connected(context.packageName, trusted = true).availableSessionCommands.commands.containsAll(QueueCommands.all))
     }
 
     @Test
