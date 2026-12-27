@@ -1,7 +1,16 @@
+> [!IMPORTANT]
+> **This project is completely AI generated.** AI agents wrote all of its code, tests and documents,
+> following a person's instructions. Keep that in mind before you rely on it or learn from it.
+
+<img src="docs/icon.svg" width="140" align="right" alt="PBM's icon: a round pink creature with cat ears, wearing headphones">
+
 # PBM
 
 A music player for the songs on your Android phone. Pick a folder and play it: no account, no
 ads, and no permission to use the internet.
+
+Its design takes ideas from Spotify, YouTube Music, Booming Music, RiPlay and
+[other apps](#design-references).
 
 <p>
 <img src="docs/screenshots/library.png" width="200" alt="Songs">
@@ -76,9 +85,26 @@ More about [builds, versions and releases](docs/releasing.md).
 [AGENTS.md](AGENTS.md) explains how the code is built up, its rules and its tests, for people as
 much as for coding agents.
 
-## Thanks
+## Design references
 
-Ideas, no code, came from Booming Music, Retro Music Player, RiPlay, Vinylage, Spotify, YouTube
-Music, SoundCloud and Apple's Cover Flow. PBM is built with
+PBM's design borrows from other music apps. Only the ideas: no code or artwork of theirs is in it, and
+none of them has anything to do with this project.
+
+| App | What PBM took from it |
+| --- | --- |
+| **Spotify** | The floating mini player, the layout of Now Playing, the crossfade settings, and that Previous goes back to what you heard |
+| **YouTube Music** | The shuffle and play buttons above a list, the background in the cover's color, and player and queue side by side on unfolded phones |
+| **YouTube** | The player split at the fold when a phone stands half open |
+| **Booming Music** | Material You colors, and different styles for the player |
+| **Retro Music Player** | More of those styles: squiggly and waveform seek bars, the carousel |
+| **RiPlay** | The overall look, as one of the first references |
+| **Vinylage** | The turntable, with a tonearm that follows the song |
+| **SoundCloud** | The waveform as a seek bar |
+| **Apple's Cover Flow** | The skip animation of the same name |
+
+The wavy and changing cover shapes follow Google's Material 3 Expressive.
+
+## Built with
+
 [Jetpack Compose](https://developer.android.com/compose),
 [Media3](https://developer.android.com/media/media3) and [Coil](https://coil-kt.github.io/coil/).
