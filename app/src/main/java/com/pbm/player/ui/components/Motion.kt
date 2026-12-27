@@ -41,6 +41,9 @@ const val MOTION_LONG = 400
 const val MOTION_MEDIUM = 300
 const val MOTION_SHORT = 150
 
+/** About how often the player reports its position. */
+private const val UPDATE_INTERVAL_MS = 500
+
 /**
  * Shrinks the element a little while [interactionSource] is pressed and springs it back, so
  * buttons answer the touch itself, not only the release. Pass the same interaction source to the
@@ -69,14 +72,14 @@ fun Modifier.pressScale(interactionSource: InteractionSource, pressedScale: Floa
  * drawing, so neither a new position nor the animation recomposes the caller.
  */
 @Composable
-fun rememberSmoothPosition(positionMs: () -> Long, updateIntervalMs: Int = 500): State<Float> {
+fun rememberSmoothPosition(positionMs: () -> Long): State<Float> {
     val currentPosition by rememberUpdatedState(positionMs)
     val position = remember { Animatable(Snapshot.withoutReadObservation { positionMs() }.toFloat()) }
     LaunchedEffect(position) {
         snapshotFlow { currentPosition() }.collectLatest { target ->
             val step = target - position.targetValue
-            if (step > 0 && step <= updateIntervalMs * 3) {
-                position.animateTo(target.toFloat(), tween(updateIntervalMs, easing = LinearEasing))
+            if (step > 0 && step <= UPDATE_INTERVAL_MS * 3) {
+                position.animateTo(target.toFloat(), tween(UPDATE_INTERVAL_MS, easing = LinearEasing))
             } else {
                 position.snapTo(target.toFloat())
             }
@@ -88,11 +91,11 @@ fun rememberSmoothPosition(positionMs: () -> Long, updateIntervalMs: Int = 500):
 /**
  * Where playback is now, for decisions that must agree with the player (e.g. whether "previous"
  * restarts the song): the player's last report [positionMs] plus, while [isPlaying], the time
- * since it arrived, at most [updateIntervalMs] (the player reports about that often). Call the
+ * since it arrived, at most one update interval. Call the
  * returned function when the answer is needed; neither it nor a new report recomposes.
  */
 @Composable
-fun rememberLivePosition(positionMs: () -> Long, isPlaying: Boolean, updateIntervalMs: Int = 500): () -> Long {
+fun rememberLivePosition(positionMs: () -> Long, isPlaying: Boolean): () -> Long {
     val currentPosition by rememberUpdatedState(positionMs)
     val playing by rememberUpdatedState(isPlaying)
     val report = remember {
@@ -105,12 +108,12 @@ fun rememberLivePosition(positionMs: () -> Long, isPlaying: Boolean, updateInter
             report.receivedAt = SystemClock.elapsedRealtime()
         }
     }
-    return remember(report, updateIntervalMs) {
+    return remember(report) {
         {
             if (!report.isPlaying) {
                 report.positionMs
             } else {
-                report.positionMs + (SystemClock.elapsedRealtime() - report.receivedAt).coerceIn(0L, updateIntervalMs.toLong())
+                report.positionMs + (SystemClock.elapsedRealtime() - report.receivedAt).coerceIn(0L, UPDATE_INTERVAL_MS.toLong())
             }
         }
     }

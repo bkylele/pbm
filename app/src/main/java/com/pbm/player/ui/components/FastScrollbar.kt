@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -68,7 +69,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -125,65 +125,135 @@ fun rememberFastScrollTarget(state: LazyListState): FastScrollTarget = remember(
 fun rememberFastScrollTarget(state: LazyGridState): FastScrollTarget = remember(state) { LazyGridTarget(state) }
 
 /**
- * Shared item-unit mapping for lazy lists and grids: the scrollable range is `total - visible`
- * items, and a fraction becomes an item index plus a pixel offset into that item (the fractional
- * part times the average visible item size), so dragging scrolls smoothly instead of item by item.
- * For a grid this counts items, not rows, which is only an approximation but monotonic and cheap.
+ * Shared mapping for lazy lists and grids, counted in lines (a list's items, a grid's rows): the
+ * scrollable range is all lines minus those that fit, and a fraction becomes a line plus a pixel
+ * offset into it (the fractional part times that line's size), so dragging scrolls smoothly instead
+ * of line by line.
  */
 private abstract class LazyTarget : FastScrollTarget {
-    abstract val visibleItemCount: Int
-    abstract val averageItemSize: Float
+    abstract val lineCount: Int
+    abstract val visibleLineCount: Float
+    abstract val firstVisibleLine: Int
+    abstract val firstVisibleLineSize: Float
     abstract val firstVisibleOffset: Int
-    abstract suspend fun scrollToItem(index: Int, offset: Int)
 
-    private val range get() = totalItems - visibleItemCount
+    /** Scrolls so that [part] (0..1) of [line] is above the viewport. */
+    abstract suspend fun scrollToLine(line: Int, part: Float)
+    abstract suspend fun scrollToLastItem()
+
+    private val range get() = lineCount - visibleLineCount
 
     override val scrollFraction: Float
         get() {
-            val size = averageItemSize
+            val range = range
+            val size = firstVisibleLineSize
             if (range <= 0 || size <= 0f) return 0f
-            return ((firstVisibleItem + firstVisibleOffset / size) / range).coerceIn(0f, 1f)
+            return ((firstVisibleLine + firstVisibleOffset / size) / range).coerceIn(0f, 1f)
         }
 
     override suspend fun scrollToFraction(fraction: Float) {
         if (totalItems == 0) return
+        val range = range
         if (fraction >= SNAP_TO_END || range <= 0) {
-            scrollToItem(totalItems - 1, 0)
+            scrollToLastItem()
             return
         }
         val position = fraction.coerceAtLeast(0f) * range
-        val index = floor(position).toInt()
-        scrollToItem(index, ((position - index) * averageItemSize).roundToInt())
+        val line = floor(position).toInt()
+        scrollToLine(line, position - line)
     }
 }
 
+/** A list's lines are its items. How many fit is taken to be how many are visible, of their average size. */
 private class LazyListTarget(private val state: LazyListState) : LazyTarget() {
     override val totalItems get() = state.layoutInfo.totalItemsCount
     override val firstVisibleItem get() = state.firstVisibleItemIndex
     override val firstVisibleOffset get() = state.firstVisibleItemScrollOffset
-    override val visibleItemCount get() = state.layoutInfo.visibleItemsInfo.size
-    override val averageItemSize: Float
+    override val lineCount get() = totalItems
+    override val visibleLineCount get() = state.layoutInfo.visibleItemsInfo.size.toFloat()
+    override val firstVisibleLine get() = firstVisibleItem
+    override val firstVisibleLineSize: Float
         get() = state.layoutInfo.visibleItemsInfo.map { it.size }.average().toFloat().takeUnless { it.isNaN() } ?: 0f
     override val canScroll get() = state.canScrollForward || state.canScrollBackward
     override val isScrollInProgress get() = state.isScrollInProgress
-    override suspend fun scrollToItem(index: Int, offset: Int) = state.scrollToItem(index, offset)
+    override suspend fun scrollToLine(line: Int, part: Float) = state.scrollToItem(line, (part * firstVisibleLineSize).roundToInt())
+    override suspend fun scrollToLastItem() = state.scrollToItem(totalItems - 1)
 }
 
+/**
+ * A grid's lines are its rows. It may start with headers that each take a whole line, of their own
+ * height; all other items take one cell and are about equally large.
+ */
 private class LazyGridTarget(private val state: LazyGridState) : LazyTarget() {
     override val totalItems get() = state.layoutInfo.totalItemsCount
     override val firstVisibleItem get() = state.firstVisibleItemIndex
     override val firstVisibleOffset get() = state.firstVisibleItemScrollOffset
-    override val visibleItemCount get() = state.layoutInfo.visibleItemsInfo.size
-    override val averageItemSize: Float
-        get() {
-            val vertical = state.layoutInfo.orientation == Orientation.Vertical
-            return state.layoutInfo.visibleItemsInfo
-                .map { if (vertical) it.size.height else it.size.width }
-                .average().toFloat().takeUnless { it.isNaN() } ?: 0f
-        }
     override val canScroll get() = state.canScrollForward || state.canScrollBackward
     override val isScrollInProgress get() = state.isScrollInProgress
-    override suspend fun scrollToItem(index: Int, offset: Int) = state.scrollToItem(index, offset)
+
+    private val vertical get() = state.layoutInfo.orientation == Orientation.Vertical
+    private val columns get() = state.layoutInfo.maxSpan.coerceAtLeast(1)
+    private fun sizeOf(item: LazyGridItemInfo) = if (vertical) item.size.height else item.size.width
+
+    /** How many headers there are, told by where the last visible item sits. */
+    private val headers: Int
+        get() {
+            val item = state.layoutInfo.visibleItemsInfo.lastOrNull() ?: return 0
+            val columns = columns
+            if (columns == 1) return 0
+            val line = if (vertical) item.row else item.column
+            val cell = if (vertical) item.column else item.row
+            return ((columns * line - (item.index - cell)) / (columns - 1)).coerceAtLeast(0)
+        }
+
+    private fun lineOf(index: Int): Int {
+        val headers = headers
+        return if (index < headers) index else headers + (index - headers) / columns
+    }
+
+    private fun firstItemOf(line: Int): Int {
+        val headers = headers
+        return if (line < headers) line else headers + (line - headers) * columns
+    }
+
+    /** The size of a line of cells, with the space to the next one. */
+    private val cellLineSize: Float
+        get() {
+            val headers = headers
+            val size = state.layoutInfo.visibleItemsInfo.filter { it.index >= headers }.map(::sizeOf).average().toFloat()
+            return if (size.isNaN()) 0f else size + state.layoutInfo.mainAxisItemSpacing
+        }
+
+    override val lineCount get() = if (totalItems == 0) 0 else lineOf(totalItems - 1) + 1
+
+    // From the room there is rather than from the lines that show, whose number changes while scrolling.
+    override val visibleLineCount: Float
+        get() {
+            val info = state.layoutInfo
+            val size = cellLineSize
+            val viewport = if (vertical) info.viewportSize.height else info.viewportSize.width
+            return if (size > 0f) (viewport - info.beforeContentPadding - info.afterContentPadding) / size else 0f
+        }
+
+    override val firstVisibleLine get() = lineOf(firstVisibleItem)
+
+    override val firstVisibleLineSize: Float
+        get() = if (firstVisibleItem >= headers) {
+            cellLineSize
+        } else {
+            val header = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == firstVisibleItem }
+            header?.let { sizeOf(it) + state.layoutInfo.mainAxisItemSpacing }?.toFloat() ?: 0f
+        }
+
+    override suspend fun scrollToLine(line: Int, part: Float) {
+        val index = firstItemOf(line)
+        // A header's size is known once it is on screen.
+        if (index < headers) state.scrollToItem(index)
+        val size = if (index < headers) firstVisibleLineSize else cellLineSize
+        state.scrollToItem(index, (part * size).roundToInt())
+    }
+
+    override suspend fun scrollToLastItem() = state.scrollToItem(totalItems - 1)
 }
 
 /**
@@ -210,7 +280,6 @@ fun FastScrollbar(
     contentPadding: PaddingValues = PaddingValues(),
     /** Label of the item at [index] for the bubble, or null for none (e.g. a header). */
     sectionLabel: (index: Int) -> String? = { null },
-    stripWidth: Dp = 24.dp,
     showIdleThumb: Boolean = false,
     /** False shows [content] alone and leaves every touch to it (e.g. while an alphabet index is shown). */
     enabled: Boolean = true,
@@ -226,8 +295,8 @@ fun FastScrollbar(
     // On the parent of both the list and the bar rather than on the strip: a sibling drawn over
     // the list would end hit testing there and keep every touch in the strip from the list.
     val gestures = if (shown) {
-        Modifier.pointerInput(target, drag, contentPadding, stripWidth, layoutDirection, showIdleThumb) {
-            detectFastScroll(target, drag, contentPadding, stripWidth, layoutDirection, showIdleThumb)
+        Modifier.pointerInput(target, drag, contentPadding, layoutDirection, showIdleThumb) {
+            detectFastScroll(target, drag, contentPadding, layoutDirection, showIdleThumb)
         }
     } else {
         Modifier
@@ -235,7 +304,7 @@ fun FastScrollbar(
     Box(modifier.then(gestures)) {
         content()
         if (shown) {
-            FastScrollOverlay(target, drag, contentPadding, sectionLabel, stripWidth, showIdleThumb, Modifier.matchParentSize())
+            FastScrollOverlay(target, drag, contentPadding, sectionLabel, showIdleThumb, Modifier.matchParentSize())
         }
     }
 }
@@ -271,13 +340,12 @@ private suspend fun PointerInputScope.detectFastScroll(
     target: FastScrollTarget,
     drag: FastScrollDrag,
     padding: PaddingValues,
-    stripWidth: Dp,
     layoutDirection: LayoutDirection,
     showIdleThumb: Boolean,
 ) {
     val slop = viewConfiguration.touchSlop
     val precisionPx = PRECISION_DISTANCE.toPx()
-    val stripPx = stripWidth.toPx()
+    val stripPx = STRIP_WIDTH.toPx()
     val thumbPx = THUMB_HEIGHT.toPx()
     val thumbSlop = THUMB_TOUCH_SLOP.toPx()
     val top = padding.calculateTopPadding().toPx()
@@ -358,7 +426,6 @@ private fun FastScrollOverlay(
     drag: FastScrollDrag,
     contentPadding: PaddingValues,
     sectionLabel: (index: Int) -> String?,
-    stripWidth: Dp,
     showIdleThumb: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -443,7 +510,7 @@ private fun FastScrollOverlay(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
-                .width(stripWidth)
+                .width(STRIP_WIDTH)
                 .testTag(FAST_SCROLL_STRIP_TAG)
                 .onSizeChanged { trackHeight = it.height },
         )
@@ -583,6 +650,7 @@ private object TeardropShape : Shape {
 }
 
 private const val HIDE_DELAY_MS = 1500L
+private val STRIP_WIDTH = 24.dp
 private val PRECISION_DISTANCE = 64.dp
 private val THUMB_HEIGHT = 40.dp
 

@@ -4,6 +4,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -363,4 +366,63 @@ class FastScrollbarTest {
         compose.waitForIdle()
         assertEquals(599, gridState.layoutInfo.visibleItemsInfo.last().index)
     }
+
+    /** Like the Albums tab: a header across all columns, then cells of equal height. */
+    private fun assertGridScrollsSteadily(columns: Int) {
+        lateinit var target: FastScrollTarget
+        compose.setContent {
+            MaterialTheme {
+                gridState = rememberLazyGridState()
+                target = rememberFastScrollTarget(gridState)
+                LazyVerticalGrid(
+                    GridCells.Fixed(columns),
+                    Modifier.fillMaxSize(),
+                    state = gridState,
+                    contentPadding = PaddingValues(bottom = 64.dp),
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Text("Header", Modifier.height(48.dp)) }
+                    items((0 until 120).toList()) { Text("Cell $it", Modifier.height(200.dp)) }
+                }
+            }
+        }
+        val header = with(compose.density) { 48.dp.roundToPx() }
+        val row = with(compose.density) { 200.dp.roundToPx() }
+        val rows = (120 + columns - 1) / columns
+        val furthest = header + rows * row +
+            with(compose.density) { 64.dp.roundToPx() } - compose.runOnIdle { gridState.layoutInfo.viewportSize.height }
+        fun scrolled(): Int {
+            val index = gridState.firstVisibleItemIndex
+            val offset = gridState.firstVisibleItemScrollOffset
+            return if (index == 0) offset else header + (index - 1) / columns * row + offset
+        }
+        fun scrollTo(fraction: Float) = compose.runOnIdle {
+            runBlocking { target.scrollToFraction(fraction) }
+            scrolled()
+        }
+
+        val steps = 2000
+        // A line's worth more than the whole way is allowed for, since the header is shorter than a row.
+        val largest = (furthest + row) / steps + 2
+        var before = 0
+        for (step in 0..(steps * 0.99f).toInt()) {
+            val fraction = step.toFloat() / steps
+            val now = scrollTo(fraction)
+            assertTrue("$columns columns at $fraction: from $before to $now", now - before in 0..largest)
+            // The thumb is drawn where the finger is.
+            assertEquals("$columns columns", fraction, compose.runOnIdle { target.scrollFraction }, 0.01f)
+            before = now
+        }
+        scrollTo(1f)
+        assertEquals(furthest, compose.runOnIdle { scrolled() })
+        assertEquals(1f, compose.runOnIdle { target.scrollFraction }, 0.001f)
+        // Coming from far away lands in the header just as well.
+        val nearTop = scrollTo(0.001f)
+        assertTrue("$nearTop", nearTop in 1..largest)
+    }
+
+    @Test
+    fun aGridWithTwoColumnsScrollsSteadily() = assertGridScrollsSteadily(2)
+
+    @Test
+    fun aGridWithThreeColumnsScrollsSteadily() = assertGridScrollsSteadily(3)
 }
