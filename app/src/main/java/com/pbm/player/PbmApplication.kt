@@ -14,6 +14,7 @@ import com.pbm.player.playback.PlaybackPreloadCache
 import com.pbm.player.playback.TagLyrics
 import com.pbm.player.playback.browse.Browsing
 import com.pbm.player.ui.components.artworkImageLoader
+import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.widget.PlayerWidgets
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  */
 class PbmApplication : Application(), SingletonImageLoader.Factory {
     internal val crashLog by lazy { CrashLog(this) }
+    /** The settings, shared by the screens, the playback service, backups and cars. */
+    internal val settings by lazy { SettingsPreferences(this) }
     internal val playbackCache by lazy { PlaybackPreloadCache(this) }
     internal val playbackHistory = PlaybackHistory()
     /** Songs the playback service had to skip, for the app to mention. */

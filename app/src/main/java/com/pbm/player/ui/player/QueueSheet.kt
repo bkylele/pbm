@@ -84,7 +84,6 @@ import com.pbm.player.playback.QueueSection
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.library.SwipeableTrackRow
 import com.pbm.player.ui.library.rememberIdSelection
-import com.pbm.player.ui.library.swipeAccessibilityActions
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -492,7 +491,9 @@ fun QueueSheet(
                             onSwipe = { swipe(entry, it) },
                             suppressSwipe = selecting,
                             accessibilityActions = if (selecting) emptyList() else {
-                                swipeAccessibilityActions(gestures.queueSwipeLeft, gestures.queueSwipeRight) { swipe(entry, it) }
+                                gestureAccessibilityActions(GesturePlace.QueueRow, gestures.queueSwipeLeft, gestures.queueSwipeRight) {
+                                    swipe(entry, it)
+                                }
                             },
                         )
                     }

@@ -30,7 +30,7 @@ import org.json.JSONObject
  * [VERSION] is the same) newer versions of PBM work too.
  */
 internal class Backup(private val settings: SettingsPreferences, private val library: LibraryPreferences) {
-    constructor(context: Context) : this(SettingsPreferences(context), LibraryPreferences(context))
+    constructor(context: Context) : this((context.applicationContext as PbmApplication).settings, LibraryPreferences(context))
 
     fun toJson(favorites: List<Favorite>): JSONObject = JSONObject()
         .put(KEY_APP, APP)

@@ -76,6 +76,9 @@ import com.pbm.player.ui.player.style.PlayerStyle
 import com.pbm.player.ui.player.style.SeekBarStyle
 import com.pbm.player.ui.player.style.SkipAnimation
 import com.pbm.player.ui.settings.SettingsPreferences
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
+import com.pbm.player.ui.settings.Backup
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.time.Duration
@@ -186,6 +189,41 @@ class AppFlowTest {
             compose.onNodeWithText("Playback").performClick()
             compose.onNodeWithText("Relative seeking").assertIsOn()
             assertEquals(SortOrder(SongSortKey.Title, reversed = true), LibraryPreferences(app).songSort)
+        }
+    }
+
+    /** Restoring writes the settings first and then waits for the library, and the screen is usable meanwhile. */
+    @Test
+    fun aSwitchToggledAfterARestoreWroteTheSettingsKeepsThem() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("Playback").performClick()
+            Backup(app).restore("""{"app": "PBM", "version": 1, "settings": {"relative_seeking": true}}""")
+            compose.onNodeWithText("Keep playing after closing the app").performClick()
+            compose.waitForIdle()
+            assertTrue(SettingsPreferences(app).read().run { relativeSeeking && keepPlayingWhenClosed })
+            compose.onNodeWithText("Relative seeking").assertIsOn()
+        }
+    }
+
+    @Test
+    fun theMiniPlayersSwipesOpenTheSongsAlbumAndArtist() {
+        tag("music/Alpha.mp3", "Alpha", "Amy", "Gold", track = 1)
+        tag("music/Beta.flac", "Beta", "Amy", "Silver", track = 1)
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString("mini_swipe_up", PlayerGestureAction.ShowAlbum.name)
+            .putString("mini_swipe_left", PlayerGestureAction.ShowArtist.name).commit()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            compose.onNodeWithText("Beta").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodes(hasContentDescription("Album artwork")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(MINI_PLAYER_TAG).performTouchInput { swipeUp() }
+            waitForText(app.getString(R.string.album_add_to_queue))
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForText("2 songs")
+            compose.onNodeWithTag(MINI_PLAYER_TAG).performTouchInput { swipeLeft() }
+            waitForText(app.getString(R.string.artist_queue_artist))
         }
     }
 

@@ -1,6 +1,5 @@
 package com.pbm.player.playback
 
-import android.content.Context
 import android.os.Bundle
 import android.os.Process
 import androidx.annotation.OptIn
@@ -18,10 +17,9 @@ import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.pbm.player.PbmApplication
 import com.pbm.player.playback.browse.ArtworkProvider
 import com.pbm.player.playback.browse.BrowseTree
-import com.pbm.player.playback.browse.Browsing
-import com.pbm.player.ui.settings.SettingsPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -37,18 +35,15 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(UnstableApi::class)
 internal class SessionCallback(
-    private val context: Context,
+    private val app: PbmApplication,
     /** Of the main thread, where the session and its player live. */
     private val scope: CoroutineScope,
-    private val browsing: Browsing,
     private val queue: ManualQueue,
-    /** Hears the name of the list a car started, for the queue's header. */
-    private val onPlayFrom: (name: String?) -> Unit,
 ) : MediaLibrarySession.Callback {
 
     /** Tells whoever looks at the library when it changes. */
     fun follow(session: MediaLibrarySession) = scope.launch {
-        combine(browsing.library.state, browsing.favorites.state) { library, favorites -> library to favorites }.drop(1).collect {
+        combine(app.library.state, app.favorites.state) { library, favorites -> library to favorites }.drop(1).collect {
             for (tab in BrowseTree.TABS) session.notifyChildrenChanged(tab, Int.MAX_VALUE, null)
         }
     }
@@ -106,7 +101,7 @@ internal class SessionCallback(
     /** Starts an entry of the library, or something said to an assistant, like the app starts its lists. */
     private suspend fun startPicked(picked: MediaItem, player: Player): MediaItemsWithStartPosition {
         val (request, items) = withContext(Dispatchers.Default) {
-            val tree = browsing.tree()
+            val tree = app.browsing.tree()
             val search = picked.requestMetadata.searchQuery
             val request = if (search != null || picked.mediaId.isEmpty()) {
                 tree.playRequestFor(search, picked.requestMetadata.extras)
@@ -116,14 +111,14 @@ internal class SessionCallback(
             request ?: throw UnsupportedOperationException("Nothing to play for ${picked.mediaId.ifEmpty { "a search" }}")
             request to request.tracks.map { it.toMediaItem() }
         }
-        onPlayFrom(request.name)
+        app.playbackContextName.value = request.name
         request.shuffle?.let { player.shuffleModeEnabled = it }
         val shuffles = request.shuffle == true
         return queue.startFrom(
             items,
             startIndex = if (shuffles) items.indices.random() else request.startIndex,
             startPositionMs = 0L,
-            clearQueue = shuffles && SettingsPreferences(context).read().clearQueueOnShufflePlay,
+            clearQueue = shuffles && app.settings.state.value.clearQueueOnShufflePlay,
         )
     }
 
@@ -132,15 +127,15 @@ internal class SessionCallback(
         browser: MediaSession.ControllerInfo,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<MediaItem>> {
-        if (browser.packageName != context.packageName) ArtworkProvider.allow(context, browser.packageName)
+        if (browser.packageName != app.packageName) ArtworkProvider.allow(app, browser.packageName)
         // At once: for Android's own browsers, which cars use, Media3 blocks the main thread until
         // the answer is there, so it must not wait for the library or for that thread.
-        return Futures.immediateFuture(LibraryResult.ofItem(BrowseTree.root(context), params))
+        return Futures.immediateFuture(LibraryResult.ofItem(BrowseTree.root(app), params))
     }
 
     override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String) =
         scope.future(Dispatchers.Default) {
-            browsing.tree().item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            app.browsing.tree().item(mediaId)?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
         }
 
     override fun onGetChildren(
@@ -151,7 +146,7 @@ internal class SessionCallback(
         pageSize: Int,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future(Dispatchers.Default) {
-        browsing.tree().children(parentId)?.let { LibraryResult.ofItemList(it.page(page, pageSize), params) }
+        app.browsing.tree().children(parentId)?.let { LibraryResult.ofItemList(it.page(page, pageSize), params) }
             ?: LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
     }
 
@@ -161,7 +156,7 @@ internal class SessionCallback(
         query: String,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<Void>> = scope.future {
-        val count = withContext(Dispatchers.Default) { browsing.tree().search(query).size }
+        val count = withContext(Dispatchers.Default) { app.browsing.tree().search(query).size }
         session.notifySearchResultChanged(browser, query, count, params)
         LibraryResult.ofVoid()
     }
@@ -174,7 +169,7 @@ internal class SessionCallback(
         pageSize: Int,
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future(Dispatchers.Default) {
-        LibraryResult.ofItemList(browsing.tree().search(query).page(page, pageSize), params)
+        LibraryResult.ofItemList(app.browsing.tree().search(query).page(page, pageSize), params)
     }
 
     private fun List<MediaItem>.page(page: Int, size: Int): List<MediaItem> {

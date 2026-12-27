@@ -89,6 +89,7 @@ class PlayerGesturesTest {
         override fun togglePlayPause() { calls += "playPause" }
         override fun skipToNext() { calls += "next" }
         override fun skipToPrevious() { calls += "previous" }
+        override fun seekBy(positionOffsetMs: Long) { calls += "seek $positionOffsetMs" }
         override fun toggleFavorite() { calls += "favorite" }
     }
 
@@ -419,9 +420,15 @@ class PlayerGesturesTest {
     }
 
     @Test
-    fun artworkGesturesSetToNoneAreNotOfferedToScreenReaders() {
-        val none = PlayerGestureAction.None
-        nowPlaying(PlayerGestures(artworkDoubleTap = none, artworkLongPress = none, artworkSwipeRight = PlayerGestureAction.Next))
+    fun screenReadersAreOnlyOfferedArtworkGesturesThatDoSomething() {
+        nowPlaying(
+            PlayerGestures(
+                artworkDoubleTap = PlayerGestureAction.None,
+                // From an older PBM's settings: it is open already.
+                artworkLongPress = PlayerGestureAction.OpenPlayer,
+                artworkSwipeRight = PlayerGestureAction.Next,
+            ),
+        )
         val labels = artwork.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
         assertEquals(listOf("Play / pause", "Next track"), labels)
     }
@@ -615,6 +622,77 @@ class PlayerGesturesTest {
         calls.clear()
         mini.gesture { swipeUp() }
         assertEquals(emptyList<String>(), calls.filter { it == "next" || it == "previous" })
+    }
+
+    private fun miniActions() = mini.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
+
+    @Test
+    fun screenReadersGetWhatTheMiniPlayersSwipesDoAndDismissing() {
+        miniPlayer()
+        assertEquals(listOf("Next track", "Previous track", "Open Now Playing", "Dismiss player"), miniActions())
+        mini.performCustomAccessibilityActionWithLabel("Previous track")
+        mini.performCustomAccessibilityActionWithLabel("Open Now Playing")
+        assertEquals(listOf("previous", "open"), calls)
+    }
+
+    @Test
+    fun screenReadersGetOnlyTheMiniSwipesThatAreOnAndCanAlwaysSkip() {
+        val none = PlayerGestureAction.None
+        miniPlayer(PlayerGestures(miniPlayerSwipeLeft = PlayerGestureAction.PlayPause, miniPlayerSwipeRight = PlayerGestureAction.PlayPause,
+            miniPlayerSwipeUp = none))
+        assertEquals(listOf("Play / pause", "Next track", "Dismiss player"), miniActions())
+        mini.performCustomAccessibilityActionWithLabel("Play / pause")
+        assertEquals(listOf("playPause"), calls)
+    }
+
+    private fun effect(action: PlayerGestureAction) = when (action) {
+        PlayerGestureAction.PlayPause -> "playPause"
+        PlayerGestureAction.Next -> "next"
+        PlayerGestureAction.Previous -> "previous"
+        PlayerGestureAction.ShowAlbum -> "album"
+        PlayerGestureAction.ShowArtist -> "artist"
+        PlayerGestureAction.OpenPlayer -> "open"
+        PlayerGestureAction.ClosePlayer -> "collapse"
+        PlayerGestureAction.SeekBackTenSeconds -> "seek -10000"
+        PlayerGestureAction.SeekForwardTenSeconds -> "seek 10000"
+        PlayerGestureAction.Favorite -> "favorite"
+        PlayerGestureAction.None, PlayerGestureAction.QueueBack, PlayerGestureAction.QueueFront -> error("not a player's: $action")
+    }
+
+    @Test
+    fun everyActionOfferedForTheMiniPlayerDoesSomethingThere() {
+        var gestures by mutableStateOf(PlayerGestures.Default)
+        compose.setContent {
+            PbmTheme {
+                MiniPlayer(state, actions, onClick = { calls += "open" }, gestures = gestures,
+                    onShowAlbum = { calls += "album" }, onShowArtist = { calls += "artist" })
+            }
+        }
+        for (action in GesturePlace.MiniPlayer.actions - PlayerGestureAction.None) {
+            gestures = PlayerGestures(miniPlayerSwipeUp = action)
+            compose.waitForIdle()
+            calls.clear()
+            mini.gesture { swipeUp() }
+            assertEquals(action.name, listOf(effect(action)), calls)
+        }
+    }
+
+    @Test
+    fun everyActionOfferedForNowPlayingDoesSomethingThere() {
+        var gestures by mutableStateOf(PlayerGestures.Default)
+        compose.setContent {
+            PbmTheme {
+                NowPlayingScreen(state, actions, onCollapse = { calls += "collapse" }, gestures = gestures,
+                    onShowAlbum = { calls += "album" }, onShowArtist = { calls += "artist" })
+            }
+        }
+        for (action in GesturePlace.NowPlaying.actions - PlayerGestureAction.None) {
+            gestures = PlayerGestures(artworkTap = action, artworkDoubleTap = PlayerGestureAction.None)
+            compose.waitForIdle()
+            calls.clear()
+            artwork.gesture { click() }
+            assertEquals(action.name, listOf(effect(action)), calls)
+        }
     }
 
     @Test

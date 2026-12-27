@@ -63,7 +63,7 @@ fun SoundSettingsScreen(value: SoundSettings, onChange: (SoundSettings) -> Unit,
         Column(Modifier.verticalScroll(rememberScrollState())) {
             CrossfadeSlider(value.crossfadeSeconds) { onChange(value.copy(crossfadeSeconds = it)) }
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            SettingText(stringResource(R.string.sound_leveling), stringResource(R.string.sound_leveling_summary))
+            TitleAndSummary(stringResource(R.string.sound_leveling), stringResource(R.string.sound_leveling_summary), HeadingPadding)
             Column(Modifier.selectableGroup()) {
                 VolumeLeveling.entries.forEach { option ->
                     LevelingRow(option, option == value.leveling) { onChange(value.copy(leveling = option)) }
@@ -80,23 +80,12 @@ fun SoundSettingsScreen(value: SoundSettings, onChange: (SoundSettings) -> Unit,
 }
 
 @Composable
-private fun SettingText(title: String, summary: String, trailing: String? = null) {
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) {
-        Row {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (trailing != null) Text(trailing, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
 private fun CrossfadeSlider(seconds: Int, onChange: (Int) -> Unit) {
     val title = stringResource(R.string.sound_crossfade)
     val state = if (seconds == 0) stringResource(R.string.sound_crossfade_off) else {
         pluralStringResource(R.plurals.sound_crossfade_seconds, seconds, seconds)
     }
-    SettingText(title, stringResource(R.string.sound_crossfade_summary), trailing = state)
+    TitleAndSummary(title, stringResource(R.string.sound_crossfade_summary), HeadingPadding, trailing = state)
     val slider = remember {
         SliderState(seconds.toFloat(), SoundSettings.MAX_CROSSFADE_SECONDS - 1, 0f..SoundSettings.MAX_CROSSFADE_SECONDS.toFloat())
     }
@@ -124,10 +113,10 @@ private fun LevelingRow(option: VolumeLeveling, selected: Boolean, onSelect: () 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected, onClick = null)
-        Column(Modifier.padding(start = 16.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
-            Text(stringResource(summary), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        TitleAndSummary(
+            stringResource(title), stringResource(summary), Modifier.padding(start = 16.dp),
+            titleStyle = MaterialTheme.typography.titleSmall,
+        )
     }
 }
 
@@ -245,6 +234,9 @@ private fun Band(hz: Int, gainDb: Float, enabled: Boolean, modifier: Modifier, o
         Text(name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
+
+/** Around the name of a group of controls, which follow close below it. */
+private val HeadingPadding = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)
 
 private val EqualizerPreset.label: Int
     get() = when (this) {

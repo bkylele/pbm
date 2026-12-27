@@ -53,10 +53,13 @@ private data class MiniFace(val id: String?, val model: Any?, val title: String?
  * little, then springs back), a swipe up opens Now Playing, and a swipe down dismisses playback.
  * A new song slides in from the side it was skipped towards, and the play/pause icon morphs.
  *
+ * Screen readers can't swipe the card: they are offered what the swipes do, and dismissing.
+ * Without the skip button they can always skip.
+ *
  * The progress line shows [positionMs] (by default [PlayerUiState.positionMs]); only drawing it
  * reads the position, so a position update doesn't recompose the card.
  *
- * Extension point: extra buttons in the Row, [gestures] for a user setting.
+ * Extension point: extra buttons in the Row.
  */
 @Composable
 fun MiniPlayer(
@@ -67,13 +70,22 @@ fun MiniPlayer(
     positionMs: () -> Long = { state.positionMs },
     gestures: PlayerGestures = PlayerGestures.Default,
     buttons: PlayerButtons = PlayerButtons.Default,
+    onShowAlbum: () -> Unit = {},
+    onShowArtist: () -> Unit = {},
 ) {
     val none = PlayerGestureAction.None
-    val nextLabel = stringResource(R.string.player_next)
     val dismissLabel = stringResource(R.string.player_dismiss)
-    val onAction = remember(actions, onClick) {
-        { action: PlayerGestureAction -> performPlayerGesture(action, actions, onOpenPlayer = onClick) }
+    val onAction = remember(actions, onClick, onShowAlbum, onShowArtist) {
+        { action: PlayerGestureAction ->
+            performPlayerGesture(action, actions, onOpenPlayer = onClick, onShowAlbum = onShowAlbum, onShowArtist = onShowArtist)
+        }
     }
+    val swipeActions = gestureAccessibilityActions(
+        GesturePlace.MiniPlayer,
+        gestures.miniPlayerSwipeLeft, gestures.miniPlayerSwipeRight, gestures.miniPlayerSwipeUp,
+        if (buttons.miniPlayerSkipNext) none else PlayerGestureAction.Next,
+        onAction = onAction,
+    )
     val horizontal = rememberDragOffset()
     val vertical = rememberDragOffset()
     Card(
@@ -83,13 +95,7 @@ fun MiniPlayer(
             .padding(horizontal = 8.dp)
             .testTag(MINI_PLAYER_TAG)
             .semantics {
-                // Without the skip button, screen readers still offer skipping as an action.
-                customActions = buildList {
-                    if (!buttons.miniPlayerSkipNext) {
-                        add(CustomAccessibilityAction(nextLabel) { actions.skipToNext(); true })
-                    }
-                    add(CustomAccessibilityAction(dismissLabel) { actions.dismissPlayback(); true })
-                }
+                customActions = swipeActions + CustomAccessibilityAction(dismissLabel) { actions.dismissPlayback(); true }
             }
             .horizontalSwipe(
                 offset = horizontal,

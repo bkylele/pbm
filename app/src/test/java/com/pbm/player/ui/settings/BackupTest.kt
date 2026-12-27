@@ -19,6 +19,7 @@ import com.pbm.player.data.realisticLibrary
 import com.pbm.player.playback.sound.EqualizerSettings
 import com.pbm.player.playback.sound.SoundSettings
 import com.pbm.player.playback.sound.VolumeLeveling
+import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.player.PlayerGestures
 import com.pbm.player.ui.player.style.CoverShape
@@ -60,8 +61,10 @@ class BackupTest {
             queueSwipeRight = PlayerGestureAction.QueueBack,
         ),
         appearance = AppearanceSettings(
-            true, true, true, true, true, false, false, false,
-            PlayerStyle(CoverShape.entries.last(), SkipAnimation.entries.last(), SeekBarStyle.entries.last(), PlayerBackground.entries.last()),
+            PlayerButtons.All.copy(nowPlayingFavorite = false), showArtwork = false, showTrackDetails = false,
+            playerStyle = PlayerStyle(
+                CoverShape.entries.last(), SkipAnimation.entries.last(), SeekBarStyle.entries.last(), PlayerBackground.entries.last(),
+            ),
         ),
         clearQueueOnShufflePlay = false, relativeSeeking = true, keepPlayingWhenClosed = true,
         sound = SoundSettings(7, VolumeLeveling.Album, EqualizerSettings(true, List(EqualizerSettings.BANDS_HZ.size) { it - 4.5f })),

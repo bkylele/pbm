@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
@@ -64,7 +63,9 @@ import com.pbm.player.ui.components.ListRow
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.components.formatDuration
 import com.pbm.player.ui.theme.PbmTheme
+import com.pbm.player.ui.player.GesturePlace
 import com.pbm.player.ui.player.PlayerGestureAction
+import com.pbm.player.ui.player.gestureAccessibilityActions
 import com.pbm.player.ui.player.flingVelocityPx
 import com.pbm.player.ui.player.label
 import com.pbm.player.ui.player.rememberDragOffset
@@ -118,7 +119,7 @@ fun TrackRow(
             selectionMode = selectionMode,
         ) { swipeModifier ->
             val swipeActions = if (onSwipe == null || selectionMode) emptyList() else {
-                swipeAccessibilityActions(swipeLeftAction, swipeRightAction, onSwipe)
+                gestureAccessibilityActions(GesturePlace.SongRow, swipeLeftAction, swipeRightAction, onAction = onSwipe)
             }
             ListRow(
                 title = track.title,
@@ -223,17 +224,6 @@ private fun MarksAndDuration(
         if (onFavoriteClick != null) FavoriteButton(isFavorite, onFavoriteClick, Modifier.offset(x = 12.dp), track.id, iconSize = 20.dp)
     }
 }
-
-/** What a row's swipes do, as screen-reader actions: screen readers can't swipe a row. */
-@Composable
-internal fun swipeAccessibilityActions(
-    swipeLeftAction: PlayerGestureAction,
-    swipeRightAction: PlayerGestureAction,
-    onSwipe: (PlayerGestureAction) -> Unit,
-): List<CustomAccessibilityAction> =
-    listOf(swipeLeftAction, swipeRightAction).filter { it != PlayerGestureAction.None }.distinct().map { action ->
-        CustomAccessibilityAction(action.label()) { onSwipe(action); true }
-    }
 
 @Composable
 internal fun SwipeableTrackRow(

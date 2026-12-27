@@ -88,9 +88,7 @@ import com.pbm.player.ui.library.body
 import com.pbm.player.ui.player.MINI_PLAYER_HEIGHT
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
-import com.pbm.player.ui.player.PlayerButtons
 import com.pbm.player.ui.player.PlayerGestureAction
-import com.pbm.player.ui.player.PlayerGestures
 import com.pbm.player.ui.player.QueueSheet
 import com.pbm.player.ui.player.isSplitPlayerWindow
 import com.pbm.player.ui.player.message
@@ -107,9 +105,7 @@ import com.pbm.player.ui.settings.GeneralSettingsScreen
 import com.pbm.player.ui.settings.GestureSettingsScreen
 import com.pbm.player.ui.settings.PlaybackSettingsScreen
 import com.pbm.player.ui.settings.PlayerStyleSettingsScreen
-import com.pbm.player.ui.settings.SettingsPreferences
 import com.pbm.player.ui.settings.SettingsScreen
-import com.pbm.player.ui.settings.SettingsState
 import com.pbm.player.ui.settings.SoundSettingsScreen
 import com.pbm.player.ui.settings.previewCovers
 import kotlinx.coroutines.delay
@@ -161,21 +157,17 @@ fun MusicApp(
     crashReportsViewModel: CrashReportsViewModel = viewModel(factory = CrashReportsViewModel.Factory),
     backupViewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory),
     navController: NavHostController = rememberNavController(),
-    /** What swipes and taps on the player do. Extension point: a settings screen supplies these. */
-    playerGestures: PlayerGestures? = null,
-    /** Optional player buttons (hidden by default; the gestures do their jobs). */
-    playerButtons: PlayerButtons? = null,
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val settingsPreferences = remember(context) { SettingsPreferences(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val songsContextName = stringResource(R.string.library_tab_songs)
     val albumsContextName = stringResource(R.string.library_tab_albums)
     val favoritesContextName = stringResource(R.string.library_tab_favorites)
-    var settings by remember { mutableStateOf(settingsPreferences.read()) }
+    val settingsStore = (context.applicationContext as PbmApplication).settings
+    val settings by settingsStore.state.collectAsStateWithLifecycle()
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val libraryState = libraryViewModel.state.collectAsStateWithLifecycle()
     // What the app shell and the album and artist pages need from the library state; they change
@@ -184,12 +176,6 @@ fun MusicApp(
     val musicLibrary by remember { derivedStateOf { libraryState.value.library } }
     val favoriteSongs by remember { derivedStateOf { libraryState.value.favoriteSongs } }
     val libraryLoading by remember { derivedStateOf { libraryState.value.run { isLoading || library.tracks.isEmpty() } } }
-    val activeGestures by remember(playerGestures) { derivedStateOf { playerGestures ?: settings.gestures } }
-    val activeButtons by remember(playerButtons) { derivedStateOf { playerButtons ?: settings.appearance.toPlayerButtons() } }
-    val updateSettings: (SettingsState) -> Unit = { value ->
-        settings = value
-        settingsPreferences.write(value)
-    }
     // Read the player state only where it is shown, and derive the rest, so the library doesn't
     // recompose on every player change.
     val playerState = playerViewModel.state.collectAsStateWithLifecycle()
@@ -253,10 +239,7 @@ fun MusicApp(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             backupViewModel.result.filterNotNull().collect { result ->
                 backupViewModel.handled(result)
-                if (result is Backup.Restored) {
-                    settings = settingsPreferences.read()
-                    libraryViewModel.reloadSorting()
-                }
+                if (result is Backup.Restored) libraryViewModel.reloadSorting()
                 snackbarHostState.showNow(result.message(resources))
             }
         }
@@ -298,8 +281,8 @@ fun MusicApp(
             openPlayer = openNowPlaying, openAlbum = openAlbum, openArtist = openArtist,
         )
     }
-    val trackActions by remember(songActions, playerGestures) {
-        derivedStateOf { songActions.trackActions(activeGestures.listSwipeLeft, activeGestures.listSwipeRight) }
+    val trackActions by remember(songActions) {
+        derivedStateOf { settings.gestures.run { songActions.trackActions(listSwipeLeft, listSwipeRight) } }
     }
     // An album or artist page plays its songs under the page's name, and queues them all.
     val pagePlayback: (contextName: String?, tracks: List<Track>, queuedMessage: Int) -> PagePlayback =
@@ -348,13 +331,13 @@ fun MusicApp(
         )
     }
     val queue: @Composable (Boolean) -> Unit = { embedded ->
-        QueueSheet(playerState.value, playerViewModel, activeGestures, embedded, queueGesture) {
+        QueueSheet(playerState.value, playerViewModel, settings.gestures, embedded, queueGesture) {
             queueOpen = false
         }
     }
     val queuePane: @Composable (@Composable RowScope.() -> Unit) -> Unit = { headerActions ->
         QueueSheet(
-            playerState.value, playerViewModel, activeGestures, embedded = true, queueGesture,
+            playerState.value, playerViewModel, settings.gestures, embedded = true, queueGesture,
             containerColor = Color.Transparent, headerActions = headerActions, onDismiss = null,
         )
     }
@@ -482,8 +465,8 @@ fun MusicApp(
                     positionMs = { playerPosition.value },
                     actions = playerViewModel,
                     onCollapse = { closePage(entry) },
-                    gestures = activeGestures,
-                    buttons = activeButtons,
+                    gestures = settings.gestures,
+                    buttons = settings.appearance.buttons,
                     showArtwork = settings.appearance.showArtwork,
                     showTrackDetails = settings.appearance.showTrackDetails,
                     relativeSeeking = settings.relativeSeeking,
@@ -527,11 +510,11 @@ fun MusicApp(
                 )
             }
             page(Routes.PLAYBACK_SETTINGS) { entry ->
-                PlaybackSettingsScreen(settings, updateSettings, { closePage(entry) })
+                PlaybackSettingsScreen(settings, settingsStore::update, { closePage(entry) })
             }
             page(Routes.SOUND_SETTINGS) { entry ->
                 SoundSettingsScreen(
-                    settings.sound, { updateSettings(settings.copy(sound = it)) },
+                    settings.sound, { sound -> settingsStore.update { it.copy(sound = sound) } },
                     onEqualizer = { open(Routes.EQUALIZER) },
                     onBack = { closePage(entry) },
                 )
@@ -541,14 +524,14 @@ fun MusicApp(
                 val opener = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
                 EqualizerScreen(
                     settings.sound.equalizer,
-                    { updateSettings(settings.copy(sound = settings.sound.copy(equalizer = it))) },
+                    { equalizer -> settingsStore.update { it.copy(sound = it.sound.copy(equalizer = equalizer)) } },
                     onBack = { closePage(entry) },
                     onSystemEffects = panel?.let { { opener.launch(it) } },
                 )
             }
             page(Routes.APPEARANCE_SETTINGS) { entry ->
                 AppearanceSettingsScreen(
-                    settings.appearance, { updateSettings(settings.copy(appearance = it)) }, { closePage(entry) },
+                    settings.appearance, { appearance -> settingsStore.update { it.copy(appearance = appearance) } }, { closePage(entry) },
                     onPlayerStyle = { open(Routes.PLAYER_STYLE_SETTINGS) },
                 )
             }
@@ -556,14 +539,14 @@ fun MusicApp(
                 val library by remember { derivedStateOf { libraryState.value.library } }
                 PlayerStyleSettingsScreen(
                     style = settings.appearance.playerStyle,
-                    onChange = { updateSettings(settings.copy(appearance = settings.appearance.copy(playerStyle = it))) },
+                    onChange = { style -> settingsStore.update { it.copy(appearance = it.appearance.copy(playerStyle = style)) } },
                     onBack = { closePage(entry) },
                     // The preview shows the user's own covers: what is playing, then some albums.
                     samples = remember(library) { previewCovers(playerState.value, library) },
                 )
             }
             page(Routes.GESTURE_SETTINGS) { entry ->
-                GestureSettingsScreen(settings.gestures, { updateSettings(settings.copy(gestures = it)) }, { closePage(entry) })
+                GestureSettingsScreen(settings.gestures, { gestures -> settingsStore.update { it.copy(gestures = gestures) } }, { closePage(entry) })
             }
         }
         if (showMiniPlayer) {
@@ -584,8 +567,12 @@ fun MusicApp(
                         positionMs = { playerPosition.value },
                         actions = playerViewModel,
                         onClick = openNowPlaying,
-                        gestures = activeGestures,
-                        buttons = activeButtons,
+                        gestures = settings.gestures,
+                        buttons = settings.appearance.buttons,
+                        onShowAlbum = {
+                            playerState.value.currentTrackId?.let(libraryState.value.library::albumOf)?.let(openAlbum)
+                        },
+                        onShowArtist = { libraryState.value.library.artistNamed(playerState.value.artist)?.let(openArtist) },
                         modifier = Modifier.padding(bottom = MiniPlayerSpacing),
                     )
                 }

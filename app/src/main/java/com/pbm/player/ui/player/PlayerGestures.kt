@@ -21,6 +21,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.dp
 import com.pbm.player.R
 import com.pbm.player.playback.PlayerActions
@@ -37,27 +38,58 @@ enum class PlayerGestureAction {
 
 /** The action's name, as the gesture settings list it and screen readers offer it. */
 @Composable
-internal fun PlayerGestureAction.label(): String = when (this) {
-    PlayerGestureAction.None -> "None"
-    PlayerGestureAction.PlayPause -> "Play / pause"
-    PlayerGestureAction.Next -> "Next track"
-    PlayerGestureAction.Previous -> "Previous track"
-    PlayerGestureAction.ShowAlbum -> "Open album"
-    PlayerGestureAction.ShowArtist -> "Open artist"
-    PlayerGestureAction.OpenPlayer -> "Open Now Playing"
-    PlayerGestureAction.ClosePlayer -> "Close Now Playing"
-    PlayerGestureAction.QueueBack -> "Add to end of queue"
-    PlayerGestureAction.QueueFront -> "Play next"
-    PlayerGestureAction.SeekBackTenSeconds -> stringResource(R.string.player_seek_back_ten_seconds)
-    PlayerGestureAction.SeekForwardTenSeconds -> stringResource(R.string.player_seek_forward_ten_seconds)
-    PlayerGestureAction.Favorite -> stringResource(R.string.favorite_toggle)
-}
+internal fun PlayerGestureAction.label(): String = stringResource(
+    when (this) {
+        PlayerGestureAction.None -> R.string.gesture_action_none
+        PlayerGestureAction.PlayPause -> R.string.gesture_action_play_pause
+        PlayerGestureAction.Next -> R.string.player_next
+        PlayerGestureAction.Previous -> R.string.player_previous
+        PlayerGestureAction.ShowAlbum -> R.string.gesture_action_show_album
+        PlayerGestureAction.ShowArtist -> R.string.gesture_action_show_artist
+        PlayerGestureAction.OpenPlayer -> R.string.gesture_action_open_player
+        PlayerGestureAction.ClosePlayer -> R.string.gesture_action_close_player
+        PlayerGestureAction.QueueBack -> R.string.queue_add_end
+        PlayerGestureAction.QueueFront -> R.string.queue_play_next
+        PlayerGestureAction.SeekBackTenSeconds -> R.string.player_seek_back_ten_seconds
+        PlayerGestureAction.SeekForwardTenSeconds -> R.string.player_seek_forward_ten_seconds
+        PlayerGestureAction.Favorite -> R.string.favorite_toggle
+    },
+)
 
 /**
- * What every gesture on the player screens does, as one plain value so it can later come from a
- * user setting (pass the stored value to the screens' `gestures` parameter).
+ * Where a gesture can be made. [actions] are those that do something there; the settings offer no
+ * others. An action saved before that still loads, and does what [performPlayerGesture] makes of it.
+ */
+internal enum class GesturePlace(vararg without: PlayerGestureAction) {
+    /** Now Playing and its artwork: the player is open already, and only rows can be queued. */
+    NowPlaying(PlayerGestureAction.OpenPlayer, PlayerGestureAction.QueueBack, PlayerGestureAction.QueueFront),
+    MiniPlayer(PlayerGestureAction.ClosePlayer, PlayerGestureAction.QueueBack, PlayerGestureAction.QueueFront),
+    /** Song rows are never on Now Playing. */
+    SongRow(PlayerGestureAction.ClosePlayer),
+    /** The queue covers Now Playing, so opening that closes the queue. */
+    QueueRow,
+    ;
+
+    val actions: List<PlayerGestureAction> = PlayerGestureAction.entries - without.toSet()
+}
+
+/** For screen readers, which can't make the gestures of a [place]: the [actions] set for them, by name. */
+@Composable
+internal fun gestureAccessibilityActions(
+    place: GesturePlace,
+    vararg actions: PlayerGestureAction,
+    onAction: (PlayerGestureAction) -> Unit,
+): List<CustomAccessibilityAction> =
+    actions.filter { it != PlayerGestureAction.None && it in place.actions }.distinct().map { action ->
+        CustomAccessibilityAction(action.label()) { onAction(action); true }
+    }
+
+/**
+ * What every gesture on the player screens, song rows and queue rows does. The user chooses in the
+ * gesture settings.
  *
- * Extension point: add a field per new gesture and handle it in the screen that detects it.
+ * Extension point: add a field per new gesture, list it in the settings' `GestureSettings`, and
+ * handle it in the screen that detects it.
  */
 data class PlayerGestures(
     val artworkTap: PlayerGestureAction = PlayerGestureAction.PlayPause,
@@ -232,7 +264,7 @@ internal fun Modifier.verticalSwipe(
                 } else {
                     offset.springBack()
                 }
-                if (commit) swipe?.invoke()
+                if (commit) swipe()
             },
         )
 }

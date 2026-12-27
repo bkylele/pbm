@@ -19,9 +19,12 @@ import com.pbm.player.playback.sound.CrossfadePlanner
 import com.pbm.player.playback.sound.SoundControls
 import com.pbm.player.playback.sound.SoundRenderersFactory
 import com.pbm.player.playback.sound.announceAudioSession
-import com.pbm.player.ui.settings.SettingsPreferences
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Owns the actual player. Running it in a [MediaLibraryService] gives background playback, the
@@ -47,7 +50,6 @@ class PlaybackService : MediaLibraryService() {
     private val app get() = application as PbmApplication
     private val scope = MainScope()
     private var mediaSession: MediaLibrarySession? = null
-    private var soundSettings: AutoCloseable? = null
     private var queueKeeper: QueueKeeper? = null
     @VisibleForTesting internal var manualQueue: ManualQueue? = null
         private set
@@ -57,8 +59,7 @@ class PlaybackService : MediaLibraryService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val preferences = SettingsPreferences(this)
-        val sound = SoundControls(preferences.read().sound).also { sound = it }
+        val sound = SoundControls(app.settings.state.value.sound).also { sound = it }
         val player = ExoPlayer.Builder(this, SoundRenderersFactory(this, sound))
             .setLoadControl(CrossfadeLoadControl(sound))
             .setMediaSourceFactory(DefaultMediaSourceFactory(app.playbackCache.playbackDataSource))
@@ -91,9 +92,11 @@ class PlaybackService : MediaLibraryService() {
         app.widgets.follow(player)
         val crossfadePlanner = CrossfadePlanner(player, sound)
         player.addListener(crossfadePlanner)
-        soundSettings = preferences.follow {
-            sound.settings = it.sound
-            crossfadePlanner.update()
+        scope.launch(Dispatchers.Main.immediate) {
+            app.settings.state.map { it.sound }.distinctUntilChanged().collect {
+                sound.settings = it
+                crossfadePlanner.update()
+            }
         }
 
         val openApp = PendingIntent.getActivity(
@@ -102,7 +105,7 @@ class PlaybackService : MediaLibraryService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val callback = SessionCallback(this, scope, app.browsing, manualQueue, onPlayFrom = { app.playbackContextName.value = it })
+        val callback = SessionCallback(app, scope, manualQueue)
         mediaSession = MediaLibrarySession.Builder(this, SteadyPlayer(player), callback)
             .setSessionActivity(openApp)
             .build()
@@ -121,7 +124,7 @@ class PlaybackService : MediaLibraryService() {
      */
     @OptIn(UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (SettingsPreferences(this).read().keepPlayingWhenClosed) {
+        if (app.settings.state.value.keepPlayingWhenClosed) {
             super.onTaskRemoved(rootIntent)
         } else {
             pauseAllPlayersAndStopSelf()
@@ -129,7 +132,6 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        soundSettings?.close()
         app.widgets.playerStopped()
         announceAudioSession(app.audioSessionId, isOpen = false)
         queueKeeper?.close()

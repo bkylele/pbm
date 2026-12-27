@@ -42,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -184,7 +183,11 @@ internal fun NowPlayingArtwork(
     val flingVelocityPx = flingVelocityPx()
     val livePosition = rememberLivePosition(positionMs, state.isPlaying)
     val artworkLabel = stringResource(R.string.player_artwork)
-    val gestureActions = artworkAccessibilityActions(gestures, onAction)
+    val gestureActions = gestures.run {
+        gestureAccessibilityActions(
+            GesturePlace.NowPlaying, artworkTap, artworkDoubleTap, artworkLongPress, artworkSwipeLeft, artworkSwipeRight, onAction = onAction,
+        )
+    }
     val currentPosition by rememberUpdatedState(positionMs)
     val duration by rememberUpdatedState(state.durationMs)
     val progress = remember { { if (duration > 0) currentPosition().toFloat() / duration else 0f } }
@@ -446,22 +449,6 @@ private fun TurntableArm(
             ),
     )
 }
-
-/** The artwork's gestures as screen-reader actions, each named after what it does. */
-@Composable
-private fun artworkAccessibilityActions(
-    gestures: PlayerGestures,
-    onAction: (PlayerGestureAction) -> Unit,
-): List<CustomAccessibilityAction> =
-    listOf(
-        gestures.artworkTap,
-        gestures.artworkDoubleTap,
-        gestures.artworkLongPress,
-        gestures.artworkSwipeLeft,
-        gestures.artworkSwipeRight,
-    ).filter { it != PlayerGestureAction.None }.distinct().map { action ->
-        CustomAccessibilityAction(action.label()) { onAction(action); true }
-    }
 
 private val BADGE_SIZE = 72.dp
 private const val ABOVE_COVERS = 10f

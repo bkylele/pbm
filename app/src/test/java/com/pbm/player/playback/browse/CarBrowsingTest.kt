@@ -266,7 +266,7 @@ class CarBrowsingTest {
             val uid = Process.myUid() + if (packageName == context.packageName) 0 else 1
             val controller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(packageName, 1, uid, 0, 0, trusted, Bundle.EMPTY, true)
             val session = service.get().onGetSession(controller)!!
-            val callback = SessionCallback(context, MainScope(), app.browsing, checkNotNull(service.get().manualQueue)) {}
+            val callback = SessionCallback(app, MainScope(), checkNotNull(service.get().manualQueue))
             val result = callback.onConnect(session, controller)
             // Media3 asks the second one when the first gives its default answer.
             return if (result.availableSessionCommands.commands.isEmpty() && trusted) callback.onConnectAsync(session, controller).get() else result
