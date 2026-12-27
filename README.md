@@ -2,9 +2,11 @@
 > **This project is completely AI generated.** AI agents wrote all of its code, tests and documents,
 > following a person's instructions. Keep that in mind before you rely on it or learn from it.
 
-<img src="docs/icon.svg" width="140" align="right" alt="PBM's icon: a round pink creature with cat ears, wearing headphones">
+<p align="center">
+<img src="docs/icon.svg" width="160" alt="PBM's icon: a round pink creature with cat ears, wearing headphones">
+</p>
 
-# PBM
+<h1 align="center">PBM</h1>
 
 A music player for the songs on your Android phone. Pick a folder and play it: no account, no
 ads, and no permission to use the internet.
