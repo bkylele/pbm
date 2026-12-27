@@ -103,6 +103,8 @@ class PlaybackService : MediaLibraryService() {
             )
             .setHandleAudioBecomingNoisy(true) // Pause when headphones are unplugged.
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setSeekBackIncrementMs(SEEK_STEP_MS)
+            .setSeekForwardIncrementMs(SEEK_STEP_MS)
             .build()
         player.audioSessionId = (application as PbmApplication).audioSessionId
         announceAudioSession(player.audioSessionId, isOpen = true)
@@ -316,5 +318,8 @@ class PlaybackService : MediaLibraryService() {
         const val POSITION_SAVE_INTERVAL_MS = 15_000L
         const val NEXT_AUDIO_PRELOAD_US = 3_000_000L
         const val HISTORY_SAVE_DELAY_MS = 250L
+
+        /** For headsets and other controllers that ask to rewind, as far as the app's own gestures seek. */
+        const val SEEK_STEP_MS = 10_000L
     }
 }

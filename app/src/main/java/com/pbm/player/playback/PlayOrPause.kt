@@ -10,12 +10,18 @@ import androidx.media3.common.util.Util
 @OptIn(UnstableApi::class)
 internal fun Player.playOrPause() {
     if (playbackState == Player.STATE_ENDED) {
-        // The queue finished: start it over from the top (like Spotify / YouTube Music)
-        // instead of replaying only the last song.
-        val first = currentTimeline.getFirstWindowIndex(shuffleModeEnabled)
-        if (first != C.INDEX_UNSET) seekTo(first, 0L)
+        seekToTop()
         play()
     } else {
         Util.handlePlayPauseButtonAction(this)
     }
+}
+
+/**
+ * To the first song in playing order: a finished queue starts over from there (like Spotify and
+ * YouTube Music), instead of replaying only its last song.
+ */
+internal fun Player.seekToTop() {
+    val first = currentTimeline.getFirstWindowIndex(shuffleModeEnabled)
+    if (first != C.INDEX_UNSET) seekTo(first, 0L)
 }

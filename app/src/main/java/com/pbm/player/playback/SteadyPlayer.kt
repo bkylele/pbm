@@ -9,7 +9,8 @@ import androidx.media3.session.MediaSession
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
- * The player as the [MediaSession] sees it: a song that goes on after a moment never stopped.
+ * The player as the [MediaSession] sees it: a song that goes on after a moment never stopped, and
+ * a finished queue starts over.
  *
  * After every seek and skip, ExoPlayer is "buffering" until it has read the new place in the file.
  * For files on the phone that takes a few milliseconds, but the session passed it on, and everyone
@@ -55,6 +56,11 @@ internal class SteadyPlayer(player: Player) : ForwardingPlayer(player) {
 
     override fun isPlaying(): Boolean = playbackState == Player.STATE_READY && playWhenReady &&
         playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
+    /** What Media3 does before it plays again at the end, for the notification, headsets and cars. */
+    override fun seekToDefaultPosition() {
+        if (playbackState == Player.STATE_ENDED) seekToTop() else super.seekToDefaultPosition()
+    }
 
     override fun addListener(listener: Player.Listener) {
         listeners += listener

@@ -225,6 +225,41 @@ class SystemMediaControlsTest {
         assertEquals(setOf(PlaybackState.STATE_PLAYING), statesSaid().toSet())
     }
 
+    /** The app's own play button and the widget do this too, see `PlayerWidgetTest.playStartsAFinishedQueueFromTheTop`. */
+    @Test
+    fun playStartsAFinishedQueueFromTheTop() {
+        val controller = connectNotificationController()
+        val player = session.player
+        player.setMediaItems(songs(3).map { it.toMediaItem() })
+        player.shuffleModeEnabled = true
+        val order = player.currentTimeline.playOrder(shuffled = true)
+        player.seekTo(order.last(), 3_900)
+        player.prepare()
+        player.play()
+        waitUntil { player.playbackState == Player.STATE_ENDED }
+        assertEquals(order.last(), player.currentMediaItemIndex)
+
+        controller.play()
+        waitUntil { player.playbackState == Player.STATE_READY }
+
+        assertEquals(order.first(), player.currentMediaItemIndex)
+        assertTrue(player.isPlaying)
+    }
+
+    @Test
+    fun rewindAndFastForwardMoveAsFarAsInTheApp() {
+        val controller = connectNotificationController()
+        session.player.setMediaItems(songs(1, seconds = 60).map { it.toMediaItem() }, 0, 30_000L)
+        session.player.prepare()
+        waitUntil { controller.playbackState == Player.STATE_READY }
+
+        controller.seekForward()
+        waitUntil { session.player.currentPosition == 40_000L }
+        controller.seekBack()
+        controller.seekBack()
+        waitUntil { session.player.currentPosition == 20_000L }
+    }
+
     /** A song whose file comes from a slow place, such as a cloud drive. */
     private class SlowPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         var playing = STATE_READY
