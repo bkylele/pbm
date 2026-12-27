@@ -242,9 +242,9 @@ widget/                  the home-screen widget: PlayerWidget (its buttons, whic
 diagnostics/CrashLog     saves crash and freeze reports for sharing from the phone
 ```
 
-The icon is one drawing in three files: `docs/icon.svg`, `ic_launcher_foreground` (in color, without the
-ring, as launchers cut their own shape), and `ic_mascot` (one color, to be tinted: themed icons, and
-beside the app's name). Change them together.
+The icon is one drawing in three files: `docs/icon.svg`, `ic_launcher_foreground` (in color, on white
+and without the ring, as launchers cut their own shape), and `ic_mascot` (one color, to be tinted:
+themed icons, and beside the app's name). Change them together.
 
 ## The data
 
