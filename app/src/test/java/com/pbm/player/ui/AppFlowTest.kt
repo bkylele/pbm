@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -66,6 +67,7 @@ import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
 import com.pbm.player.ui.player.PlayerGestureAction
+import com.pbm.player.ui.player.PlayerGestures
 import com.pbm.player.ui.player.QUEUE_LIST_TAG
 import com.pbm.player.ui.player.SPLIT_DIVIDER_TAG
 import com.pbm.player.ui.player.TURNTABLE_ARM_TAG
@@ -847,6 +849,71 @@ class AppFlowTest {
             compose.onNodeWithContentDescription("Album artwork").performTouchInput { longClick() }
             waitForText("1 album · 2 songs")
             compose.onAllNodesWithText("Amy").onFirst().assertIsDisplayed()
+        }
+    }
+
+    /** Every way to open a page that is open already: one Back must still leave it. */
+    @Test
+    fun aPageIsNotOpenedOverItself() {
+        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
+        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg", "b.mp3" to "audio/mpeg")
+        tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
+        tag("music/Gold/b.mp3", "Beta", "Amy", "Gold", track = 2)
+        SettingsPreferences(app).run { write(read().copy(gestures = PlayerGestures(listSwipeLeft = PlayerGestureAction.ShowAlbum))) }
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            fun back() {
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                compose.waitForIdle()
+            }
+            // Two taps before the first one has shown anything.
+            val settings = compose.onNodeWithContentDescription("Settings").fetchSemanticsNode()
+            val tap = checkNotNull(settings.config[SemanticsActions.OnClick].action)
+            compose.runOnIdle { repeat(2) { tap() } }
+            compose.onNodeWithText("Appearance").assertIsDisplayed()
+            back()
+            compose.onNodeWithText("2 songs").assertIsDisplayed()
+
+            // From the album's page, a swipe on its song and then the player lead to that page.
+            compose.onNodeWithContentDescription("Albums").performClick()
+            waitForText("1 album")
+            compose.onNodeWithText("Gold").performClick()
+            waitForText("Beta")
+            compose.onNodeWithText("Beta").performTouchInput {
+                swipe(Offset(width - 64.dp.toPx(), centerY), Offset(8.dp.toPx(), centerY), 300)
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("Beta").performClick()
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithTag(MINI_PLAYER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag(MINI_PLAYER_TAG).performClick()
+            waitForText("Now playing")
+            compose.onNodeWithContentDescription("Album artwork").performTouchInput { doubleClick() }
+            compose.waitUntil(TIMEOUT_MS) { compose.onAllNodesWithText("Now playing").fetchSemanticsNodes().isEmpty() }
+            compose.onAllNodesWithText("Gold").onFirst().assertIsDisplayed()
+            back()
+            compose.onNodeWithText("1 album").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun theOpenQueueSurvivesTurningThePhone() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            compose.onNodeWithText("Alpha").performClick()
+            openPlayer()
+            compose.onNodeWithText("Up Next", substring = true).performClick()
+            compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+
+            scenario.recreate()
+            compose.waitForIdle()
+            compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
+
+            // Closing the player closes it for good.
+            repeat(2) { scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } }
+            waitForText("2 songs")
+            openPlayer()
+            compose.onNodeWithTag(QUEUE_LIST_TAG).assertDoesNotExist()
         }
     }
 

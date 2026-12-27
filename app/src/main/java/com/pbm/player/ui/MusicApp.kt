@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,6 +142,10 @@ object Routes {
 
 private const val ARG_ID = "id"
 
+/** The route that leads to this page, with its id in place; see [Routes]. */
+private val NavBackStackEntry.filledRoute: String?
+    get() = destination.route?.replace("{$ARG_ID}", Uri.encode(arguments?.getString(ARG_ID)).orEmpty())
+
 /**
  * Root of the UI: wires view models to the stateless screens, hosts navigation and shows the
  * mini player above the library and its detail pages.
@@ -179,7 +184,7 @@ fun MusicApp(
     val undoLabel = stringResource(R.string.favorite_undo)
     val selectionContextName = stringResource(R.string.library_selection_context)
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
-    var queueOpen by remember { mutableStateOf(false) }
+    var queueOpen by rememberSaveable { mutableStateOf(false) }
     val libraryState = libraryViewModel.state.collectAsStateWithLifecycle()
     // What the app shell and the album and artist pages need from the library state; they change
     // when the songs do, not with each step of a scan.
@@ -215,7 +220,8 @@ fun MusicApp(
     // Kept here (and across rotation and folding) so the divider stays where the user left it.
     val playerSplit = rememberPlayerSplitState()
     LaunchedEffect(route) {
-        if (route != Routes.NOW_PLAYING) queueOpen = false
+        // Null for a moment when the app starts or the phone is turned.
+        if (route != null && route != Routes.NOW_PLAYING) queueOpen = false
     }
     val inSettings = route == Routes.SETTINGS || route?.startsWith("${Routes.SETTINGS}/") == true
     val showMiniPlayer = hasPlayback && route != Routes.NOW_PLAYING && !inSettings
@@ -282,10 +288,13 @@ fun MusicApp(
     val backupReader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
         file?.let(backupViewModel::restore)
     }
-    val openNowPlaying = { navController.navigate(Routes.NOW_PLAYING) { launchSingleTop = true } }
-    val openAlbum = { album: Album -> navController.navigate(Routes.album(album.id)) }
-    val openArtist = { artist: Artist -> navController.navigate(Routes.artist(artist.id)) }
-    val openGeneralSettings: () -> Unit = { navController.navigate(Routes.GENERAL_SETTINGS) }
+    // Not a second time over itself: after a quick double tap, or a swipe that opens the album on
+    // the album's own page.
+    val open = { route: String -> if (navController.currentBackStackEntry?.filledRoute != route) navController.navigate(route) }
+    val openNowPlaying = { open(Routes.NOW_PLAYING) }
+    val openAlbum = { album: Album -> open(Routes.album(album.id)) }
+    val openArtist = { artist: Artist -> open(Routes.artist(artist.id)) }
+    val openGeneralSettings = { open(Routes.GENERAL_SETTINGS) }
     val navigateUp: () -> Unit = { if (navController.previousBackStackEntry != null) navController.popBackStack() }
     // Back from a page acts only while it is the top page: a second tap on its arrow while it
     // slides away (or a quick double tap) must not also close the page below, or the library.
@@ -366,9 +375,10 @@ fun MusicApp(
         }
     }
     // From the player to a page: the player slides away as the page comes in, and Back then
-    // returns to where the player was opened from.
-    val replacePlayerWith = { route: String ->
-        navController.navigate(route) { popUpTo(Routes.NOW_PLAYING) { inclusive = true } }
+    // returns to where the player was opened from. That can be the very page.
+    val replacePlayerWith: (String) -> Unit = { route ->
+        if (navController.previousBackStackEntry?.filledRoute == route) navController.popBackStack()
+        else navController.navigate(route) { popUpTo(Routes.NOW_PLAYING) { inclusive = true } }
     }
     val queueGesture: (QueueEntry, PlayerGestureAction) -> Unit = { entry, action ->
         if (action == PlayerGestureAction.Favorite) {
@@ -479,7 +489,7 @@ fun MusicApp(
                     pagerState = libraryPagerState,
                     tabsAtBottom = true,
                     topBarActions = { CrashReportsMenu(crashReportsViewModel) },
-                    onSettings = { navController.navigate(Routes.SETTINGS) },
+                    onSettings = { open(Routes.SETTINGS) },
                     onTrackSwipe = trackSwipe,
                     trackSwipeLeftAction = activeGestures.listSwipeLeft,
                     trackSwipeRightAction = activeGestures.listSwipeRight,
@@ -576,10 +586,10 @@ fun MusicApp(
                 SettingsScreen(
                     onBack = { closePage(entry) },
                     onGeneral = openGeneralSettings,
-                    onPlayback = { navController.navigate(Routes.PLAYBACK_SETTINGS) },
-                    onSound = { navController.navigate(Routes.SOUND_SETTINGS) },
-                    onAppearance = { navController.navigate(Routes.APPEARANCE_SETTINGS) },
-                    onGestures = { navController.navigate(Routes.GESTURE_SETTINGS) },
+                    onPlayback = { open(Routes.PLAYBACK_SETTINGS) },
+                    onSound = { open(Routes.SOUND_SETTINGS) },
+                    onAppearance = { open(Routes.APPEARANCE_SETTINGS) },
+                    onGestures = { open(Routes.GESTURE_SETTINGS) },
                 )
             }
             page(Routes.GENERAL_SETTINGS) { entry ->
@@ -599,7 +609,7 @@ fun MusicApp(
             page(Routes.SOUND_SETTINGS) { entry ->
                 SoundSettingsScreen(
                     settings.sound, { updateSettings(settings.copy(sound = it)) },
-                    onEqualizer = { navController.navigate(Routes.EQUALIZER) },
+                    onEqualizer = { open(Routes.EQUALIZER) },
                     onBack = { closePage(entry) },
                 )
             }
@@ -616,7 +626,7 @@ fun MusicApp(
             page(Routes.APPEARANCE_SETTINGS) { entry ->
                 AppearanceSettingsScreen(
                     settings.appearance, { updateSettings(settings.copy(appearance = it)) }, { closePage(entry) },
-                    onPlayerStyle = { navController.navigate(Routes.PLAYER_STYLE_SETTINGS) },
+                    onPlayerStyle = { open(Routes.PLAYER_STYLE_SETTINGS) },
                 )
             }
             page(Routes.PLAYER_STYLE_SETTINGS) { entry ->
