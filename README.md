@@ -18,9 +18,10 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
 - **Songs, Albums, Artists and Favorites tabs**, organized from the file tags (the files
   themselves are never moved). Albums group by album and album artist (or, without
   an album artist tag, by album and folder, so compilations stay together).
-  A song counts for the first artist its tag names: "X feat. Y" (also "ft.",
-  "featuring"), "X; Y", "X w/ Y" and "X × Y" always count as X's; "X & Y" and
-  "X, Y" do when X also has songs of their own, so band names like "Simon &
+  Artists are the ones the albums belong to; someone who only appears on other
+  people's albums has no page. An album counts for the first artist its tag names:
+  "X feat. Y" (also "ft.", "featuring"), "X; Y", "X w/ Y" and "X × Y" always count as X's;
+  "X & Y" and "X, Y" do when X also has songs of their own, so band names like "Simon &
   Garfunkel" or "Earth, Wind & Fire" stay whole. Artists sort without a leading
   "The" or "A", ellipsis or double quote ("The Beatles" under B, "A Perfect
   Circle" under P, `"Weird Al" Yankovic` under W).
@@ -40,7 +41,9 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   date added or year; artists by name, number of songs or number of albums.
   Titles and names sort without a leading "The" or "A", ellipsis or double
   quote ("The Wall" under W, "...Baby One More Time" under B, `"Heroes"` under H).
-- **Search** by song, album or artist in any library tab. The button beside
+- **Search** by song, album, artist or album artist in any library tab. Case and accents
+  don't matter ("beyonce" finds Beyoncé), and "yellow coldplay" finds the song Yellow by
+  Coldplay. The button beside
   **Settings** opens the search field with the keyboard; the button or Back closes
   it, which clears the search and gives its room back to the lists. The query
   follows you between tabs. Tapping a song or using Shuffle starts playback from the song results;
@@ -55,16 +58,17 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
 - **A clean player**: Standard Now Playing shows only the heart, shuffle and repeat (no close arrow,
   play/pause or skip buttons) and the mini player no skip button; the gestures
   below do their jobs, and screen readers still get them as actions (the
-  artwork offers each of its gestures, and queue rows offer move to the front
-  or end of Up next and remove). Each button
-  can be turned back on in **Settings → Appearance**.
+  artwork offers each of its gestures, song rows and the mini player their swipes, and
+  queue rows also remove). Each button
+  can be turned back on in **Settings → Appearance**. With the artwork turned off there,
+  play and skip buttons appear, as there is nothing left to tap or swipe.
 - **Player gestures.** On the Now Playing artwork, tap to play/pause, double-tap to open the album,
   press and hold to open the artist, swipe left/right for the next/previous
   song; swipe Now Playing down to close it; on the mini player, swipe up to open
   the player, left/right to skip, or down to dismiss it and clear playback.
   The list is visible behind the floating card as it moves. Use **Settings →
   Gestures** to change gesture actions, including seeking 10 seconds forward
-  or backward.
+  or backward. Each gesture offers the actions that do something where it is made.
 - **Motion**: Now Playing slides up and back down. Back reverses the opening
   slide and fade for detail and settings pages, including while a page is still
   opening. The predictive Back gesture follows the same animation. The artwork
@@ -103,13 +107,15 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
 - The last scan is cached, so the library appears instantly on launch while the
   folder is rescanned in the background; first scans show their progress.
   Rescans only open files that are new or changed (by size and modified time),
-  so an unchanged library is checked in seconds rather than re-read.
+  so an unchanged library is checked in seconds rather than re-read. Pull down on any tab to
+  scan again.
 - Play/pause, next, previous (restarts the song if more than a few seconds in),
   seek bar, shuffle play, shuffle toggle, repeat (off / all / one).
-- **Settings → Playback** has two switches. **Clear queue on shuffle play** is
+- **Settings → Playback** has three switches. **Clear queue on shuffle play** is
   on by default and forgets played songs and pending requests when starting a
   shuffled list. **Relative seeking** lets you drag from anywhere on the seek
-  bar to move relative to the current playback position. It is off by default.
+  bar to move relative to the current playback position. **Keep playing after closing
+  the app** is about recent apps (see below). Both are off by default.
 - **Crossfade.** **Settings → Sound** lets the end of a song overlap with the start of
   the next one, for 1 to 12 seconds, like Spotify. Two songs that follow each other
   on an album are always played as they are, without a gap, also when shuffle
@@ -127,8 +133,10 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   own tags (MP3, FLAC, Ogg, Opus and M4A). Lyrics with times follow the music: scroll to
   read ahead, tap a line to continue from there.
 - **Android Auto.** Browse favorites, albums, artists and songs on the car's screen,
-  search them, and shuffle any list. Long lists are split by letter. Songs keep playing
-  through the list they were picked from, like in the app. **Voice:** "play Parachutes on
+  search them, and shuffle the songs, the favorites, an album or an artist. Long lists are
+  split by letter, or by number inside a long album or artist. Songs keep playing
+  through the list they were picked from, like in the app; asking for an album or artist
+  by name plays an album in order and an artist shuffled. **Voice:** "play Parachutes on
   PBM" works in the car and with the phone's assistant; PBM says so if it doesn't have it. Only cars and apps the phone
   trusts can see the library. Android Auto shows apps that aren't from the Play Store
   only after you allow them: in its settings, tap **Version** ten times, then the menu →
@@ -158,16 +166,17 @@ and Material 3 Expressive (scalloped and morphing shapes). Ideas only, no code.
   **Up next** or right to move it to the front. Swiping **Current** adds a
   copy. Both swipes can be changed in **Settings → Gestures**. Long-press to
   select rows across sections and remove them or move them to the back of
-  **Up next** in display order. **Clear** forgets played songs and pending
+  **Up next** in display order; Back ends the selection. **Clear** forgets played songs and pending
   requests while the selected playlist continues.
 - Pauses when headphones are unplugged; skips files that can't be read or
   decoded, up to 10 in a row (then it stops, instead of racing through a queue
   whose files are gone), without counting them as played.
 - Swiping the app away from recent apps stops playback. To keep listening
   instead, turn on **Settings → Playback → Keep playing after closing the app**.
-- Remembers the queue, position, shuffle (including the shuffled order) and
-  repeat, and restores them (paused) when the app is opened again, even after
-  Android killed it.
+- Remembers the queue, where it is from, the position, shuffle (including the shuffled
+  order) and repeat, and restores them (paused) when the app is opened again, even after
+  Android killed it. A finished queue starts over from its first song when you press play,
+  or goes on with songs you added after its end.
 - **Tabletop Now Playing.** Half-open a supported foldable in landscape with
   the fold horizontal. The upper pane shows artwork on the left and the title,
   artist, and next song on the right. All controls are below the fold, including
@@ -325,166 +334,250 @@ To sign a release build locally, set the same values as environment variables
 
 ## Architecture
 
-```
-data/        where songs come from, and how they are organized
-  Track                  app-wide song model
-  TrackSource            interface: suspend fun loadTracks(previous, onProgress)
-  FolderTrackSource      SAF folder scan + tag reading (MediaMetadataRetriever),
-                         finds each folder's cover image
-  MusicLibrary           groups songs into Albums and Artists (pure, no Android UI)
-  LibrarySort            SortOrder, the song / album / artist sort keys, and the
-                         fast-scroll letter of an item in each order
-  ArtistRules            how artist tags are read: featuring words, sort prefixes
-                         (one value, ready to become settings)
-  ArtworkSource          where a picture comes from: an image file or a song's tags
-  Waveform               a song's loudness over time, decoded at a few hundred moments
-                         and kept in the cache folder (waveform seek bar)
-  Lyrics                 reads lyrics with times (the LRC format) and without
-  DateAdded              keeps each song's "date added" across rescans
-  TrackCache             last scan, for an instant library on launch
-  SharedLibrary          the library outside the app's screens: what they show or, while
-                         only the player runs, the last scan
-  LibraryPreferences     persisted library settings (folder, sort orders)
-  Favorites              FavoriteSongs (the hearted songs, immutable) and
-                         FavoritesStore (the app's one list, in favorites.json)
-  JsonFiles              JSON + atomic file helpers shared by the caches
+### In short
 
-playback/    the player
-  PlaybackService        MediaLibraryService that owns the ExoPlayer; saves and
-                         restores the queue, skips unplayable files; the system
-                         media controls get playback commands but not the queue,
-                         so a huge queue can't stall the UI
-  SteadyPlayer           the player as the system and other apps see it: a seek or skip
-                         isn't a pause
-  QueueStore             the saved queue and position
-  ManualQueue            service edits for requests and upcoming playlist occurrences
-  PlaybackHistory        editable snapshots of played occurrences
-  PlaybackFailures       SkipFailedTracks, and what it skipped until the user was told
-  TagLyrics              the lyrics in the current song's file, which the player reads
-                         anyway, for the UI
+PBM is one app module in Kotlin and Jetpack Compose, with Media3 for playback. Everything
+runs in one process: the screens, the playback service, the home-screen widget, and what
+cars see.
+
+```
+ folder of music files                                       ExoPlayer ── CrossfadeSink ── phone
+        │ FolderTrackSource                                      ▲
+        ▼                                                        │ listeners: ManualQueue, QueueKeeper,
+ LibraryViewModel ──StateFlow──► screens ◄──StateFlow── PlayerViewModel     SkipFailedTracks, …
+        │                        (MusicApp)               │ MediaController        │
+        │ SharedLibrary              │ callbacks,         ▼                        │
+        ▼                            ▼ PlayerActions    PlaybackService ───────────┘
+ cars, assistants, widget ─────────────────────────────► SessionCallback, SteadyPlayer
+```
+
+- **State flows one way.** A view model exposes a `StateFlow` of an immutable UI state;
+  screens are stateless composables that show it and report events through callbacks or
+  `PlayerActions`. Screens know nothing of Media3.
+- **`PlaybackService` owns the player.** The app talks to it like any other app would, with a
+  Media3 `MediaController` (inside `PlayerViewModel`), plus a few commands of its own for the
+  queue (`QueueCommands`). Media3's playlist *is* the queue; PBM keeps no second one.
+- **`PbmApplication` holds what the parts share**, each made when first used: favorites,
+  settings, the library for cars and widget, play history, skipped songs, lyrics from the
+  current file. There is no dependency injection framework: with one module and about a dozen
+  shared objects, a class with `lazy` properties does the job.
+- **Files, not a database.** Everything is small enough to be read whole (thousands of songs
+  are a few MB of JSON), so it's kept in JSON files that are replaced in one step.
+- **One of each.** Settings, favorites and the play history each have one owner with a
+  `StateFlow` that everyone follows. Nobody keeps a copy to write back later: a change is a
+  function of the current value (`settings.update { it.copy(…) }`).
+
+### Where things are
+
+```
+PbmApplication           what the parts share (see above); starts the crash log, makes the
+                         image loader
+MainActivity             the app, or the crash report first if it keeps crashing at launch
+
+data/                    where songs come from, and how they are organized
+  Track                  one song, as the whole app knows it
+  TrackSource            interface: suspend fun loadTracks(previous, onProgress)
+  FolderTrackSource      SAF folder scan + tag reading (MediaMetadataRetriever); finds each
+                         folder's cover image and lyrics files
+  DateAdded              keeps each song's "date added" across rescans
+  MusicLibrary           groups songs into Albums and Artists (pure Kotlin)
+  ArtistRules            how artist tags are read (ArtistNames): featuring words, "&", ","
+  SortPrefixes           words and symbols skipped when sorting ("The", quotes, …)
+  LibrarySort            SortOrder, the sort keys, and the fast-scroll letter in each order
+  SearchText             what a search matches
+  Favorites              FavoriteSongs (immutable) and FavoritesStore (the app's one list)
+  SharedLibrary          the library for cars and widget
+  TrackCache             the last scan
+  LibraryPreferences     music folder and sort orders
+  JsonFiles              JsonFile, and songs to JSON and back
+  ArtworkSource          where a picture comes from: an image file or a song's tags
+  Lyrics                 reads lyrics with times (LRC) and without
+  Waveform               a song's loudness at a few hundred moments, for the waveform seek bar
+
+playback/                the player
+  PlaybackService        puts the player together, and stops or keeps playing when closed
+  SessionCallback        who may do what; starts lists; answers cars
+  SteadyPlayer           the player as the system sees it: a seek or skip isn't a pause
+  ManualQueue            edits the queue: requests, jumps, moves
+  QueueCommands          what the app asks ManualQueue for
+  QueueKeeper            saves and restores the queue (QueueStore: the files)
+  PlaybackHistory        the songs that were played, in immutable snapshots
   CurrentFirstShuffleOrder  shuffle order that starts at the chosen song
-  sound/                 what happens to the sound between ExoPlayer and the phone:
-                         CrossfadeSink (two outputs that can overlap), SoundQueue,
-                         CrossfadePlanner (which songs, how long), PatientAudioRenderer
-                         (a broken next song doesn't cut the current one), SoundProcessor
-                         (volume leveling and equalizer), ReplayGain, Equalizer
-  browse/                the library for cars and assistants: BrowseTree (folders, songs,
-                         search, what a pick or a spoken request plays), LibraryCallback
-                         (who may see it), ArtworkProvider (covers for the car)
-  MediaItems             Track <-> Media3 MediaItem mapping
-  PlayerUiState          snapshot of the player for the UI
-  PlayerActions          every command the UI can send
+  PlaybackFailures       SkipFailedTracks, and what it skipped until the user was told
+  PlaybackPreloadCache   the first moments of the next three songs, for quick skips
+  TagLyrics              the lyrics in the current song's file, which the player reads anyway
   PlayOrPause            what PBM's own play buttons do (app and widget)
-  PlayerViewModel        MediaController bridge: state + PlayerActions
+  MediaItems             Track <-> Media3 MediaItem, and the occurrence ids
+  PlayerViewModel        the app's side: MediaController -> PlayerUiState, PlayerActions
+  PlayerUiState          snapshot of the player, and PlayerActions: every command of the UI
+  QueueOrder             the queue's sections, without copying thousands of rows per skip
+  sound/                 between ExoPlayer and the phone: SoundPlayback (where Media3 gets
+                         them), CrossfadeSink (two outputs that can overlap) with SoundQueue,
+                         CrossfadePlanner and CrossfadePlan (which songs, how long),
+                         PatientAudioRenderer (a broken next song doesn't cut the current
+                         one), SoundProcessor (volume leveling and equalizer), ReplayGain,
+                         Equalizer, SoundSettings, SystemEffects (the phone's own)
+  browse/                the library for cars and assistants: Browsing (keeps the current
+                         tree), BrowseTree (folders, search, what a request plays),
+                         ArtworkProvider (covers for the car)
 
 ui/
-  MusicApp               root: navigation (library, album/{id}, artist/{id},
-                         now_playing, settings subpages), mini player, folder picker wiring,
-                         what player gestures open
+  MusicApp               root: navigation (Routes), mini player, messages, what gestures open
   Transitions            how screens move between each other
-  library/               LibraryViewModel, LibraryUiState, LibraryScreen (tabs),
-                         AlbumScreen, ArtistScreen, TrackRow, AlbumCard,
-                         ArtistRow, SortButton, LibraryLabels
-  player/                MiniPlayer, NowPlayingScreen, TabletopNowPlaying,
-                         SplitNowPlaying (unfolded player | queue panes),
-                         SplitRestoreButton, QueueSheet, QueueReturnButton,
-                         PlayerControls, SeekBar,
-                         PlayerGestures (which gesture does what, swipe helpers)
+  SongActions            what the song rows' swipes, selections and hearts do
+  library/               LibraryViewModel -> LibraryUiState; LibraryScreen (top bar, search,
+                         selection) with LibraryTabs (the four lists) and LibraryStatus
+                         (loading, empty, error); AlbumScreen, ArtistScreen
+                         (DetailScaffold); rows and cards, SortButton, LibraryLabels
+  player/                NowPlayingScreen (PlayerSetup: how the user wants it) with its
+                         layouts (portrait, wide, TabletopNowPlaying,
+                         SplitNowPlaying), NowPlayingArtwork (the covers under the finger),
+                         LyricsView, PlayerControls, SeekBar; QueueSheet with
+                         QueueReturnButton; MiniPlayer; PlayerGestures (which gesture does
+                         what, GesturePlace: what works where, drag helpers),
+                         PlayerButtons, PlaybackFailureMessage
   player/style/          how Now Playing looks: PlayerStyle (the four choices),
                          SkipAnimation (cover poses), CoverLayer, StyledCover and
                          CoverOutlines (cover shapes), SeekTrack, PlayerBackdrop,
-                         PlayClock (motion while music plays)
-  settings/              settings screens, the player style page with its live
-                         preview, persisted player preferences, and Backup
-                         (settings, sort orders and favorites in one file; run by
-                         BackupViewModel, so turning the phone doesn't interrupt it)
-  components/            Artwork (any image model -> picture or placeholder),
-                         ArtworkLoader (Coil setup for ArtworkSource, small
-                         copies of embedded pictures on disk),
-                         FastScrollbar (for any LazyColumn / LazyVerticalGrid),
-                         ListRow (a plain list row, for long lists),
-                         ArtworkColor (a cover's main color), Motion (shared
-                         easings, press feedback, smooth playback position),
-                         formatDuration
+                         PlayClock (motion while music plays), RememberWaveform
+  settings/              SettingsPreferences (the app's one SettingsState, saved),
+                         GestureSettings (the table of gestures), the settings pages, the
+                         player style page with its live preview; Backup, run by
+                         BackupViewModel so that turning the phone doesn't interrupt it
+  components/            shared pieces, see below
   diagnostics/           crash report dialog and menu, CrashReportsViewModel
   theme/                 PbmTheme (dynamic color on Android 12+)
 
 widget/                  the home-screen widget: PlayerWidget (its buttons, which start the
-                         player if need be), PlayerWidgets (draws it, one layout per size)
-
-diagnostics/CrashLog     saves crash / freeze reports (uncaught exceptions,
-                         Android's ANR records) for sharing from the phone
-PbmApplication           installs the crash log, provides the image loader, holds
-                         what the UI and the player share (favorites, history)
-MainActivity             the app, or the crash report first if it keeps crashing
-                         at launch
+                         player if need be), PlayerWidgets (draws it; res/layout/widget_*)
+diagnostics/CrashLog     saves crash and freeze reports for sharing from the phone
 ```
 
-`FolderTrackSource` lists the folder on the IO dispatcher and matches the files
-to the previous scan on Default; the view model dedupes and dates the songs on
-Default too, so a launch rescan of thousands of songs keeps the main thread
-free. `ArtistNames` reads each distinct artist tag of the library once, when
-the library is built. Each sorted list in `LibraryUiState` travels with its
-alphabet rail (`AlphabetSections`), made with the list on a background thread;
-search results get theirs in the background.
+### The data
 
-Finding the picture inside an audio file is slow on a phone (storage provider,
-then media service), so `EmbeddedArtworkFetcher` keeps a 640 px copy in Coil's
-disk cache (100 MB in the cache folder) for requests up to that size. The key
-holds the file's last-modified time from the scan, so an edited file gets a new
-copy; sources without one (the player's queue) always read the file. Each copy
-ends with a checksum, because files written just before a power loss can come
-back empty or zero-filled.
+| Type | What it is | Made by |
+| --- | --- | --- |
+| `Track` | One song: address, tags, length, cover image, file dates. `id` is its address, `key` a short name for it (cars, widget) | `FolderTrackSource`, or read back from a file |
+| `Album`, `Artist`, `MusicLibrary` | The songs grouped; the library finds any of them by id | `LibraryViewModel.derive`, `SharedLibrary.current` |
+| `LibraryUiState` | The library as the screens show it: sorted lists with their rails, favorites, scan progress, errors | `LibraryViewModel` |
+| `SortOrder<K>`, `SongSortKey`, `AlbumSortKey`, `ArtistSortKey`, `FavoriteSortKey` | A sort key and a direction | `LibraryPreferences` |
+| `Favorite`, `FavoriteSongs` | A hearted song with its tags; all of them in the order they were hearted | `FavoritesStore` |
+| `PlayerUiState` | Snapshot of the player: song, modes, the queue's sections | `PlayerViewModel` |
+| `QueueEntry`, `QueueSection` | A row of the queue (`entryId` names the occurrence, `trackId` the song), and which part it is in: Played, UpNext, Playlist | `QueueOrder`, `PlaybackHistory` |
+| `HistoryVisit` | A song that was played, up to 1,024 of them | `PlaybackHistory` |
+| `QueueStore.SavedQueue`, `QueueStore.Modes` | What is restored when the service starts | `QueueStore` |
+| `PlayRequest` | What a car's pick or a spoken request plays: songs, where to start, shuffle or not, a name | `BrowseTree` |
+| `SettingsState` | All settings; holds `PlayerGestures`, `SoundSettings`, and `AppearanceSettings` with the `PlayerStyle` and `PlayerButtons` | `SettingsPreferences` |
+| `TrackActions` | What a song row can do: its swipes, and what a selection offers | `SongActions` |
+| `CrossfadePlan` | Which two songs cross, and for how long | `CrossfadePlanner` |
+| `CoverPose` | Where and how a cover is drawn at some distance from the page being shown | `SkipAnimation` |
+| `Lyrics`, `Waveform`, `ReplayGain` | Read from one song's file | `parseLyrics`, `WaveformReader`, `ReplayGain.kt` |
+| `ArtworkSource` | Where a picture comes from: an image file, or a song's tags. Any `Artwork` takes one | `Track.artwork`, `MediaItem.artworkSource()` |
 
-Data flows one way: view models expose a `StateFlow` of an immutable UI state;
-screens are stateless composables that receive that state and report events
-through callbacks or `PlayerActions`. The UI never touches Media3 directly; it
-talks to `PlaybackService` through a `MediaController` inside `PlayerViewModel`.
-Media3's playlist is authoritative for upcoming playback. Stable occurrence
-IDs in media item tags distinguish duplicate songs. Edits update the playlist
-in place to preserve the current media source and its buffered data while
-keeping transport, shuffle, and repeat on the same order. Editable played
-history supplies the replay order. A tap on the immediately preceding row can
-use Media3's native backward seek when history matches the native order and
-the request queue is empty. Longer rewinds schedule the intervening rows as
-one-time requests ahead of existing requests.
+### What is kept on the phone
 
-Tabletop Now Playing uses the window bounds of the horizontal folding feature
-reported as `HALF_OPENED` by Jetpack WindowManager in landscape. The hinge
-bounds place both panes and keep the open queue below the fold.
-[Android Developers' guide to foldable postures](https://developer.android.com/develop/adaptive-apps/guides/foldables/learn-about-foldables)
+| Where | What | Written by |
+| --- | --- | --- |
+| `files/library_cache.json` | The last scan, for an instant library on launch | `TrackCache` |
+| `files/favorites.json` | Hearted songs | `FavoritesStore` |
+| `files/queue.json`, `files/queue_history.json` | The playlist with its shuffled order; the played songs | `QueueStore` |
+| `files/crash_reports/` | The 10 newest crash and freeze reports | `CrashLog` |
+| preferences `library` | Music folder, sort orders | `LibraryPreferences` |
+| preferences `playback` | Current song and position, shuffle, repeat, the queue's name | `QueueStore` |
+| preferences `settings` | All settings, enums by their name | `SettingsPreferences` |
+| `cache/artwork-thumbnails/` | Small copies of embedded pictures (100 MB) | Coil, `EmbeddedArtworkFetcher` |
+| `cache/audio-preload/` | The start of the next songs (8 MB) | `PlaybackPreloadCache` |
+| `cache/waveforms/` | Loudness of the last 400 songs shown | `WaveformReader` |
 
-The unfolded layout is chosen in `MusicApp` from the window size and Jetpack
-WindowManager's folds (`isSplitPlayerWindow`): at least 600 dp wide, and either
-portrait or with a vertical fold. It doesn't depend on the current screen, so
-the layout doesn't change while the player slides away. `PlayerSplitState`
-holds the divider position as the player's share of the width and is kept in
-`MusicApp` with `rememberSaveable`, so it survives closing the player, rotation
-and folding. `splitSettleTarget` snaps a released divider to the nearest of
-`SPLIT_STOPS` (0, 1/3, 1/2, 2/3, 1), or one stop along a fling. `SplitPanes`
-never lays a pane's content out narrower than a third of the width: a pane
-closing past that slides its content out of view instead of squeezing it, and
-a hidden pane isn't composed.
+The JSON files have a version number; one that can't be read counts as missing. The user can also save a
+backup (`Backup`): settings, sort orders and favorites in one file. Android's own backup is off,
+because the permission to read the music folder can't move to another phone.
 
-Closing the app from recents calls `PlaybackService.onTaskRemoved`. Unless the
-user turned on **Keep playing after closing the app**, it calls Media3's
-`pauseAllPlayersAndStopSelf()`; otherwise Media3's default keeps playing.
+### The library
 
-After every seek and skip, ExoPlayer is "buffering" for a few milliseconds. Media3 passes
-that on to the system, where apps that follow the media controls took it for a pause: with
-KDE Connect, a PC showed "now playing" on every seek. The session therefore gets a
-`SteadyPlayer` around the ExoPlayer. It keeps saying "playing" while a song is interrupted for
-less than a second; a song that really has to load (from a cloud drive) still says so. Pauses,
-song changes and new positions are passed on at once.
+`FolderTrackSource` lists the folder on the IO dispatcher and matches the files to the
+previous scan on Default; the view model dedupes and dates the songs on Default too, so a
+launch rescan of thousands of songs keeps the main thread free. Only new and changed files
+are opened for their tags.
 
-`PlayerViewModel.position` carries the playback position apart from
-`PlayerUiState`: refreshes set both, and the half-second ticker, which runs
-only while the position is collected, sets just the position. `MusicApp`
-passes it to Now Playing and the mini player as a lambda, read only while
-drawing (`rememberSmoothPosition`, `rememberLivePosition`), so a tick
-recomposes nothing. The seek bar's Material slider moves once a second (its
-value is what TalkBack reads); its track and thumb are drawn at the smooth
-position.
+`LibraryViewModel` keeps the scanned songs, the favorites and the sort orders as its input and
+derives everything the screens show from them (`derive`): grouping and sorting run on a
+background thread, and only again when their input changes. `ArtistNames` reads each distinct
+artist tag once, when the library is built. Each sorted list in `LibraryUiState` travels with
+its alphabet rail (`AlphabetSections`), made with the list on a background thread; search
+results get theirs in the background. Albums belong to their album artist, and artist pages
+list those; a guest performer without an album has no page.
+
+A scan changes the library state with every file, so `MusicApp` never reads it directly: it
+passes lambdas (`LibraryScreen(state = { … })`) or values derived from it, and the navigation
+graph captures only states and remembered callbacks. Pass new library or player values the
+same way, or every scan step recomposes the app and rebuilds the graph
+(`MusicAppRecompositionTest`). List rows use `ListRow` instead of Material's clickable
+`ListItem`, which sets up eight animations per row.
+
+Finding the picture inside an audio file is slow on a phone (storage provider, then media
+service), so `EmbeddedArtworkFetcher` keeps a 640 px copy in Coil's disk cache for requests up
+to that size. The key holds the file's last-modified time from the scan, so an edited file
+gets a new copy; sources without one (the player's queue) always read the file. Each copy ends
+with a checksum, because files written just before a power loss can come back empty or
+zero-filled.
+
+Favorites are a list of their own rather than a mark on `Track`: songs come from scans, which
+must be free to forget and find them again. Each `Favorite` keeps the song's tags besides its
+address. After a scan, one whose file is gone is matched to a song with the same title, artist
+and album and about the same length (`FavoriteSongs.relinkedTo`); without a match it stays,
+unseen, in case the file comes back.
+
+Cars and assistants see the same library through `SharedLibrary`: what the app shows or, when
+only the player runs, the last scan. `BrowseTree` turns it into folders and answers what a pick
+or a spoken request plays. Its ids are listed in its documentation; `SearchText` makes a search
+find the same songs there as in the app.
+
+### Playback and the queue
+
+`PlaybackService.onCreate` puts the player together from small classes, most of them a
+`Player.Listener` with one job. They follow the ExoPlayer itself; only the media session sees
+it through `SteadyPlayer`. `SessionCallback` decides who may do what: PBM itself everything,
+cars and trusted apps the library and playback, the system's media controls playback without
+the queue, and any other app only what is playing.
+
+The playlist holds two kinds of songs: those of the list the user started (the *context*), and
+one-time *requests* added to the queue. `ManualQueue` keeps the requests right behind the
+current song, in the natural as well as the shuffled order, and removes each once it has
+played. Every song in the playlist has an occurrence id in its media item's extras
+(`queueEntryId` or `contextEntryId`), so the same song can be there twice, and every edit of the
+UI names a row by that id. Edits change the playlist in place, which keeps the current song's
+buffer. Songs that were played become rows of `PlaybackHistory`, which can be edited too and is
+what a tap on a played row replays: the rows after it are scheduled as requests, ahead of the
+others. (If history and playlist agree and there are no requests, the row before the current
+song is reached with Media3's own backward seek.) `QueueModelTest` checks all of this against
+plain lists with random commands.
+
+`QueueKeeper` saves the queue when it changes and the position often, and restores both when the
+service starts, unless something else was started meanwhile.
+
+Shuffle starts at the chosen song and plays every other one once (`CurrentFirstShuffleOrder`).
+Turning it off goes on in list order from the current song.
+
+Closing the app from recents calls `PlaybackService.onTaskRemoved`. Unless the user turned on
+**Keep playing after closing the app**, it calls Media3's `pauseAllPlayersAndStopSelf()`;
+otherwise Media3's default keeps playing.
+
+After every seek and skip, ExoPlayer is "buffering" for a few milliseconds. Media3 passes that
+on to the system, where apps that follow the media controls took it for a pause: with KDE
+Connect, a PC showed "now playing" on every seek. The session therefore gets a `SteadyPlayer`
+around the ExoPlayer. It keeps saying "playing" while a song is interrupted for less than a
+second; a song that really has to load (from a cloud drive) still says so. Pauses, song changes
+and new positions are passed on at once.
+
+`PlayerViewModel.position` carries the playback position apart from `PlayerUiState`: refreshes
+set both, and the half-second ticker, which runs only while the position is collected, sets
+just the position. `MusicApp` passes it to Now Playing and the mini player as a lambda, read
+only while drawing (`rememberSmoothPosition`, `rememberLivePosition`), so a tick recomposes
+nothing. The seek bar's Material slider moves once a second (its value is what TalkBack
+reads); its track and thumb are drawn at the smooth position.
+
+### Sound
 
 ExoPlayer plays one song at a time, and Media3 has no crossfade. PBM adds it at the
 last step, where decoded sound is handed to the phone: `CrossfadeSink` is an
@@ -517,6 +610,8 @@ current song has been heard to its end. Known limit: if you change what plays ne
 last 30 seconds before a crossfade of 9 seconds or more, the current song may jump ahead
 by up to 3 seconds.
 
+### Now Playing
+
 Player styles are drawn, not composed. A `SkipAnimation` is a function from one
 number, a cover's distance from the page being shown, to its `CoverPose` (place,
 turn, size, shade, depth). The finger, a spring or a fling moves that number, so
@@ -542,243 +637,207 @@ dots, still seeks, and doesn't try again until the app restarts.
 Over the moving backgrounds lies a veil of the surface color, just strong enough
 for text to keep a contrast of 4.5:1 on that cover (`veilFor`).
 
-`LibraryViewModel` keeps the scanned songs and the sort orders as its input and
-derives everything the screens show from them: grouping and sorting run on a
-background thread, and only again when the songs or a sort order change.
+Tabletop Now Playing uses the window bounds of the horizontal folding feature
+reported as `HALF_OPENED` by Jetpack WindowManager in landscape. The hinge
+bounds place both panes and keep the open queue below the fold.
+[Android Developers' guide to foldable postures](https://developer.android.com/develop/adaptive-apps/guides/foldables/learn-about-foldables)
 
-Favorites are a list of their own rather than a mark on `Track`: songs come from
-scans, which must be free to forget and find them again. Each `Favorite` keeps the
-song's tags besides its address. After a scan, one whose file is gone is matched
-to a song with the same title, artist and album and about the same length
-(`FavoriteSongs.relinkedTo`); without a match it stays, unseen, in case the file
-comes back.
+The unfolded layout is chosen in `MusicApp` from the window size and Jetpack
+WindowManager's folds (`isSplitPlayerWindow`): at least 600 dp wide, and either
+portrait or with a vertical fold. It doesn't depend on the current screen, so
+the layout doesn't change while the player slides away. `PlayerSplitState`
+holds the divider position as the player's share of the width and is kept in
+`MusicApp` with `rememberSaveable`, so it survives closing the player, rotation
+and folding. `splitSettleTarget` snaps a released divider to the nearest of
+`SPLIT_STOPS` (0, 1/3, 1/2, 2/3, 1), or one stop along a fling. `SplitPanes`
+never lays a pane's content out narrower than a third of the width: a pane
+closing past that slides its content out of view instead of squeezing it, and
+a hidden pane isn't composed.
 
-That state changes with every file a scan reads, so `MusicApp` never reads it
-directly: it passes lambdas (`LibraryScreen(state = { … })`) or values derived
-from it, and the navigation graph captures only states and remembered callbacks.
-Pass new library or player values the same way, or every scan step recomposes
-the app and rebuilds the graph. List rows use `ListRow` instead of Material's
-clickable `ListItem`, which sets up eight animations per row.
+### Reusable pieces
+
+Look here before writing something new:
+
+- `JsonFile` (data): a JSON file that is replaced in one step and survives a power loss. Two
+  users of the same file don't get in each other's way.
+- `SearchText` (data): what "matches" means, ignoring case and accents.
+- `Track.toMediaItem()` / `MediaItem.toTrack()` (playback): the only way songs become media items.
+- `Player.upcomingIndices()`, `Timeline.playOrder()` (playback): the queue in the order it plays,
+  whatever shuffle and repeat are set to.
+- `ListRow`, `TrackRow`, `AlbumCard`, `ArtistRow`: rows. `SwipeableTrackRow` adds the swipes, and
+  offers them to screen readers.
+- `FastScrollbar` with `rememberFastScrollTarget`, `AlphabetIndex`: for any list or grid.
+- `IdSelection` / `rememberIdSelection()`: a multi-selection that survives rotation.
+- `IndexedLibraryTab`: the frame of a library tab (pull to refresh, shuffle button, letters or
+  scrollbar). `DetailScaffold`: that of the album and artist pages.
+- `Artwork` for any picture, `PlayerArtwork` helpers for the player's big ones (loaded early, in
+  one size), `rememberArtworkColor` for a cover's main color.
+- `gestureAccessibilityActions`: the gestures of a place as screen-reader actions.
+- `SnackbarHostState.showNow`: a message that replaces the one on screen instead of waiting.
+- `DragOffset` / `rememberDragOffset()`: something that follows a finger and springs back.
+- `Motion.kt`: the easings and durations everything moves with, `pressScale`, `rememberSmoothPosition`.
+- `PlayClock`: time that runs while music plays, for drawing.
+
+### References
+
+- [Media3](https://developer.android.com/media/media3): ExoPlayer, `MediaLibraryService`,
+  `MediaController`. Its documentation leaves much open; the source is the reference (Gradle
+  downloads the `-sources.jar` files).
+- [Android for Cars: media apps](https://developer.android.com/training/cars/media), the browsing
+  and voice requests behind `BrowseTree`.
+- [Foldable postures](https://developer.android.com/develop/adaptive-apps/guides/foldables/learn-about-foldables),
+  for tabletop Now Playing and the split screen.
+- [Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files):
+  how PBM reads a folder without a storage permission.
+- [ReplayGain 2.0](https://wiki.hydrogenaudio.org/index.php?title=ReplayGain_2.0_specification) and the
+  [Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/), for volume leveling and the equalizer.
+- [LRC](https://en.wikipedia.org/wiki/LRC_(file_format)), the format of lyrics with times.
 
 ## Tests
 
-- `CurrentFirstShuffleOrderTest`, `AudioFileRuleTest`, `TimeFormatTest`: plain
-  JVM unit tests.
-- `TrackCacheTest`, `QueueStoreTest`: Robolectric tests for the saved library
-  and queue (round trips, corrupt files, out-of-range values, older formats: an
-  older library cache still shows its songs and keeps their dates added).
-- `MusicLibraryTest`, `LibrarySortTest`: album and artist grouping rules (an
-  album's CD1/CD2 folders make one album), album track order, every sort key in
-  both directions (unknown values last), and a 10,000-song speed check.
-- `FavoritesTest`, `FavoritesTabTest`: hearts survive restarts, moved files,
-  missing memory cards and damaged entries; undo puts songs back where they
-  were; hearting rows, albums and selections, and the Favorites tab.
-- `CrossfadePlaybackTest`: real files, a real ExoPlayer and a simulated speaker
-  (`FakeSpeaker`) that records every sample, when it was heard and how loud. Every
-  crossfade is as long as set and loses nothing, album pairs and crossfade "off" are
-  gapless to the sample, and pausing, jumping, skipping, queue changes, short songs,
-  different sample rates and a failing sound output all work in the middle of one. It also gets files that can't be
-  decoded, are damaged or have hardly any sound, and an output that breaks.
-- `CrossfadePlanTest`: which songs continue an album. `ReplayGainTest`,
-  `SoundProcessorTest`: reading the gains of every file type, and what leveling and
-  the equalizer do to the sound. `SoundSettingsTest`: the settings pages.
-- `LyricsTest`, `TagLyricsTest`: lyrics files with times, offsets, repeated lines and
-  older text encodings, and the lyrics tags of every file type, one of them through a
-  real ExoPlayer. `LyricsViewTest`: the line being sung stays in the middle, reading
-  ahead, tapping a line, and the button on Now Playing; `AppFlowTest` shows a `.lrc` file
-  in the whole app.
-- `BrowseTreeTest`: what a car shows, for a small library and for 3,200 songs, where no
-  list is longer than what Android lets through at once and no song is missing; search,
-  and what spoken requests play. `CarBrowsingTest`: a Media3 browser on the real service
-  browses, plays, shuffles, searches and hears of new favorites; strangers see nothing;
-  covers; Android's own browser, which cars use, connects without freezing the app.
-  `AppFlowTest` plays what the phone's assistant was asked for, or says that PBM doesn't have it.
-- `PlayerWidgetTest`: the widget with the real service: its buttons play, pause and skip,
-  also right after the player started and after the queue's end, and it shows the last
-  song when nothing runs.
-  `WidgetRenderTest` draws every size in light, dark and wallpaper colors and with the
-  largest text, and checks that nothing is cut off.
-- `BackupTest`: every setting, sort order and favorite comes back from a backup file, also
-  when the songs moved; other files and broken values change nothing they shouldn't.
-  `AppFlowTest` saves and restores one with the file picker, also while the phone is turned.
-- `PlaybackFailureMessageTest`: the message about songs that couldn't be played;
-  several failures make one message.
-- `DateAddedTest`: songs keep their "date added" across rescans.
-- `ArtistRulesTest`, `SortPrefixesTest`: featuring words, separators (always and
-  "only for artists on their own"), names never split, the words and symbols
-  skipped when sorting, index letters.
-- `PlayerGesturesTest`: every player gesture and its configuration (including
-  turning one off), a flick back the other way, a song change mid-drag, the
-  live position for "previous", and the screen-reader actions;
-  `ArtworkColorTest`: a cover's main color. `SplitDividerTest`: with one
-  side full screen the edge is free for the queue's rows, the button at the top
-  brings either side back at the last ratio, and a handle held at the edge can
-  still be dragged back. `TabletopSlideTest`: the tabletop
-  panes keep their size while the screen slides.
-- `NowPlayingArtworkTest`: the cover animates on pause and resume, keeps its
-  paused size across track changes, and holds the pause badge until playback
-  resumes, and decodes the cover again (sharp) when its pane grows.
-  `SeekBarGestureTest` exercises both
-  seek modes and checks relative dragging against playback in the real service.
-- `FastScrollbarTest`: proportional dragging, precision slow-down, horizontal
-  swipes left to the tabs, the letter bubble, grids. Holding the visible thumb
-  fast-scrolls; a hold beside it reaches the row.
-- `LibraryFastScrollTest`: scrub the date-added sort across 3,200 songs, preview
-  the album grid's release years with missing tags, preview artist song counts,
-  and reverse the alphabet index and touch targets on all three tabs.
-- `CrashLogTest`, `CrashReportsUiTest`, `CrashReportsViewModelTest`: reports
-  for crashes and Android's freeze (ANR) records, keeping the newest, a share
-  text that stays well under the Binder limit, the share dialog and menu, and
-  a dialog that waits for the previous run's freezes to be recorded. A crash is
-  shown even when the phone's clock went back, and only repeated crashes soon
-  after the start count as crashing at launch.
-- `ArtworkLoaderTest`: embedded pictures are read with limited parallelism,
-  files without one aren't reopened, and folder images map to their uri. After
-  a restart, list covers come from the small copies on disk without opening an
-  audio file; an edited file or a damaged copy is read again, and a large cover
-  never comes from a small copy.
-- `ShuffleWithExoPlayerTest`, `PlaybackServiceTest`: run a real ExoPlayer and
-  the real `PlaybackService` under Robolectric (nothing is played) to check the
-  shuffle order, that the queue is saved and restored (an unchanged restored
-  queue isn't rewritten), and that unreadable files are skipped at most 10 in
-  a row, only for file errors, and never recorded as played.
-- `LaunchTest`: the whole app opens when the next song in the saved queue was
-  deleted, the memory card is gone, the preload cache is damaged, or every saved
-  file is empty, zero-filled or cut short (as after the battery died). When the
-  app keeps crashing at launch, the report is offered before the app starts.
-- `SystemMediaControlsTest`: the real service and ExoPlayer with silent WAV
-  files: opening songs for the first time copies no queue items to the system
-  media session, while the notification controller keeps play/pause, skip,
-  seek, metadata and stop (but not the timeline). Seeking and skipping never look like a
-  pause to other apps, a real pause does, and a song that needs over a second to load is
-  reported as loading. Songs last as long here as they do on a phone (`ClockSpeedSpeaker`).
-- `PlayerViewModelTest`: the view model driving the real service through a real
-  `MediaController` (commands queued before connecting, Play vs. Shuffle, both
-  shuffle queue behaviors, occurrence-specific edits in a 3,200-song queue,
-  ordered forward jumps and rewinds, 10-second seeks, transfers and duplicates
-  in a 3,201-song library with shuffle and repeat, and state mirrored back to
-  the UI). Dropping the last request into an empty, shuffled Playlist keeps it
-  playing next, and queueing 3,000 songs is one playlist edit.
-- `ManualQueueTest` covers replay order after a history jump in shuffle,
-  reuse of the request index during skips and source updates, carrying 100
-  queued requests in one playlist edit, and leaving the shuffle order alone
-  while shuffle is off.
-- `QueueSheetTest` covers reordering, dragging across **Current** and into
-  empty sections, edge scrolling in the embedded queue, queue-row swipes
-  and rebinding, removals, selection across sections, a drag that carries on
-  through a song change, and the rows' screen-reader actions.
-- `QueueReturnButtonTest`: with 3,000 songs in the queue, **Back to now playing**
-  appears below and above the current song and returns to it, leaves when the
-  song is on screen, never covers the last row for good, makes way for a row
-  being dragged, and recomposes no rows.
-- `GestureSettingsTest` covers separate queue swipe bindings, persistence,
-  and both 10-second seek actions. `TabletopFoldTest` checks the landscape,
-  horizontal, half-open requirements and fold bounds, including a crease
-  without a gap. `SplitPlayerTest` checks which windows get the unfolded
-  player and queue (portrait or book posture, at least 600 dp), the snap to
-  the nearest stop, a fling moving one stop, stepping between the ratios, and
-  that **Up Next** only brings a hidden queue back.
-- `SkipAnimationTest`: in every skip animation the current cover rests straight,
-  no cover jumps, covers change places in depth only where they don't overlap,
-  and none is see-through in front of another. `StyledPlayerTest`: swipes skip
-  and spring back in every animation, covers beside the current one show even
-  with swipes turned off, and neither five seconds of playback nor dragging
-  recomposes the moving parts. `PlayClockTest`: motion starts and stops gently,
-  then asks for no frames, and stands still with animations turned off.
-- `SongChangeTest`: when the song changes, the turntable's arm, a cassette's tape,
-  the seek bar's waves and the blurred background go on from where they were, frame
-  by frame; the text's veil is where the text is, also from right to left; and
-  nothing moves behind a full-screen queue.
-- `StyleDrawingTest`: moving outlines stay inside their place and never jump, a
-  waveform flows into the next song's, and text keeps a contrast of 4.5:1 over
-  the moving backgrounds, whatever the cover. `WaveformTest`: levels from
-  samples in every format, sounds in their right place with decoders that count
-  time themselves, songs that can't be read, the cache and its limits
-  (Robolectric can't decode audio, so real files are on the checklist below).
-  `SeekBarGestureTest` seeks in every seek bar style.
-- `PlayerStyleSettingsTest`: styles are saved and restored, an unknown one falls
-  back to the plain player, every option can be reached and picked, and the
-  preview can be swiped and seeked and rests while the app is out of sight.
-  `AppFlowTest` picks a style in the app and finds it on the player, also after
-  a restart.
-- `PlayerStyleRenderTest` and `SkipAnimationRenderTest` draw film strips and
-  contact sheets of every style, light and dark and in every layout, to
-  `app/build/screenshots/styles/`. Look at them after changing a style.
-- `PositionTickRecompositionTest` counts composable runs (`RecompositionCounter`)
-  over 5 s of playback: Now Playing, the unfolded queue, the mini player and
-  the seek bar don't recompose per tick or frame, and the seek bar's drawn
-  thumb keeps its gap in the track. `PlayerViewModelTest` checks that ticks
-  reach only the position flow and run only while it is collected;
-  `PlayerGesturesTest` that "previous" reads the live position.
-- `MusicAppRecompositionTest` counts composable runs (`CompositionCounter`) in the
-  whole app: scan progress runs only the progress line, a song change only the
-  rows it touches, and changing a setting doesn't rebuild the navigation graph.
-  `TrackRowCostTest` scrolls through 3,000 songs: a row runs at most 36
-  composable functions, and only the playing row animates.
-- `QueueModelTest`: thousands of random queue commands (add, remove, move, move
-  between sections, replay, skip, shuffle, clear) on the real player match plain
-  lists edited the same way.
-- `AlbumShuffleTest`, `AlbumShuffleButtonTest`: the Albums tab's **Shuffle**
-  sits where the Songs tab's does, shuffles the albums a search leaves, keeps
-  the last albums clear of it and hides while selecting; albums come in a
-  random order, each whole and in order. `PlayerViewModelTest` checks with the
-  real service that it plays album by album with the song shuffle off.
-- `CloseFromRecentsTest`: the real service, playing silent WAV files in the
-  foreground. Closing from recents stops playback, unless **Keep playing after
-  closing the app** is on. `PlaybackSettingsTest` checks that setting is saved.
-- `LibrarySearchTest`: the search button sits beside **Settings**, opens the field
-  with the keyboard and gives its room back when closed; closing clears the
-  search, Back ends a selection first, and an open search survives rotation.
-- `DetailTrackSelectionTest`: album and artist song selection, action ordering,
-  and cancellation. `TrackRowGestureTest` also checks the square swipe reveal.
-- `FolderTrackSourceTest`: the real folder scan against an in-memory document
-  provider (subfolders, hidden files, playlists, tags and fallbacks, unreadable
-  folders, progress, cover images and disc folders, rescans that skip unchanged
-  files and retry unreadable ones).
-- `LargeFolderScanTest`: a 3,000-song, 300-folder rescan never reads the
-  previous songs on the calling thread, and a folder's songs share one cover
-  URI. `ArtistNamesTest`: each tag is read once and reads as the rules say.
-  `LibrarySpeedTest` times building and sorting 3,000 and 10,000 realistic
-  songs (`RealisticLibrary`).
-- `PathOrderTest`: folder-by-folder song order.
-- `FastScrollTouchThroughTest`: taps and swipes under the fast-scroll strip
-  reach songs, buttons and album cards (3,000-song album, 3,200-song library),
-  while a vertical drag there still fast-scrolls. `AlphabetIndexTest`: where
-  `#` goes on the rail. `LibraryScrollToTopTest`: a tab keeps its place when
-  you come back to it. `SelectionRestorationTest`: a multi-selection survives
-  rotation, folding and a trip to Now Playing, on the library and detail pages.
-- `LibraryViewModelTest`: the library's scan states (first scan with progress,
-  cached list while refreshing, rescans, lost access, empty scans) with a fake
-  `TrackSource`, rescans that start from the shown songs and don't rewrite an
-  unchanged cache, and sort orders that apply and are remembered (also while a
-  large scan reports progress). After an empty scan, the next rescan starts
-  from the cache; a folder whose access can't be kept doesn't replace it.
-  `LibraryBackgroundWorkTest`: the scanned songs are checked off the main
-  thread, and each sorted list comes with its alphabet rail.
-  `AlphabetRailTest`: the screen shows the state's rail as-is, and search
-  results get theirs off the main thread.
-- `AppFlowTest`: the whole app (real activity, view models and playback service)
-  with a folder served by an in-memory document provider: the folder is scanned,
-  tapping a song shows the mini player, which opens Now Playing and collapses
-  back; reversing the sort; Albums tab -> album -> its artist -> back -> Artists tab;
-  double-tap / long-press on the player's artwork open the album / artist;
-  regular and predictive Back from submenus, reversing the opening motion from
-  both settled and still-opening submenus, library visibility during a held
-  mini-player drag, mini-player dismissal, playback settings, and queue confirmations.
-  On an unfolded-phone-size screen, Now Playing opens with the queue beside it;
-  on a phone it doesn't. A second Back tap on a closing page doesn't close the
-  page below, a row swipe set to close the player leaves the library alone,
-  and the mini player glides as the library tabs come and go.
-- `MenuTransitionsTest`: captures opening and Back through a real `NavHost`
-  and compares the slide and fade frame by frame in reverse order.
-- `ScreenRenderTest` renders the screens with Robolectric and writes images
-  to `app/build/screenshots/`. It checks tabletop artwork and track details
-  above the hinge, controls and queue below it, 10-second seek buttons, and
-  the return to the standard layout. On an unfolded phone, it checks the
-  player and queue halves, the divider snapping to 1:1, 1:2 and 2:1, closing
-  the queue by dragging to the edge, the split-screen button and **Up Next**
-  bringing it back, the
-  divider's screen-reader actions, and folding back to the usual player.
+`./gradlew testDebugUnitTest` runs everything on the computer: there are no tests that need a
+phone. Robolectric stands in for Android, so the tests use the real `PlaybackService`,
+ExoPlayer, Media3 controllers and Compose screens; only the sound output, the file decoders
+and the picked folder are imitated. What that can't show is on the manual checklist below.
+
+`ScreenRenderTest` writes pictures of the screens to `app/build/screenshots/`, and
+`PlayerStyleRenderTest` and `SkipAnimationRenderTest` film strips of every player style, light
+and dark and in every layout, to `app/build/screenshots/styles/`. Look at them after changing
+how something looks.
+
+### Helpers
+
+| Helper | What it's for |
+| --- | --- |
+| `testing/FakeDocuments` | A folder as the system's file picker would return it, in memory; files can fail, vanish or have contents |
+| `testing/SilentSong`: `silentSong`, `numberedSong` | Real, playable sound files; the numbered one shows which sample was played when |
+| `testing/TaggedMp3`: `taggedMp3` | An MP3 with the tags you give it |
+| `testing/PlaybackServiceBinding`: `startBindablePlaybackService` | The real playback service, reachable for a `MediaController` |
+| `testing/Controllers`: `ownSession`, `connectNotificationController` | The running service's session as PBM or the notification gets it |
+| `testing/WaitUntil`: `waitUntil`, `PLAYER_STEP` | Waits for other threads and the main looper; with `PLAYER_STEP`, the player's time passes too |
+| `testing/FakeSpeaker`, `ClockSpeedSpeaker` | The phone's sound output: one records every sample, the other plays at a phone's speed |
+| `testing/FakeDecoder`: `encodedSong` | The phone's decoders, for files that aren't plain samples |
+| `testing/NativeBuffersRule` | Needed by every test that draws (`GraphicsMode.NATIVE`), or the test process can abort |
+| `data/RealisticLibrary`: `realisticLibrary(n)`, `medianMs` | A large library with uneven albums and names, and a stopwatch |
+| `ui/CompositionCounter`, `ui/player/RecompositionCounter` | Count what composes: every composable, or one screen's parts |
+| `ui/player/style/StyleLab` | Draws player styles frame by frame |
+
+### Library and files
+
+- `FolderTrackSourceTest`: the real folder scan against an in-memory document provider:
+  subfolders, hidden files, playlists, tags and fallbacks, unreadable folders, progress, cover
+  images, disc folders, and rescans that skip unchanged files and retry unreadable ones.
+  `AudioFileRuleTest`: what counts as an audio file. `LargeFolderScanTest`: a rescan of 3,000
+  songs stays off the calling thread, and a folder's songs share one cover address.
+- `LibraryViewModelTest`: the scan's states (first scan with progress, cached list while
+  refreshing, lost access, empty scans) with a fake `TrackSource`, and sort orders that apply
+  and are remembered, also during a scan. `LibraryBackgroundWorkTest`: sorting and checking
+  stay off the main thread. `DateAddedTest`: songs keep their "date added".
+- `MusicLibraryTest`, `LibrarySortTest`, `PathOrderTest`: grouping, disc and track order, and
+  every sort key in both directions, unknown values last. `ArtistRulesTest`,
+  `ArtistNamesTest`, `SortPrefixesTest`: featuring words, separators, names never split, words
+  skipped when sorting.
+- `JsonFileTest`, `TrackCacheTest`, `QueueStoreTest`: files that are damaged, cut short, from an
+  older version, or read and written at the same moment.
+- `FavoritesTest`: hearts survive restarts, moved files, missing memory cards and damaged
+  entries; undo puts songs back where they were. `BackupTest`: every setting, sort order and
+  favorite comes back, also when the songs moved; broken values change nothing they shouldn't.
+- `LyricsTest`, `WaveformTest`: lyrics with times, offsets, repeated lines and older text
+  encodings; loudness from samples of every format, and its cache (Robolectric can't decode
+  audio, so real files are on the checklist).
+- `ArtworkLoaderTest`, `ArtworkColorTest`: embedded pictures are read a few at a time and, after
+  a restart, come from the small copies on disk; an edited file or a damaged copy is read again.
+- `CrashLogTest`, `CrashReportsUiTest`, `CrashReportsViewModelTest`: crash and freeze reports,
+  the newest kept, a share text far below Android's limit, and what counts as crashing at launch.
+
+### Playback and the queue
+
+- `QueueModelTest`: 8,000 random queue commands (add, remove, move, replay, skip, previous,
+  shuffle, repeat, clear) on the real player keep all four parts of the queue equal to plain
+  lists edited the same way. Add every new queue command here.
+- `ManualQueueTest`, `PlaybackHistoryTest`: replay order after a jump in shuffle, one playlist
+  edit however many songs move, the shuffle order left alone while shuffle is off, and the
+  limit of the history.
+- `PlayerViewModelTest`: the app's side, driving the real service through a real
+  `MediaController`: commands before it is connected, play and shuffle, edits, jumps and
+  duplicates in a queue of 3,200 songs, and the position's own flow.
+- `PlaybackServiceTest`: saving and restoring the queue, and unreadable files, which are skipped
+  at most 10 in a row and never recorded as played. `CloseFromRecentsTest`: closing the app
+  stops playback unless the setting says otherwise. `TagLyricsTest`: lyrics from the tags of
+  every file type.
+- `CurrentFirstShuffleOrderTest`, `ShuffleWithExoPlayerTest`, `AlbumShuffleTest`: the order
+  starts at the chosen song, plays each other one once, and keeps shuffled albums whole.
+- `SystemMediaControlsTest`: what the notification and other apps are told. No queue copies on a
+  song change, no pause when seeking or skipping, a real pause and a slow file reported as they
+  are, and what the play button does at the queue's end. Songs last as long here as on a phone.
+- `CarBrowsingTest`, `BrowseTreeTest`: a Media3 browser on the real service browses, plays,
+  shuffles, searches and hears of new favorites; no list is longer than Android lets through and
+  no song is missing; what spoken requests play; and what strangers don't get to see.
+- `PlayerWidgetTest`, `WidgetRenderTest`: the widget with the real service, also when nothing
+  runs; every layout while playing, paused and empty, on Android 11 and 16; and every size in
+  light, dark and wallpaper colors without anything cut off.
+
+### Sound
+
+- `CrossfadePlaybackTest`: real files, a real ExoPlayer and `FakeSpeaker`. Every crossfade is as
+  long as set and loses nothing; album pairs and crossfade "off" are gapless to the sample;
+  pausing, seeking, skipping, queue changes, short songs, different sample rates, files that
+  can't be decoded and an output that fails all work in the middle of one.
+- `CrossfadePlanTest`: which songs continue an album. `ReplayGainTest`, `SoundProcessorTest`:
+  gains from every file type, and what leveling and the equalizer do to the sound.
+
+### Library screens
+
+- `FavoritesTabTest`, `LibrarySearchTest`, `LibraryRescanTest`, `AlbumShuffleButtonTest`,
+  `LibraryScrollToTopTest`: the tabs, the search, rescans and the shuffle button.
+- `SelectionRestorationTest`, `DetailTrackSelectionTest`, `TrackRowGestureTest`: selections on all
+  six lists (they survive rotation, folding and a trip to Now Playing) and row swipes.
+- `FastScrollbarTest`, `LibraryFastScrollTest`, `FastScrollTouchThroughTest`, `AlphabetIndexTest`,
+  `AlphabetRailTest`: scrubbing 3,200 songs in every sort order, and touches that must reach what
+  is under the rail.
+
+### Player screens
+
+- `PlayerLayoutsTest`: on a phone, on its side, unfolded and half folded, the player plays,
+  skips, seeks, hearts and closes the same way, and has buttons when the artwork is off.
+- `PlayerGesturesTest`: every gesture, what it is set to, a flick back the other way, a song
+  change in the middle of a drag, and the screen-reader actions. `SeekBarGestureTest`: both seek
+  modes in every seek bar style.
+- `NowPlayingArtworkTest`, `LyricsViewTest`, `PlaybackFailureMessageTest`: the cover, the lyrics
+  and the message about songs that couldn't be played.
+- `QueueSheetTest`, `QueueReturnButtonTest`: dragging between the queue's sections, removing and
+  selecting rows, and **Back to now playing** in a queue of 3,000 songs.
+- `SplitPlayerTest`, `SplitDividerTest`, `TabletopFoldTest`, `TabletopSlideTest`: which windows
+  get which layout, and the divider between player and queue.
+- `SkipAnimationTest`, `StyledPlayerTest`, `SongChangeTest`, `StyleDrawingTest`, `PlayClockTest`:
+  covers rest straight and never jump, everything moves on from where it was when the song
+  changes, outlines stay in their place, text keeps a contrast of 4.5:1, and motion stops
+  when it should.
+
+### Settings
+
+- `SettingsPreferencesTest`: any combination of settings comes back as it was saved, under the
+  names that phones and backups already hold; an unknown value falls back to the usual one, and
+  everyone who follows the settings sees a change at once.
+- `SettingsRowsTest`: every row changes its own setting and no other. `GestureSettingsTest`,
+  `GeneralSettingsTest`, `SoundSettingsTest`, `PlayerStyleSettingsTest`: what each page offers.
+
+### The whole app
+
+- `AppFlowTest`: the real activity, view models and service with a folder from an in-memory
+  document provider: scan, play, browse, search, Back (also predictive), the mini player's
+  gestures, tabletop and unfolded phones, lyrics, backup, and requests from the assistant.
+- `LaunchTest`: the app opens when the next song was deleted, the memory card is gone, or any
+  saved file is empty, zero-filled or cut short, as after a dead battery.
+- `MenuTransitionsTest`: opening and Back are the same motion, frame by frame.
+
+### Speed
+
+- `MusicAppRecompositionTest`, `PositionTickRecompositionTest`, `TrackRowCostTest`: count what
+  recomposes. A scan's progress runs only the progress line, a song change only the rows it
+  touches, a position tick nothing, in any player style; a list row runs at most 31 composables.
+- `LibrarySpeedTest`: building, sorting and searching 3,000 and 10,000 realistic songs, also with
+  many tags missing.
 
 ## TODO
 
@@ -842,11 +901,13 @@ Reported on a phone with a 2000+ song library.
 - [x] **Favorites.** Heart songs, whole albums and selections; a tab with only them.
 - [x] **Lyrics** from `.lrc` files and tags, following the music.
 - [ ] **More sort keys** (duration, file name…).
-  Start here: add the key to the enum in `LibrarySort`, its comparator in
-  `sortSongs` / `sortAlbums` / `sortArtists`, and its label in `LibraryLabels`.
+  Start here: add the key to the enum in `LibrarySort` (`SongSortKey` and, for the
+  Favorites tab, `FavoriteSortKey`), its comparator in `sortSongs` / `sortAlbums` /
+  `sortArtists`, and its label in `LibraryLabels` (`sortLabel`).
 - [ ] **Playlists.**
-  Start here: a playlist store in `data/` (like `QueueStore`), a `TrackSource`
-  per playlist, and a new route in `Routes` plus a `composable` in `MusicApp`.
+  Start here: a store in `data/` like `FavoritesStore` (a `JsonFile`, and songs found again
+  after a rescan the way `FavoriteSongs` does it), and a new route in `Routes` with its page
+  in `MusicApp`. A car gets them as one more folder in `BrowseTree`.
 - [ ] **Artist settings**: let the user edit the featuring words, separators,
   "maybe" separators, names never split, and the words and symbols ignored when
   sorting ("The", "A", other languages' articles, quotes, ellipses); or list a
@@ -870,7 +931,8 @@ Reported on a phone with a 2000+ song library.
   `sourceFor` (see `LibraryViewModel.Factory`).
 - [ ] **More song info** (genre, composer…).
   Start here: add a field with a default value to `Track`, read it in
-  `FolderTrackSource.readTags`, and store it in `JsonFiles` and `MediaItems`.
+  `FolderTrackSource.readTags`, store it in `JsonFiles` and `MediaItems`, and raise
+  `TrackCache.VERSION` so that songs already scanned are read again.
 - [ ] **More file types.**
   Start here: `FolderTrackSource.isAudioFile` (and `AudioFileRuleTest`).
 
@@ -889,7 +951,7 @@ Reported on a phone with a 2000+ song library.
   Start here: `Track.artwork` and `FolderTrackSource.coverPriority`.
 - [ ] **Per-song menu** (details, go to album or artist…). Play next and add to
   the end of the queue are swipes already; a menu would make them easier to find.
-  Start here: `TrackRow(trailingContent = …, onLongClick = …)`.
+  Start here: `TrackRow` (its end shows the playing bars, the heart and the length today).
 - [ ] **More buttons on Now Playing** (sleep timer…). The queue already opens
   from **Up Next**.
   Start here: `NowPlayingScreen`'s `topBarActions` slot and `PlayerControlsRow`.
@@ -909,25 +971,24 @@ Reported on a phone with a 2000+ song library.
   Start here: add the command to `PlayerActions`, implement it in
   `PlayerViewModel`, and expose any new state in `PlayerUiState`.
 - [ ] **Remember more playback state** (speed, sleep timer…).
-  Start here: `QueueStore`, which `PlaybackService` saves and restores.
+  Start here: `QueueStore.Modes`, which `QueueKeeper` saves and restores.
 - [ ] **Resume from headset/Bluetooth buttons after the app was closed.**
   Today the play button does nothing once the player service has stopped
   (app swiped away while paused); opening the app restores the queue.
   Start here: declare `androidx.media3.session.MediaButtonReceiver` in the
-  manifest and implement `MediaSession.Callback.onPlaybackResumption` from
+  manifest and implement `onPlaybackResumption` in `SessionCallback` from
   `QueueStore`. Media3 requires playback to actually start once the receiver
   launches the service, or Android stops the app, so test with an unplayable
   saved queue on a device.
-- [ ] **Custom notification buttons** (shuffle, repeat, heart…). PBM's own queue
-  commands to the service exist (`QueueCommands`); the notification has only the
-  standard buttons.
-  Start here: `PlaybackService` (`setMediaNotificationProvider`) and
-  `ManualQueue`, the session's callback.
+- [ ] **Custom notification buttons** (shuffle, repeat, heart…). The notification has only
+  the standard buttons.
+  Start here: `setMediaButtonPreferences` on the session in `PlaybackService`; a command that
+  Media3 doesn't have needs a branch in `SessionCallback.onConnect` and `onCustomCommand`.
 - [x] **Home-screen widget.**
 - [x] **Backup** of settings and favorites to a file.
 - [x] **Android Auto**: browsing, search and voice requests.
 - [x] **Limit which apps can control playback.** Media3 lets only the system, cars and
-  apps with access to notifications control PBM; others can see what plays, no more.
+  apps with access to notifications control PBM; others see the current song, no more.
 
 ### From the code review (December 2026)
 
@@ -966,6 +1027,38 @@ Each is independent.
 - [x] **Holding the visible fast-scroll thumb** fast-scrolls. A hold on the
   strip beside the thumb still selects the song under it.
 
+### From the second code review (December 2026)
+
+Architecture, every class, and the tests. What was unclear is a question in `todo.md`.
+
+- [x] **Playing goes on.** Every play button (the app's, the notification's, a headset's, a
+  car's) starts a finished queue from its top, or with a song that was added after its end.
+  What the queue is from ("Next from …") and shuffle without a queue survive a restart. The
+  service no longer crashes when the sound's format changes while the equalizer turns off.
+- [x] **Nothing saved is lost.** A file that was saved while something else read it could keep
+  its old content (favorites, queue, library). A setting changed right after restoring a backup
+  undid the restore.
+- [x] **Cars** show albums and artists of more than 200 songs whole, play an album they are
+  asked for in order, and find what the app finds (accents, album artists). Apps PBM doesn't
+  know can no longer read the queue.
+- [x] **Library.** Pull to refresh on every tab, a way to scan again after an empty scan, a
+  steady scrollbar in the album grid's year and date orders, and a search that comes back where
+  it was. A new message replaces the one on screen.
+- [x] **Player and queue.** Play and skip buttons when the artwork is off. The queue stays open
+  when the phone is turned, Back ends its selection first, and dragging its first visible row no
+  longer scrolls the list. A page isn't opened over itself. The mini player's gestures can open
+  the album and the artist, and the settings offer only actions that do something there.
+- [x] **Screen readers** get the actions of every row's and the mini player's swipes, and of a
+  hidden favorite button on a half-folded phone.
+- [x] **Simplify.** One session callback, one way into the queue (`QueueCommands`), one settings
+  store, one frame for the library's tabs (`IndexedLibraryTab`), one search (`SearchText`), one
+  multi-selection (`IdSelection`), one JSON file class (`JsonFile`). The three largest files are
+  split.
+- [x] **Tests.** Fewer, and they check more: rules over random settings, sort orders, queue
+  commands and covers instead of examples, and tables over all tabs, layouts and pages instead
+  of a few of them. A test was removed only if another fails when the code is broken the same
+  way. The random covers found text with too little contrast over the moving backgrounds; fixed.
+
 ### Release
 
 - [x] **Add the release signing key to the repository secrets** (see "Release
@@ -983,7 +1076,8 @@ Each is independent.
   (items 40–44), the queue's return button (item 45), favorites (item 46), the
   message about songs that can't be played (item 47), crossfade, volume leveling and
   the equalizer (items 48–51), lyrics (item 52), Android Auto and voice requests
-  (items 53–54), the widget (item 55) and the backup (item 56).
+  (items 53–54), the widget (item 55), the backup (item 56), seeking with KDE Connect
+  (item 57) and the fixes from the second code review (items 58–66).
 - [x] **Tell releases apart.** Every release up to v0.1.6 called itself 0.1.0
   (code 1), so crash reports couldn't say which one crashed. The version now
   comes from the release tag (see "Build and run").
@@ -1201,3 +1295,22 @@ Each is independent.
     Android's media controls: the play button there doesn't flash and the PC shows no
     "now playing" message, but its player follows to the new position. Skip to another
     song: one message. Pause and play: the PC follows.
+58. In Android Auto, open an album (or an artist) with more than 200 songs: all of it can be
+    reached. With shuffle on, say "play <album> on PBM": it plays in order. Search for a name
+    with an accent, typed without it.
+59. With TalkBack, focus a song in the library and one in the queue and open its actions: what
+    swiping the row does is there, and in the queue moving it up and down.
+60. Scroll the queue down and drag its topmost visible row down a few places: the list stays
+    where it is and the row follows the finger.
+61. Hold a queue row to select it, tap a few more, then go Back: the selection ends and the
+    queue stays open. Back again closes it.
+62. Sort Albums by year or date added and drag the scrollbar slowly from top to bottom: the
+    covers pass steadily, without jumps.
+63. Let the last song of a queue end, then add a song to the queue: the mini player shows it,
+    and play starts it. Without adding one, play starts the list from its top.
+64. Open the queue and turn the phone: it stays open. On an album's page, open its song's
+    player and choose the album there: the same page comes back, once.
+65. On a half-folded phone with **Favorite button** off, TalkBack offers "Add to favorites" on
+    the song's title.
+66. Turn **Album artwork** off: Now Playing has play/pause and skip buttons. Set a mini player
+    gesture to open the album or the artist and try it. Pull down on every library tab.

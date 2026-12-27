@@ -77,3 +77,24 @@ known bugs are in the README's TODO section.
   few milliseconds of loading, which a PC connected with KDE Connect took for a pause and
   announced. Pausing and playing are still passed on, because lock screens, watches and the
   PC's own play button need them; whether the PC shows a message for that is up to the PC.
+- **What should Previous do after a jump in the queue?** It goes to the song before the
+  current one in the list, as in most players. **Played** shows what was really heard
+  last, which can be another song after a jump or a queued song. Spotify's button goes
+  by the songs heard.
+- **Should a car shuffle all albums, or search results, too?** The app can (whole albums in
+  random order, and what a search found). In a car the songs, the favorites, one album and
+  one artist have a shuffle entry; two more at the top of long lists seemed too much.
+- **Should another sort key keep the direction?** On Songs, Albums and Artists it does, so
+  "Date added" can start with the oldest. In Favorites the key brings its usual direction
+  (hearted last comes first).
+- **Which cover should a song show?** In the library it's the album's, so that an album
+  looks the same everywhere (and is loaded once); in the player and the queue it's the
+  song's own, which can differ if the files have different pictures.
+- **Should a car list favorites in the order set in the app?** It always shows the song
+  hearted last first.
+- **What if a scan fails while the library is on screen?** The error page replaces the
+  lists, with buttons to scan again or pick a folder. Since the last library is still in
+  memory, a message over it would be less of a surprise; but its songs may not play.
+- **Should releases run lint as well?** `release.yml` only tests and builds. Every push runs
+  lint, so a tag on a pushed commit was linted already. Left as it is, because workflows
+  are only changed when a task needs it.

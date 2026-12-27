@@ -62,3 +62,61 @@
 * Ask for two or three options with trade-offs and one recommendation.
 * You make the decision. Record it and the reason in the README architecture
   section.
+
+# Notes for agent sessions
+
+Start with README's "Architecture": where things are, the data types, the files on the phone,
+the reusable pieces. What follows is what the compiler doesn't tell you.
+
+## Rules that are easy to break
+
+Queue and playback:
+* Songs become media items only through `Track.toMediaItem` (`MediaItems.kt`), which gives each
+  an occurrence id: `queueEntryId` for a one-time request, `contextEntryId` for a song of the
+  playing list. Name rows by that id, never by index or song id: a song can be there twice.
+* Media3 doesn't compare a media item's extras. Requests and list songs therefore also differ in
+  their `requestMetadata`; without that an edit can go unnoticed.
+* Requests always sit right behind the current song, in the natural and in the shuffled order.
+  `ManualQueue.alignPending` keeps it so; an edit in several steps sets `aligning` until it's done.
+* The service's own listeners follow the ExoPlayer, only the session sees `SteadyPlayer`.
+* The controller of the media notification must not get `COMMAND_GET_TIMELINE`: Media3 would copy
+  the whole queue to the system on every song change. Apps PBM doesn't know must not get it either.
+* `SessionCallback.onGetLibraryRoot` answers at once; Media3 blocks the main thread for it.
+* `SoundControls` is written on the main thread and read on the playback thread: replace its values
+  whole. No `CrossfadePlan` at all and a plan without a next song mean different things.
+* `PbmApplication.playbackFiles` runs one task at a time and outlives the service.
+* The app, the service and the widget share objects in memory, so they must stay in one process.
+
+Library and files:
+* A new field of `Track` needs a default value, `JsonFiles`, `MediaItems`, and, if it is read from
+  the file, a new `TrackCache` version (or old songs never get it).
+* A scan that finds nothing never overwrites the cache: the memory card may be out.
+* Settings, sort keys and gestures are stored by enum name: renaming an entry loses the user's choice.
+* Change settings with `PbmApplication.settings.update { … }`, never by writing an old copy back.
+  A new setting needs a field in `SettingsState` and a line in `SettingsPreferences` for reading and
+  one for writing; the backup saves whatever is there. A gesture needs a line in `GestureSettings`.
+* A new `PlayerGestureAction` that does nothing in some place is left out there in `GesturePlace`.
+* Lists and their alphabet rail are made together (`AlphabetSections`) and matched by identity.
+
+Screens:
+* `MusicApp` never reads `libraryState.value` or `playerState.value` while composing itself; pass
+  lambdas or derived values. The position is a flow of its own, read only while drawing.
+* List rows have no animations of their own unless their song is playing (`TrackRowCostTest`).
+* Every library tab has exactly one item above its rows; the fast scroller counts on it.
+* In the queue, a row's `contentType` is its section. Other items' keys go into `QUEUE_NON_ROW_KEYS`.
+* A swipe needs a screen-reader action that does the same.
+
+## Testing
+
+* `--tests 'com.pbm.player.playback.*'` runs one part. The whole suite takes several minutes. Run one
+  build at a time: two test runs side by side (say, of two worktrees) can need more than 16 GB.
+* There is no emulator. Robolectric runs the real service and ExoPlayer: `silentSong` writes a
+  playable file, `startBindablePlaybackService` makes the service reachable for controllers,
+  `ClockSpeedSpeaker` and `FakeSpeaker` stand in for the phone's speaker, `FakeDecoder` for its
+  decoders, `FakeDocuments` for a picked folder, `TaggedMp3` for tags. They are in `testing/`.
+* `realisticLibrary(n)` makes a large library, `medianMs` measures; `CompositionCounter` and
+  `RecompositionCounter` count what recomposes.
+* `QueueModelTest` checks every queue command against plain lists. Add new commands there.
+* `ScreenRenderTest` writes pictures of all screens to `app/build/screenshots/`.
+* Main-thread work posted by Media3 needs `shadowOf(Looper.getMainLooper()).idle()`; what waits for
+  another thread needs a loop with a timeout (`waitUntil`), never a fixed sleep.
