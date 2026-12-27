@@ -61,8 +61,10 @@ import com.pbm.player.data.Track
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.playback.toMediaItem
 import com.pbm.player.testing.FakeDocuments
+import com.pbm.player.testing.PLAYER_STEP
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.testing.waitUntil
 import com.pbm.player.ui.components.ALPHABET_INDEX_TAG
 import com.pbm.player.ui.components.MOTION_MEDIUM
 import com.pbm.player.ui.player.MINI_PLAYER_TAG
@@ -324,6 +326,9 @@ class AppFlowTest {
             compose.waitUntil(TIMEOUT_MS) {
                 compose.onAllNodes(hasText("Now playing")).fetchSemanticsNodes().isNotEmpty()
             }
+            // A phone has no room for the queue beside the player.
+            compose.onNodeWithTag(SPLIT_DIVIDER_TAG).assertDoesNotExist()
+            compose.onNodeWithTag(QUEUE_LIST_TAG).assertDoesNotExist()
             compose.onNodeWithText("Now playing").assertIsDisplayed()
             // The close arrow is hidden by default; the title offers closing as a screen-reader action.
             compose.onNodeWithText("Now playing").performCustomAccessibilityActionWithLabel("Collapse player")
@@ -436,25 +441,37 @@ class AppFlowTest {
     }
 
     @Test
-    fun systemBackFromSettingsSubmenusReturnsToTheSettingsHub() {
+    fun backFromEverySettingsPageReturnsToWhereItWasOpenedFrom() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitForText("2 songs")
             compose.onNodeWithContentDescription("Settings").performClick()
-
-            val pages = mapOf(
-                "General" to "Choose folder",
-                "Playback" to "Relative seeking",
-                "Appearance" to "Show the large cover",
-                "Gestures" to "Artwork · tap",
+            val hub = "Gestures" // The hub's last link: no page of the settings shows it.
+            // Each page: the link that opens it, something only it shows, and the pages it leads on to.
+            class Page(val link: String, val content: String, val pages: List<Page> = emptyList())
+            val pages = listOf(
+                Page("General", "Choose folder"),
+                Page("Playback", "Relative seeking"),
+                Page("Sound", "Crossfade", listOf(Page("Equalizer", "Use equalizer"))),
+                Page("Appearance", "Show the large cover", listOf(Page("Player style", "Turntable"))),
+                Page("Gestures", "Artwork · tap"),
             )
-            for ((page, content) in pages) {
-                compose.onNodeWithText(page).performClick()
-                compose.onNodeWithText(content).assertIsDisplayed()
+            fun shows(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+            fun back() {
                 scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-                compose.onNodeWithText("Settings").assertIsDisplayed()
+                compose.waitForIdle()
             }
+            fun visit(page: Page, from: String) {
+                compose.onNodeWithText(page.link).performClick()
+                compose.onNodeWithText(page.content).assertIsDisplayed()
+                page.pages.forEach { visit(it, from = page.content) }
+                back()
+                compose.onNodeWithText(from).assertIsDisplayed()
+                assertFalse("${page.link} is still there", page.content != "Artwork · tap" && shows(page.content))
+            }
+            pages.forEach { visit(it, from = hub) }
+            compose.onNodeWithText("Settings").assertIsDisplayed()
 
-            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            back()
             compose.onNodeWithText("PBM").assertIsDisplayed()
         }
     }
@@ -850,10 +867,7 @@ class AppFlowTest {
                 prepare()
                 play()
             }
-            repeat(300) {
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
-                if (failures.state.value == null) Thread.sleep(10)
-            }
+            waitUntil(step = PLAYER_STEP) { failures.state.value != null }
             assertEquals(1, failures.state.value?.songs)
 
             scenario.moveToState(Lifecycle.State.RESUMED)
@@ -1026,21 +1040,6 @@ class AppFlowTest {
                 compose.onNodeWithTag(QUEUE_LIST_TAG).assertIsDisplayed()
                 compose.onNodeWithContentDescription("Album artwork").assertIsDisplayed()
             }
-        }
-    }
-
-    @Test
-    fun aPhoneOpensThePlayerWithoutTheQueue() {
-        FakeDocuments.dir("music", "My Music", "Gold" to DocumentsContract.Document.MIME_TYPE_DIR)
-        FakeDocuments.dir("music/Gold", "Gold", "a.mp3" to "audio/mpeg")
-        tag("music/Gold/a.mp3", "Alpha", "Amy", "Gold", track = 1)
-
-        ActivityScenario.launch(MainActivity::class.java).use {
-            waitForText("1 song")
-            compose.onNodeWithText("Alpha").performClick()
-            openPlayer()
-            compose.onNodeWithTag(SPLIT_DIVIDER_TAG).assertDoesNotExist()
-            compose.onNodeWithTag(QUEUE_LIST_TAG).assertDoesNotExist()
         }
     }
 

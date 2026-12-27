@@ -14,11 +14,15 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import com.pbm.player.data.Album
 import com.pbm.player.data.AlbumSortKey
+import com.pbm.player.data.Artist
+import com.pbm.player.data.ArtistSortKey
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.data.sortAlbums
+import com.pbm.player.data.sortArtists
 import com.pbm.player.data.sortSongs
 import com.pbm.player.ui.components.FAST_SCROLL_STRIP_TAG
 import com.pbm.player.ui.player.PlayerGestureAction
@@ -92,13 +96,13 @@ class FastScrollTouchThroughTest {
     }
 
     @Test
-    fun libraryTabsWithAScrollbarLetTapsAndSwipesThroughToSongsAndAlbums() {
+    fun everyLibraryTabWithAScrollbarLetsTapsAndSwipesThrough() {
         val tracks = List(3_200) { index ->
             Track(
                 id = "$index",
                 uri = Uri.EMPTY,
                 title = "Song $index",
-                artist = "Artist ${index % 40}",
+                artist = "Artist ${index / 80}",
                 album = "Album ${index / 10}",
                 durationMs = 200_000,
                 year = 1960 + index / 100,
@@ -109,23 +113,31 @@ class FastScrollTouchThroughTest {
         val library = MusicLibrary(tracks)
         val songSort = SortOrder(SongSortKey.DateAdded)
         val albumSort = SortOrder(AlbumSortKey.Year)
+        val artistSort = SortOrder(ArtistSortKey.SongCount)
         val state = LibraryUiState(
             folderName = "Music",
             library = library,
             tracks = sortSongs(tracks, songSort, library.artistNames, library.titleSortPrefixes),
             albums = sortAlbums(library.albums, albumSort, library.artistNames, library.titleSortPrefixes),
-            artists = library.artists,
+            artists = sortArtists(library.artists, artistSort, library.artistNames),
+            favorites = tracks.take(100),
+            favoriteSongs = FavoriteSongs().plus(tracks.take(100), nowMs = 1),
             songSort = songSort,
             albumSort = albumSort,
+            artistSort = artistSort,
         )
         var played = -1
         var openedAlbum: Album? = null
+        var openedArtist: Artist? = null
+        var playedFavorite = -1
         val swipes = mutableListOf<Pair<String, PlayerGestureAction>>()
         compose.setContent {
             PbmTheme(darkTheme = false, dynamicColor = false) {
                 LibraryScreen(
                     { state }, { null }, {}, {}, { _, index -> played = index }, {},
                     onAlbumClick = { openedAlbum = it },
+                    onArtistClick = { openedArtist = it },
+                    onFavoriteClick = { _, index -> playedFavorite = index },
                     trackActions = TrackActions(onSwipe = { track, action -> swipes += track.id to action }),
                 )
             }
@@ -141,6 +153,17 @@ class FastScrollTouchThroughTest {
         val rightCard = state.albums[1]
         tapNearEndEdge(compose.onNodeWithText(rightCard.title!!))
         assertEquals(rightCard, openedAlbum)
+
+        compose.onNodeWithContentDescription("Artists").performClick()
+        tapNearEndEdge(compose.onNodeWithText(state.artists[0].name))
+        assertEquals(state.artists[0], openedArtist)
+
+        compose.onNodeWithContentDescription("Favorites").performClick()
+        tapNearEndEdge(compose.onNodeWithText(state.favorites[0].title))
+        assertEquals(0, playedFavorite)
+        swipes.clear()
+        swipeLeftFromEndEdge(compose.onNodeWithText(state.favorites[1].title))
+        assertEquals(listOf(state.favorites[1].id to PlayerGestureAction.QueueBack), swipes)
     }
 
     private fun strip(): Rect = compose.onNodeWithTag(FAST_SCROLL_STRIP_TAG).fetchSemanticsNode().boundsInRoot

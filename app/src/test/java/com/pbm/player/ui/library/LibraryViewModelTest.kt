@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.os.Looper
+import androidx.lifecycle.viewModelScope
 import com.pbm.player.R
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.ArtistSortKey
@@ -15,10 +16,12 @@ import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.data.TrackCache
 import com.pbm.player.data.TrackSource
+import com.pbm.player.testing.waitUntil
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -72,16 +75,6 @@ class LibraryViewModelTest {
 
     private fun cachedTracks() = runBlocking { TrackCache(app).load(folder) }?.tracks
 
-    /** Lets background work and main-thread callbacks run until [condition] holds. */
-    private fun waitUntil(condition: () -> Boolean) {
-        repeat(300) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (condition()) return
-            Thread.sleep(10)
-        }
-        throw AssertionError("condition not met in time")
-    }
-
     @Test
     fun theFolderPickerStartsAtTheCurrentFolderOrMusic() {
         assertEquals(
@@ -111,15 +104,6 @@ class LibraryViewModelTest {
         waitUntil { vm.state.value.tracks == tracks }
         collector.cancel()
         assertEquals(emptyList<LibraryUiState>(), states.filter { it.tracks.isEmpty() && !it.isLoading })
-    }
-
-    @Test
-    fun aSavedFolderStartsInTheLoadingStateWithoutFlashingTheNoFolderScreen() {
-        val vm = viewModel()
-        // Nothing has run on the main thread yet.
-        assertTrue(vm.state.value.isLoading)
-        next.complete(tracks)
-        waitUntil { vm.state.value.tracks == tracks }
     }
 
     @Test
@@ -195,7 +179,13 @@ class LibraryViewModelTest {
         vm.rescan()
         waitUntil { vm.state.value.tracks.isEmpty() && !vm.state.value.isRefreshing }
         assertTrue(moved.id in vm.state.value.favoriteSongs)
-        vm.restoreFavorites(vm.state.value.favoriteSongs.songs)
+
+        // A heart taken off can be put back.
+        val removed = vm.state.value.favoriteSongs.songs
+        vm.setFavorite(listOf(moved), false)
+        waitUntil { moved.id !in vm.state.value.favoriteSongs }
+        vm.restoreFavorites(removed)
+        waitUntil { vm.state.value.favoriteSongs.songs == removed }
     }
 
     @Test
@@ -213,40 +203,34 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun lostAccessShowsAReadableError() {
-        next.completeExceptionally(SecurityException("Permission Denial: reading com.android.externalstorage"))
-        val vm = viewModel()
-        waitUntil { vm.state.value.errorMessage != null }
-        assertEquals(app.getString(R.string.library_error_no_access), vm.state.value.errorMessage)
-        assertFalse(vm.state.value.isLoading)
-        assertFalse(vm.state.value.isRefreshing)
+    fun aFailedScanShowsAReadableMessage() {
+        val failures = listOf(
+            SecurityException("Permission Denial: reading com.android.externalstorage") to R.string.library_error_no_access,
+            IllegalArgumentException("No cursor for content://something") to R.string.library_error_scan_failed,
+        )
+        for ((failure, message) in failures) {
+            next = CompletableDeferred<List<Track>>().apply { completeExceptionally(failure) }
+            val vm = viewModel()
+            waitUntil { vm.state.value.errorMessage != null }
+            with(vm.state.value) {
+                assertEquals(app.getString(message), errorMessage)
+                assertFalse(isLoading)
+                assertFalse(isRefreshing)
+            }
+        }
     }
 
     @Test
-    fun otherScanErrorsShowAReadableMessage() {
-        next.completeExceptionally(IllegalArgumentException("No cursor for content://something"))
-        val vm = viewModel()
-        waitUntil { vm.state.value.errorMessage != null }
-        assertEquals(app.getString(R.string.library_error_scan_failed), vm.state.value.errorMessage)
-    }
-
-    @Test
-    fun anEmptyScanDoesNotReplaceTheCache() {
-        runBlocking { TrackCache(app).save(folder, "Music", tracks) }
-        next.complete(emptyList())
-        val vm = viewModel()
-        waitUntil { !vm.state.value.isRefreshing && vm.state.value.tracks.isEmpty() }
-        assertTrue(vm.state.value.errorMessage == null)
-        assertEquals(tracks, cachedTracks())
-    }
-
-    @Test
-    fun aRescanAfterAnEmptyScanStartsFromTheCacheSoSongsKeepTheirDates() {
+    fun anEmptyScanKeepsTheCacheSoARescanFindsSongsWithTheirDates() {
         val dated = tracks.map { it.copy(dateAddedMs = 1_000L) }
         runBlocking { TrackCache(app).save(folder, "Music", dated) }
         next.complete(emptyList())
         val vm = viewModel()
-        waitUntil { !vm.state.value.isRefreshing && vm.state.value.tracks.isEmpty() }
+        // Until the scan's work, saving included, has ended: only the state's own collector is left.
+        waitUntil { previousScans.size == 1 && vm.viewModelScope.coroutineContext.job.children.count() == 1 }
+        assertEquals(emptyList<Track>(), vm.state.value.tracks)
+        assertNull(vm.state.value.errorMessage)
+        assertEquals(dated, cachedTracks())
 
         // The files are back: the rescan reuses the cached songs and their dates.
         next = CompletableDeferred(tracks)
@@ -302,12 +286,8 @@ class LibraryViewModelTest {
         try {
             waitUntil { vm.state.value.tracks.size == many.size && vm.state.value.scanProgress != null }
             vm.setSongSort(SortOrder(SongSortKey.Title, reversed = true))
-            // Ten seconds of progress reports, or until the new order shows.
-            for (attempt in 0 until 1_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                if (vm.state.value.tracks.firstOrNull() == many.last()) break
-                Thread.sleep(10)
-            }
+            // While the progress reports keep coming.
+            waitUntil(sleepMs = 10) { vm.state.value.tracks.firstOrNull() == many.last() }
             assertEquals(many.last(), vm.state.value.tracks.first())
             assertTrue("still scanning", !scanning.isCompleted)
         } finally {

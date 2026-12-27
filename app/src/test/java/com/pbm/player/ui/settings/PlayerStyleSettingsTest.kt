@@ -1,7 +1,5 @@
 package com.pbm.player.ui.settings
 
-import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -34,6 +32,7 @@ import com.pbm.player.data.ArtworkSource
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.realisticLibrary
 import com.pbm.player.playback.PlayerUiState
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.player.style.CoverShape
 import com.pbm.player.ui.player.style.PlayerBackground
 import com.pbm.player.ui.player.style.PlayerStyle
@@ -43,10 +42,8 @@ import com.pbm.player.ui.player.style.StyleLab
 import com.pbm.player.ui.player.style.StyleLab.bitmap
 import com.pbm.player.ui.player.style.StyleLab.loadImages
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,39 +56,11 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-hdpi")
 class PlayerStyleSettingsTest {
+    @get:Rule(order = 0)
+    val buffers = NativeBuffersRule()
+
     @get:Rule
     val compose = createComposeRule()
-
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
-
-    private fun preferences() = SettingsPreferences(RuntimeEnvironment.getApplication())
-
-    @Test
-    fun everyOptionIsSavedAndReadBack() {
-        assertEquals("the plain player until the user picks something", PlayerStyle(), preferences().read().appearance.playerStyle)
-        val styles = List(maxOf(CoverShape.entries.size, SkipAnimation.entries.size, SeekBarStyle.entries.size)) { i ->
-            PlayerStyle(
-                CoverShape.entries[i % CoverShape.entries.size],
-                SkipAnimation.entries[i % SkipAnimation.entries.size],
-                SeekBarStyle.entries[i % SeekBarStyle.entries.size],
-                PlayerBackground.entries[i % PlayerBackground.entries.size],
-            )
-        }
-        for (style in styles) {
-            preferences().run { write(read().run { copy(appearance = appearance.copy(playerStyle = style)) }) }
-            assertEquals(style, preferences().read().appearance.playerStyle)
-        }
-    }
-
-    @Test
-    fun anOptionThatNoLongerExistsGoesBackToThePlainOne() {
-        val saved = RuntimeEnvironment.getApplication().getSharedPreferences("settings", Context.MODE_PRIVATE)
-        saved.edit().putString("style_cover", "Hologram").putString("style_skip", "Cube").commit()
-        assertEquals(PlayerStyle(skip = SkipAnimation.Cube), preferences().read().appearance.playerStyle)
-    }
 
     @Test
     fun aTileChoosesItsOptionAndResetBringsThePlainPlayerBack() {

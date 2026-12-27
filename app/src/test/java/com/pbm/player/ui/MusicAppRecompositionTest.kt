@@ -221,6 +221,8 @@ class MusicAppRecompositionTest {
             graph.check()
         }
         report("$SETTING_CHANGES setting changes", graph.count)
+        // The page did follow each change, and was counted: the zeros below mean something.
+        assertEquals(SETTING_CHANGES, counter["SettingsScreenKt.PlaybackSettingsScreen"])
         assertEquals(0, graph.count)
         assertEquals(0, counter["MusicAppKt.MusicApp"])
     }

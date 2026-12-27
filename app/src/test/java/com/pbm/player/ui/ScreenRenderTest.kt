@@ -42,6 +42,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.FavoriteSongs
@@ -81,11 +82,9 @@ import com.pbm.player.ui.settings.SettingsState
 import com.pbm.player.ui.settings.SoundSettingsScreen
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
-import java.nio.ByteBuffer
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -104,20 +103,11 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
 class ScreenRenderTest {
 
+    @get:Rule(order = 0)
+    val buffers = NativeBuffersRule()
+
     @get:Rule
     val compose = createComposeRule()
-
-    /**
-     * Robolectric's native graphics looks up its java.nio buffer classes the first time it needs
-     * them. If that first time is on the background thread that frees the native memory of
-     * discarded drawings (after a pane leaves the screen), the lookup fails and the test process
-     * aborts ("JniConstants: Class not found: java/nio/ShortBuffer"). One buffer copy on the main
-     * thread does the lookup safely up front.
-     */
-    @Before
-    fun loadNativeBufferClassesOnTheMainThread() {
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
 
     private val tracks = listOf(
         Track("1", Uri.EMPTY, "First Song", "Sample Artist", "Sample Album", 200_000),

@@ -113,19 +113,11 @@ class SoundSettingsTest {
     }
 
     @Test
-    fun soundSettingsAreRemembered() {
-        val prefs = SettingsPreferences(context)
-        val chosen = SoundSettings(7, VolumeLeveling.Song, EqualizerSettings(true, EqualizerPreset.Jazz.gainsDb))
-        assertEquals(SoundSettings(), prefs.read().sound)
-        prefs.write(prefs.read().copy(sound = chosen))
-        assertEquals(chosen, SettingsPreferences(context).read().sound)
-
-        // Values from another version, or a damaged file, fall back to the defaults.
+    fun damagedSoundSettingsAreReadAsNearAsCanBe() {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
-            .putInt("crossfade_seconds", 99).putString("volume_leveling", "Radio").putString("equalizer_gains", "1 2 x").commit()
-        val read = prefs.read().sound
-        assertEquals(12, read.crossfadeSeconds)
-        assertEquals(VolumeLeveling.Off, read.leveling)
+            .putInt("crossfade_seconds", 99).putString("equalizer_gains", "1 2 x").commit()
+        val read = SettingsPreferences(context).read().sound
+        assertEquals(SoundSettings.MAX_CROSSFADE_SECONDS, read.crossfadeSeconds)
         assertEquals(EqualizerSettings.FLAT, read.equalizer.gainsDb)
     }
 

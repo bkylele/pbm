@@ -12,13 +12,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.ui.theme.PbmTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -44,6 +48,8 @@ class LibraryScrollToTopTest {
         tracks = tracks,
         albums = library.albums,
         artists = library.artists,
+        favorites = tracks,
+        favoriteSongs = FavoriteSongs().plus(tracks, nowMs = 1),
     )
 
     /** The list of the tab on screen (the pager itself scrolls horizontally). */
@@ -71,6 +77,21 @@ class LibraryScrollToTopTest {
         compose.onNodeWithContentDescription("Artists").performClick()
         compose.onNodeWithContentDescription("Songs").performClick()
         compose.onNodeWithText("Song 1500").assertIsDisplayed()
+    }
+
+    @Test
+    fun theTitleTakesEveryTabToItsTop() {
+        compose.setContent { PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}) } }
+        fun scrolled() = compose.onNode(tabList).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        for (tab in LibraryTab.entries) {
+            val name = RuntimeEnvironment.getApplication().getString(tab.title)
+            compose.onNodeWithContentDescription(name).performClick()
+            compose.onNode(tabList).performScrollToIndex(90) // There are 100 artists.
+            assertTrue("$name didn't scroll", scrolled() > 0f)
+            compose.onNodeWithText("PBM").performClick()
+            compose.waitForIdle()
+            assertEquals(name, 0f, scrolled(), 0f)
+        }
     }
 
     @Test

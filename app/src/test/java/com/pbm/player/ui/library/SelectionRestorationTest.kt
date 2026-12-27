@@ -1,12 +1,14 @@
 package com.pbm.player.ui.library
 
 import android.net.Uri
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
+import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.ui.TrackActions
@@ -35,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
 class SelectionRestorationTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val tracks = List(6) { index ->
         Track(
@@ -52,6 +55,46 @@ class SelectionRestorationTest {
             albums = library.albums,
             artists = library.artists,
         )
+    }
+
+    /** The six lists with a selection, each with an entry to hold down. */
+    private enum class SelectableList(val entry: String) {
+        Songs("Song 1"), Albums("Album 1"), Artists("Artist 1"), Favorites("Song 1"), AlbumPage("Song 1"), ArtistPage("Song 1")
+    }
+
+    @Test
+    fun onEveryListHoldingSelectsAndTheSelectionSurvivesRecreationUntilBack() {
+        val tester = StateRestorationTester(compose)
+        val state = libraryState(tracks).copy(favorites = tracks, favoriteSongs = FavoriteSongs().plus(tracks, nowMs = 1))
+        var shown by mutableStateOf(SelectableList.Songs)
+        tester.setContent {
+            PbmTheme {
+                key(shown) {
+                    when (shown) {
+                        SelectableList.AlbumPage -> AlbumScreen(state.albums.first(), false, null, {}, {}, {}, {})
+                        SelectableList.ArtistPage -> ArtistScreen(state.artists.first(), false, null, {}, {}, {}, {}, {})
+                        else -> LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {})
+                    }
+                }
+            }
+        }
+        for (list in SelectableList.entries) {
+            shown = list
+            if (list <= SelectableList.Favorites) compose.onNodeWithContentDescription(list.name).performClick()
+            // The pages show the first album and artist, which have songs 0 to 2.
+            compose.onNodeWithText(list.entry).performTouchInput { longClick() }
+            compose.onNodeWithText("1 selected").assertIsDisplayed()
+
+            tester.emulateSavedInstanceStateRestore()
+            compose.onNodeWithText("1 selected").assertIsDisplayed()
+
+            compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onNodeWithText("1 selected").assertDoesNotExist()
+            tester.emulateSavedInstanceStateRestore()
+            compose.onNodeWithText("1 selected").assertDoesNotExist()
+            compose.onNodeWithText(list.entry).assertIsDisplayed()
+        }
     }
 
     @Test

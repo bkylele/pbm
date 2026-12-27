@@ -7,16 +7,13 @@ import android.os.Looper
 import com.pbm.player.data.AlbumSortKey
 import com.pbm.player.data.ArtistSortKey
 import com.pbm.player.data.LibraryPreferences
-import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.ScanProgress
 import com.pbm.player.data.SongSortKey
 import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.data.TrackSource
-import com.pbm.player.data.medianMs
 import com.pbm.player.data.realisticLibrary
-import com.pbm.player.data.sortSongs
-import com.pbm.player.data.withDatesAddedFrom
+import com.pbm.player.testing.waitUntil
 import java.io.File
 import java.util.Collections
 import org.junit.Assert.assertEquals
@@ -47,15 +44,6 @@ class LibraryBackgroundWorkTest {
     fun setUp() {
         app.getSharedPreferences("library", Context.MODE_PRIVATE).edit().clear().commit()
         File(app.filesDir, "library_cache.json").delete()
-    }
-
-    private fun waitUntil(condition: () -> Boolean) {
-        repeat(500) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (condition()) return
-            Thread.sleep(10)
-        }
-        throw AssertionError("condition not met in time")
     }
 
     private fun scannedViewModel(scanned: List<Track>): LibraryViewModel {
@@ -109,31 +97,5 @@ class LibraryBackgroundWorkTest {
         // Reversed: the last letter comes first, right after the header.
         val reversed = vm.state.value.songSections.starts
         assertEquals(1, reversed[reversed.keys.filter { it != "#" }.max()])
-    }
-
-    /**
-     * Prints what used to cost the main thread: the view model's step after a launch rescan
-     * (nothing changed), and the songs' alphabet rail, which the screen worked out each time it
-     * showed the Songs tab.
-     */
-    @Test
-    fun measureTheWorkMovedOffTheMainThread() {
-        val rescanned = songs.map { it }
-        lateinit var result: List<Track>
-        val start = System.nanoTime()
-        result = rescanned.distinctBy { it.id }.withDatesAddedFrom(songs, nowMs = 0L)
-        val first = (System.nanoTime() - start) / 1e6
-        val warm = medianMs { result = rescanned.distinctBy { it.id }.withDatesAddedFrom(songs, nowMs = 0L) }
-        println("View model step after scanning 3,000 songs: dedupe + dates %.1f ms the first time, %.1f ms warmed up".format(first, warm))
-        assertEquals(songs, result)
-
-        for (count in listOf(3_000, 10_000)) {
-            val library = MusicLibrary(realisticLibrary(count))
-            val report = SongSortKey.entries.filter { it != SongSortKey.DateAdded && it != SongSortKey.Year }.joinToString("; ") { key ->
-                val sorted = sortSongs(library.tracks, SortOrder(key), library.artistNames, library.titleSortPrefixes)
-                "by ${key.name.lowercase()} %.1f ms".format(medianMs { songSections(library, sorted, key) })
-            }
-            println("Songs alphabet rail of $count songs: $report")
-        }
     }
 }

@@ -2,6 +2,7 @@ package com.pbm.player.ui.diagnostics
 
 import android.app.Application
 import com.pbm.player.diagnostics.CrashLog
+import com.pbm.player.testing.waitUntil
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertFalse
@@ -48,12 +49,8 @@ class CrashReportsViewModelTest {
         assertFalse(vm.state.value.showDialog)
 
         recorded.complete(Unit)
-        // refresh() hops to Dispatchers.IO; give it time to come back to the main looper.
-        val deadline = System.currentTimeMillis() + 5_000
-        while (!vm.state.value.showDialog && System.currentTimeMillis() < deadline) {
-            shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
+        // refresh() hops to Dispatchers.IO and back to the main looper.
+        waitUntil { vm.state.value.showDialog }
         assertTrue(vm.state.value.showDialog)
     }
 }

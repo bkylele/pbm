@@ -93,13 +93,6 @@ class FavoritesTabTest {
     }
 
     @Test
-    fun withoutFavoritesTheTabSaysHowToAddThem() {
-        showLibrary()
-        openTab("Favorites")
-        compose.onNodeWithText("No favorites yet").assertIsDisplayed()
-    }
-
-    @Test
     fun aRowsHeartInTheTabTakesTheSongOff() {
         favorites = FavoriteSongs().plus(tracks, nowMs = 1)
         showLibrary()

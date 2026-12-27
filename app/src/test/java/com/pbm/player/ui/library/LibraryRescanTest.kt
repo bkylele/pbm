@@ -1,6 +1,5 @@
 package com.pbm.player.ui.library
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,10 +15,9 @@ import androidx.compose.ui.test.swipe
 import com.pbm.player.data.FavoriteSongs
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +30,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
 class LibraryRescanTest {
+    @get:Rule(order = 0)
+    val buffers = NativeBuffersRule()
+
     @get:Rule
     val compose = createComposeRule()
 
@@ -41,12 +42,6 @@ class LibraryRescanTest {
     )
     private var state by mutableStateOf(full)
     private var rescans = 0
-
-    @Before
-    fun warmUpNativeGraphics() {
-        // Loads the native buffer classes on this thread, so freeing a disposed pane later can't abort.
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
 
     private fun show() = compose.setContent {
         PbmTheme { LibraryScreen({ state }, { null }, {}, { rescans++ }, { _, _ -> }, {}) }

@@ -9,12 +9,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pbm.player.diagnostics.CrashLog
+import com.pbm.player.testing.waitUntil
 import java.io.File
+import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -100,10 +101,16 @@ class CrashReportsUiTest {
 
     @Test
     fun noReportsMeansNoMenuAndNoDialog() {
-        compose.setContent { Host() }
+        lateinit var vm: CrashReportsViewModel
+        compose.setContent {
+            vm = viewModel(factory = CrashReportsViewModel.Factory)
+            Host()
+        }
+        compose.waitForIdle()
+        // The reports are read on another thread: only after that is "nothing" an answer.
+        waitUntil { vm.viewModelScope.coroutineContext.job.children.none() }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("More options").assertDoesNotExist()
         compose.onNodeWithText("PBM stopped unexpectedly").assertDoesNotExist()
-        assertNotNull(log)
     }
 }

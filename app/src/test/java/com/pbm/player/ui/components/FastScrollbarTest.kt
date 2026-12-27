@@ -153,18 +153,6 @@ class FastScrollbarTest {
         assertEquals(0, listState.firstVisibleItemIndex)
     }
 
-    @Test
-    fun bubbleShowsLabelWhileDragging() {
-        setList()
-        compose.onNodeWithText("S5").assertDoesNotExist()
-        drag(0.3f, 0.5f)
-        compose.waitForIdle()
-        compose.onNodeWithText("S${listState.firstVisibleItemIndex / 100}").assertIsDisplayed()
-        release()
-        compose.waitForIdle()
-        compose.onNodeWithText("S${listState.firstVisibleItemIndex / 100}").assertDoesNotExist()
-    }
-
     private fun centerY(tag: String): Dp = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().let { (it.top + it.bottom) / 2 }
 
     @Test
@@ -203,8 +191,9 @@ class FastScrollbarTest {
     }
 
     @Test
-    fun letterUpdatesWhenDraggingFurther() {
+    fun theBubbleShowsTheLetterOnlyWhileDraggingAndFollowsTheList() {
         setList()
+        compose.onNodeWithText("S5").assertDoesNotExist()
         drag(0.3f, 0.5f)
         compose.waitForIdle()
         compose.onNodeWithText("S${listState.firstVisibleItemIndex / 100}").assertIsDisplayed()
@@ -216,6 +205,8 @@ class FastScrollbarTest {
         compose.onNodeWithText("S$second").assertIsDisplayed()
         compose.onNodeWithText("S$first").assertDoesNotExist()
         release()
+        compose.waitForIdle()
+        compose.onNodeWithText("S$second").assertDoesNotExist()
     }
 
     private val clicks = mutableListOf<Int>()

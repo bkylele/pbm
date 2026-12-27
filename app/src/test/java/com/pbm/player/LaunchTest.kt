@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.test.core.app.ActivityScenario
+import com.pbm.player.data.FavoritesStore
 import com.pbm.player.data.LibraryPreferences
 import com.pbm.player.data.Track
 import com.pbm.player.data.TrackCache
@@ -20,8 +21,10 @@ import com.pbm.player.playback.HistoryVisit
 import com.pbm.player.playback.PlaybackService
 import com.pbm.player.playback.QueueStore
 import com.pbm.player.testing.FakeDocuments
+import com.pbm.player.testing.PLAYER_STEP
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.testing.waitUntil
 import java.io.File
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
@@ -70,6 +73,10 @@ class LaunchTest {
         }
         LibraryPreferences(app).folderUri = folder
         runBlocking { TrackCache(app).save(folder, "My Music", tracks) }
+        FavoritesStore(app).run {
+            set(tracks.take(2), true)
+            runBlocking { current() } // Saved.
+        }
         QueueStore(app).apply {
             saveTracks(tracks, tracks.indices.toList())
             saveHistory(listOf(HistoryVisit("history:1", "context:1", tracks.last())))
@@ -88,11 +95,8 @@ class LaunchTest {
         val anyController = MediaSession.ControllerInfo.createTestOnlyControllerInfo(app.packageName, 0, 0, 0, 0, true, Bundle.EMPTY, true)
         val player = service!!.get().onGetSession(anyController)!!.player
         ActivityScenario.launch(MainActivity::class.java).use {
-            var turnsLeft = 600
-            while (!ready(player)) {
-                if (turnsLeft-- == 0) throw AssertionError("not ready: ${player.mediaItemCount} songs, state ${player.playbackState}, ${player.playerError}")
-                runPendingWork()
-            }
+            val state = { "not ready: ${player.mediaItemCount} songs, state ${player.playbackState}, ${player.playerError}" }
+            waitUntil(step = PLAYER_STEP, tries = 600, state = state) { ready(player) }
             repeat(40) { runPendingWork() }
         }
         assertEquals("crash reports", emptyList<String>(), CrashLog(app).reports().map { it.readText() })
@@ -175,7 +179,7 @@ class LaunchTest {
 
     private fun opensWithDamagedFiles(damage: (ByteArray) -> ByteArray) {
         val files = app.filesDir.listFiles().orEmpty().filter { it.isFile }
-        assertEquals(setOf("library_cache.json", "queue.json", "queue_history.json"), files.mapTo(HashSet()) { it.name })
+        assertEquals(setOf("favorites.json", "library_cache.json", "queue.json", "queue_history.json"), files.mapTo(HashSet()) { it.name })
         files.forEach { it.writeBytes(damage(it.readBytes())) }
         // The folder is still known, so the library comes back; the queue is lost.
         launch { shows("6 songs") }

@@ -1,6 +1,5 @@
 package com.pbm.player.ui.library
 
-import android.graphics.Bitmap
 import android.net.Uri
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.OnBackPressedDispatcher
@@ -25,8 +24,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
+import com.pbm.player.testing.NativeBuffersRule
 import com.pbm.player.ui.theme.PbmTheme
-import java.nio.ByteBuffer
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
@@ -38,7 +37,6 @@ import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +51,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
 class LibrarySearchTest {
+    @get:Rule(order = 0)
+    val buffers = NativeBuffersRule()
+
     @get:Rule
     val compose = createComposeRule()
 
@@ -70,12 +71,6 @@ class LibrarySearchTest {
     private val button get() = compose.onNodeWithContentDescription("Search")
     private val closeButton get() = compose.onNodeWithContentDescription("Close search")
     private val field get() = compose.onNodeWithContentDescription("Search songs, albums, artists")
-
-    @Before
-    fun warmUpNativeGraphics() {
-        // Loads the native buffer classes on this thread, so freeing a disposed pane later can't abort.
-        Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(ByteBuffer.allocate(16))
-    }
 
     private fun show() = compose.setContent {
         back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher

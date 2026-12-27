@@ -1,7 +1,20 @@
 package com.pbm.player.ui.settings
 
 import android.content.Context
+import com.pbm.player.playback.sound.EqualizerSettings
+import com.pbm.player.playback.sound.SoundSettings
+import com.pbm.player.playback.sound.VolumeLeveling
+import com.pbm.player.ui.player.PlayerButtons
+import com.pbm.player.ui.player.PlayerGestureAction
+import com.pbm.player.ui.player.PlayerGestures
+import com.pbm.player.ui.player.style.CoverShape
+import com.pbm.player.ui.player.style.PlayerBackground
+import com.pbm.player.ui.player.style.PlayerStyle
+import com.pbm.player.ui.player.style.SeekBarStyle
+import com.pbm.player.ui.player.style.SkipAnimation
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +46,62 @@ class SettingsPreferencesTest {
                 "equalizer_gains" to SettingsState().sound.equalizer.gainsDb.joinToString(" "),
             ),
             saved.all,
+        )
+    }
+
+    @Test
+    fun whateverIsWrittenIsReadBack() {
+        val random = Random(20261227)
+        val preferences = SettingsPreferences(context)
+        repeat(200) { round ->
+            val state = random.settings()
+            preferences.write(state)
+            assertEquals("round $round", state, preferences.read())
+            assertEquals("round $round, after a restart", state, SettingsPreferences(context).read())
+        }
+    }
+
+    /** A newer PBM may know more options than this one, and leaves their names behind. */
+    @Test
+    fun anUnknownNameGoesBackToTheDefaultOfEverySetting() {
+        val preferences = SettingsPreferences(context)
+        preferences.write(SettingsState())
+        // Every setting saved as a name, so that a new one is covered too. The gains are numbers.
+        val names = saved.all.filterValues { it is String }.keys - "equalizer_gains"
+        assertTrue("$names", names.size >= GestureSettings.size + 5)
+        for (key in names) {
+            preferences.write(SettingsState())
+            saved.edit().putString(key, "FromANewerPbm").commit()
+            assertEquals(key, SettingsState(), preferences.read())
+        }
+    }
+
+    private fun Random.settings(): SettingsState {
+        fun <T> one(of: List<T>) = of[nextInt(of.size)]
+        return SettingsState(
+            gestures = GestureSettings.fold(PlayerGestures.Default) { gestures, setting -> setting.set(gestures, one(PlayerGestureAction.entries)) },
+            appearance = AppearanceSettings(
+                buttons = PlayerButtons(
+                    nowPlayingClose = nextBoolean(), miniPlayerSkipNext = nextBoolean(), nowPlayingPlayPause = nextBoolean(),
+                    nowPlayingSkipPrevious = nextBoolean(), nowPlayingSkipNext = nextBoolean(), nowPlayingFavorite = nextBoolean(),
+                ),
+                showArtwork = nextBoolean(),
+                showTrackDetails = nextBoolean(),
+                playerStyle = PlayerStyle(
+                    one(CoverShape.entries), one(SkipAnimation.entries), one(SeekBarStyle.entries), one(PlayerBackground.entries),
+                ),
+            ),
+            clearQueueOnShufflePlay = nextBoolean(),
+            relativeSeeking = nextBoolean(),
+            keepPlayingWhenClosed = nextBoolean(),
+            sound = SoundSettings(
+                crossfadeSeconds = nextInt(SoundSettings.MAX_CROSSFADE_SECONDS + 1),
+                leveling = one(VolumeLeveling.entries),
+                equalizer = EqualizerSettings(
+                    enabled = nextBoolean(),
+                    gainsDb = List(EqualizerSettings.BANDS_HZ.size) { (nextFloat() * 2 - 1) * EqualizerSettings.MAX_GAIN_DB },
+                ),
+            ),
         )
     }
 

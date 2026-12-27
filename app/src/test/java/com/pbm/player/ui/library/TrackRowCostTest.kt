@@ -19,8 +19,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * What song rows cost while scrolling through a 3,000-song list: every row the list composes is
+ * What song rows cost while scrolling through a list: every composable the list runs for a row is
  * counted, and the main thread's allocations and time are printed for comparison across changes.
+ * The count per row is the same for any length of list, so a few screens of rows are enough.
  * Only the playing row may set up the "now playing" animations.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -52,40 +53,35 @@ class TrackRowCostTest {
         val rowHeight = list.layoutInfo.visibleItemsInfo.first().size.toFloat()
         val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
 
-        fun scrollThrough(): Pair<Long, Long> {
-            counter.reset()
-            compose.runOnIdle { list.requestScrollToItem(0) }
+        counter.reset()
+        val bytesBefore = threads.currentThreadAllocatedBytes
+        val start = System.nanoTime()
+        while (list.canScrollForward) {
+            compose.runOnIdle { list.dispatchRawDelta(rowHeight * ROWS_PER_STEP) }
             compose.waitForIdle()
-            val bytes = threads.currentThreadAllocatedBytes
-            val start = System.nanoTime()
-            while (list.canScrollForward) {
-                compose.runOnIdle { list.dispatchRawDelta(rowHeight * ROWS_PER_STEP) }
-                compose.waitForIdle()
-            }
-            return (threads.currentThreadAllocatedBytes - bytes) to (System.nanoTime() - start) / 1_000_000
         }
-
-        scrollThrough() // Warms up the JIT.
-        val (bytes, ms) = scrollThrough()
+        val bytes = threads.currentThreadAllocatedBytes - bytesBefore
+        val ms = (System.nanoTime() - start) / 1_000_000
         val rows = counter["TrackRowKt.TrackRow"]
+        val perRow = counter.sum { true }.toDouble() / rows
         println(
             "Scrolling through $SONG_COUNT songs: $rows rows composed, ${bytes / rows} bytes allocated and " +
                 "${"%.3f".format(ms.toDouble() / rows)} ms per row ($ms ms in all), " +
-                "${counter.sum { true } / rows} composable functions per row; " +
+                "${"%.2f".format(perRow)} composable functions per row; " +
                 "compositions: ${counter.top(30)}",
         )
 
         assertTrue(rows >= SONG_COUNT - 20)
         assertEquals("rows with a now playing mark", 1, counter["AnimatedVisibilityKt.AnimatedVisibility"])
-        // 30 now. With Material's clickable ListItem and its animations in every row it was 66.
-        val perRow = counter.sum { true } / rows
+        // With Material's clickable ListItem and its animations in every row it was 66.
         assertTrue("$perRow composable functions per row", perRow <= MAX_COMPOSABLES_PER_ROW)
     }
 
     private companion object {
-        const val SONG_COUNT = 3_000
+        const val SONG_COUNT = 300
         const val ROWS_PER_STEP = 7
-        const val PLAYING = "song5"
-        const val MAX_COMPOSABLES_PER_ROW = 36
+        /** Far enough down that its row is composed by the scrolling, and so counted. */
+        const val PLAYING = "song150"
+        const val MAX_COMPOSABLES_PER_ROW = 31.0 // 30.4 now: one more per row fails.
     }
 }
