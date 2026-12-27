@@ -38,9 +38,9 @@ import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.FastScrollbar
 import com.pbm.player.ui.components.FavoriteButton
+import com.pbm.player.ui.TrackActions
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
-import com.pbm.player.ui.player.PlayerGestureAction
 
 /**
  * One album: its cover, title, artist and year, Shuffle / Play, and every song of the album
@@ -63,14 +63,9 @@ fun AlbumScreen(
     modifier: Modifier = Modifier,
     onArtistClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(),
-    onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
-    trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
-    trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
+    trackActions: TrackActions = TrackActions.None,
     onQueueAlbum: (() -> Unit)? = null,
-    onPlaySelected: (List<Track>) -> Unit = {},
-    onQueueSelected: (List<Track>) -> Unit = {},
     favorites: FavoriteSongs = FavoriteSongs(),
-    onSetFavorite: (List<Track>, Boolean) -> Unit = { _, _ -> },
 ) {
     val listState = rememberLazyListState()
     val selection = rememberDetailTrackSelection(album?.tracks, loading)
@@ -79,17 +74,17 @@ fun AlbumScreen(
         loading = loading,
         onBack = onBack,
         selection = selection,
-        onPlaySelected = onPlaySelected,
-        onQueueSelected = onQueueSelected,
+        onPlaySelected = trackActions.playSelected,
+        onQueueSelected = trackActions.queueSelected,
         modifier = modifier,
         contentPadding = contentPadding,
         favorites = favorites,
-        onSetFavorite = onSetFavorite,
+        onSetFavorite = trackActions.setFavorite,
         actions = {
             if (album != null) {
                 // Hearts every song of the album; once all of them are, takes them all off.
                 val allFavorites = remember(album, favorites) { favorites.containsAll(album.tracks) }
-                FavoriteButton(allFavorites, { onSetFavorite(album.tracks, !allFavorites) }, subject = album.id)
+                FavoriteButton(allFavorites, { trackActions.setFavorite(album.tracks, !allFavorites) }, subject = album.id)
             }
         },
         content = album?.let {
@@ -102,9 +97,7 @@ fun AlbumScreen(
                     onPlayAll = onPlayAll,
                     onArtistClick = onArtistClick,
                     contentPadding = contentPadding,
-                    onTrackSwipe = onTrackSwipe,
-                    trackSwipeLeftAction = trackSwipeLeftAction,
-                    trackSwipeRightAction = trackSwipeRightAction,
+                    trackActions = trackActions,
                     onQueueAlbum = onQueueAlbum,
                     listState = listState,
                     selection = selection,
@@ -131,9 +124,7 @@ private fun AlbumContent(
     onPlayAll: () -> Unit,
     onArtistClick: (() -> Unit)?,
     contentPadding: PaddingValues,
-    onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
-    trackSwipeLeftAction: PlayerGestureAction,
-    trackSwipeRightAction: PlayerGestureAction,
+    trackActions: TrackActions,
     onQueueAlbum: (() -> Unit)?,
     listState: LazyListState,
     selection: DetailTrackSelection,
@@ -187,9 +178,9 @@ private fun AlbumContent(
                         isCurrent = row.track.id == currentTrackId,
                         onClick = { if (selection.isActive) selection.toggle(row.track.id) else onTrackClick(row.index) },
                         onLongClick = { selection.toggle(row.track.id) },
-                        onSwipe = { action -> onTrackSwipe(row.track, action) },
-                        swipeLeftAction = trackSwipeLeftAction,
-                        swipeRightAction = trackSwipeRightAction,
+                        onSwipe = { action -> trackActions.onSwipe(row.track, action) },
+                        swipeLeftAction = trackActions.swipeLeft,
+                        swipeRightAction = trackActions.swipeRight,
                         selected = row.track.id in selection.selectedIds,
                         selectionMode = selection.isActive,
                         isFavorite = row.track.id in favorites,

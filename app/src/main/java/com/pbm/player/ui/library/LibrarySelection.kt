@@ -42,9 +42,6 @@ internal fun LibrarySelectionActions(
     IconButton(onClick = onClear) { Icon(Icons.Rounded.Close, stringResource(R.string.library_clear_selection)) }
 }
 
-/** Saves a set of selected ids as a list. */
-internal val SelectedIdsSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
-
 /** A multi-selection of list rows, by id. Saved with [saver], so it survives rotation and folding. */
 internal open class IdSelection(selectedIds: Set<String> = emptySet()) {
     var selectedIds by mutableStateOf(selectedIds)

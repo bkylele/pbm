@@ -21,6 +21,7 @@ import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.SortOrder
 import com.pbm.player.data.Track
 import com.pbm.player.data.sortFavorites
+import com.pbm.player.ui.TrackActions
 import com.pbm.player.ui.theme.PbmTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -69,7 +70,7 @@ class FavoritesTabTest {
                 onTrackClick = { _, _ -> error("Played from the Songs tab") },
                 onShufflePlay = {},
                 onFavoriteSortChange = { sort = it },
-                onSetFavorite = ::setFavorite,
+                trackActions = TrackActions(setFavorite = ::setFavorite),
                 onFavoriteClick = { songs, index -> played = songs.map { it.title } to index },
                 onShuffleFavorites = { songs -> shuffled = songs.map { it.title } },
             )
@@ -156,7 +157,7 @@ class FavoritesTabTest {
             PbmTheme {
                 AlbumScreen(
                     album, loading = false, currentTrackId = null, onBack = {}, onTrackClick = {}, onShufflePlay = {}, onPlayAll = {},
-                    favorites = favorites, onSetFavorite = ::setFavorite,
+                    favorites = favorites, trackActions = TrackActions(setFavorite = ::setFavorite),
                 )
             }
         }

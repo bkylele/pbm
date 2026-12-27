@@ -27,6 +27,14 @@ import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.ui.theme.PbmTheme
 import java.nio.ByteBuffer
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -151,6 +159,39 @@ class LibrarySearchTest {
         tester.emulateSavedInstanceStateRestore()
         waitForCount("10 songs")
         field.assertIsDisplayed().assertTextContains("Song 001").assertIsNotFocused()
+    }
+
+    /** Coming back from an album opened from the results: the results are searched for again. */
+    @Test
+    fun aRestoredSearchNeverShowsTheWholeLibrary() {
+        val tester = StateRestorationTester(compose)
+        tester.setContent { PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}) } }
+        button.performClick()
+        field.performTextInput("Song 01")
+        waitForCount("100 songs")
+        compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(hasScrollToIndexAction())).performScrollToIndex(51)
+        compose.onNodeWithText("Song 0150").assertIsDisplayed()
+
+        // Every thread a search could run on is kept busy, so it can't finish before the screen is looked at.
+        val threads = maxOf(2, Runtime.getRuntime().availableProcessors())
+        val busy = CountDownLatch(threads)
+        val release = CountDownLatch(1)
+        repeat(threads) {
+            CoroutineScope(Dispatchers.Default).launch {
+                busy.countDown()
+                release.await()
+            }
+        }
+        try {
+            assertTrue(busy.await(5, TimeUnit.SECONDS))
+            tester.emulateSavedInstanceStateRestore()
+            field.assertTextContains("Song 01")
+            compose.onNodeWithText("Song 0050").assertDoesNotExist()
+        } finally {
+            release.countDown()
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Song 0150").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Song 0150").assertIsDisplayed()
     }
 
     @Test

@@ -16,6 +16,7 @@ import com.pbm.player.data.Album
 import com.pbm.player.data.Artist
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
+import com.pbm.player.ui.TrackActions
 import com.pbm.player.ui.theme.PbmTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -59,7 +60,7 @@ class SelectionRestorationTest {
         var state by mutableStateOf(libraryState(tracks))
         var queued = emptyList<Track>()
         tester.setContent {
-            PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}, onQueueSelected = { queued = it }) }
+            PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}, trackActions = TrackActions(queueSelected = { queued = it })) }
         }
         compose.onNodeWithText("Song 1").performTouchInput { longClick() }
         compose.onNodeWithText("Song 4").performClick()
@@ -86,7 +87,7 @@ class SelectionRestorationTest {
         val state = libraryState(tracks)
         var played = emptyList<Track>()
         tester.setContent {
-            PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}, onPlaySelected = { played = it }) }
+            PbmTheme { LibraryScreen({ state }, { null }, {}, {}, { _, _ -> }, {}, trackActions = TrackActions(playSelected = { played = it })) }
         }
         compose.onNodeWithContentDescription("Albums").performClick()
         compose.onNodeWithText("Album 1").performTouchInput { longClick() }
@@ -107,7 +108,7 @@ class SelectionRestorationTest {
         var queued = emptyList<Track>()
         tester.setContent {
             PbmTheme {
-                AlbumScreen(album, loading, null, {}, {}, {}, {}, onQueueSelected = { queued = it })
+                AlbumScreen(album, loading, null, {}, {}, {}, {}, trackActions = TrackActions(queueSelected = { queued = it }))
             }
         }
         compose.onNodeWithText("Song 2").performTouchInput { longClick() }
@@ -138,7 +139,7 @@ class SelectionRestorationTest {
         var played = emptyList<Track>()
         tester.setContent {
             PbmTheme {
-                ArtistScreen(artist, false, null, {}, {}, {}, {}, {}, onPlaySelected = { played = it })
+                ArtistScreen(artist, false, null, {}, {}, {}, {}, {}, trackActions = TrackActions(playSelected = { played = it }))
             }
         }
         compose.onNodeWithText("Song 5").performTouchInput { longClick() }

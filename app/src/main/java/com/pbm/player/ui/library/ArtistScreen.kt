@@ -35,9 +35,9 @@ import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.components.FastScrollbar
+import com.pbm.player.ui.TrackActions
 import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
-import com.pbm.player.ui.player.PlayerGestureAction
 
 /**
  * One artist: their albums as a row of covers, then all their songs (album by album, oldest
@@ -63,14 +63,9 @@ fun ArtistScreen(
     /** The library [artist] belongs to; its songs show their album's artwork from it. */
     library: MusicLibrary = MusicLibrary.EMPTY,
     contentPadding: PaddingValues = PaddingValues(),
-    onTrackSwipe: (Track, PlayerGestureAction) -> Unit = { _, _ -> },
-    trackSwipeLeftAction: PlayerGestureAction = PlayerGestureAction.QueueBack,
-    trackSwipeRightAction: PlayerGestureAction = PlayerGestureAction.QueueFront,
+    trackActions: TrackActions = TrackActions.None,
     onQueueArtist: (() -> Unit)? = null,
-    onPlaySelected: (List<Track>) -> Unit = {},
-    onQueueSelected: (List<Track>) -> Unit = {},
     favorites: FavoriteSongs = FavoriteSongs(),
-    onSetFavorite: (List<Track>, Boolean) -> Unit = { _, _ -> },
 ) {
     val listState = rememberLazyListState()
     val selection = rememberDetailTrackSelection(artist?.tracks, loading)
@@ -79,12 +74,12 @@ fun ArtistScreen(
         loading = loading,
         onBack = onBack,
         selection = selection,
-        onPlaySelected = onPlaySelected,
-        onQueueSelected = onQueueSelected,
+        onPlaySelected = trackActions.playSelected,
+        onQueueSelected = trackActions.queueSelected,
         modifier = modifier,
         contentPadding = contentPadding,
         favorites = favorites,
-        onSetFavorite = onSetFavorite,
+        onSetFavorite = trackActions.setFavorite,
         content = artist?.let {
             {
                 ArtistContent(
@@ -96,9 +91,7 @@ fun ArtistScreen(
                     onShufflePlay = onShufflePlay,
                     onPlayAll = onPlayAll,
                     contentPadding = contentPadding,
-                    onTrackSwipe = onTrackSwipe,
-                    trackSwipeLeftAction = trackSwipeLeftAction,
-                    trackSwipeRightAction = trackSwipeRightAction,
+                    trackActions = trackActions,
                     onQueueArtist = onQueueArtist,
                     listState = listState,
                     selection = selection,
@@ -120,9 +113,7 @@ private fun ArtistContent(
     onShufflePlay: () -> Unit,
     onPlayAll: () -> Unit,
     contentPadding: PaddingValues,
-    onTrackSwipe: (Track, PlayerGestureAction) -> Unit,
-    trackSwipeLeftAction: PlayerGestureAction,
-    trackSwipeRightAction: PlayerGestureAction,
+    trackActions: TrackActions,
     onQueueArtist: (() -> Unit)?,
     listState: LazyListState,
     selection: DetailTrackSelection,
@@ -184,9 +175,9 @@ private fun ArtistContent(
                     isCurrent = track.id == currentTrackId,
                     onClick = { if (selection.isActive) selection.toggle(track.id) else onTrackClick(index) },
                     onLongClick = { selection.toggle(track.id) },
-                    onSwipe = { action -> onTrackSwipe(track, action) },
-                    swipeLeftAction = trackSwipeLeftAction,
-                    swipeRightAction = trackSwipeRightAction,
+                    onSwipe = { action -> trackActions.onSwipe(track, action) },
+                    swipeLeftAction = trackActions.swipeLeft,
+                    swipeRightAction = trackActions.swipeRight,
                     selected = track.id in selection.selectedIds,
                     selectionMode = selection.isActive,
                     isFavorite = track.id in favorites,

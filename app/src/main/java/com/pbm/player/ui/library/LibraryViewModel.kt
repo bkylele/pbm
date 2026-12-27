@@ -318,25 +318,17 @@ class LibraryViewModel(
      * can't stop halfway. So a computation that started always finishes and is remembered: the
      * next [derive] reuses it instead of starting over, and a sort chosen mid-scan still shows.
      */
-    private class Memo<K, V : Any> {
+    private class Memo<K, V> {
         // Written on a background thread; [derive] runs one call at a time ([mapLatest] waits for
         // a cancelled call to finish), so reads always see the latest write.
-        @Volatile private var key: Any? = NONE
-        @Volatile private var value: V? = null
+        @Volatile private var last: Pair<K, V>? = null
 
         suspend fun get(key: K, compute: () -> V): V {
-            value?.let { if (key == this.key) return it }
+            last?.let { (lastKey, value) -> if (key == lastKey) return value }
             currentCoroutineContext().ensureActive()
             return withContext(Dispatchers.Default + NonCancellable) {
-                compute().also {
-                    this@Memo.key = key
-                    value = it
-                }
+                compute().also { last = key to it }
             }
-        }
-
-        private companion object {
-            val NONE = Any()
         }
     }
 

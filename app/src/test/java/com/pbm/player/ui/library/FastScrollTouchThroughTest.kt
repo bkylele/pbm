@@ -22,6 +22,7 @@ import com.pbm.player.data.sortAlbums
 import com.pbm.player.data.sortSongs
 import com.pbm.player.ui.components.FAST_SCROLL_STRIP_TAG
 import com.pbm.player.ui.player.PlayerGestureAction
+import com.pbm.player.ui.TrackActions
 import com.pbm.player.ui.theme.PbmTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -63,7 +64,7 @@ class FastScrollTouchThroughTest {
                     onTrackClick = { clicked = it },
                     onShufflePlay = {},
                     onPlayAll = { playAll++ },
-                    onTrackSwipe = { track, action -> swipes += track.id to action },
+                    trackActions = TrackActions(onSwipe = { track, action -> swipes += track.id to action }),
                     onQueueAlbum = { queuedAlbum++ },
                 )
             }
@@ -125,7 +126,7 @@ class FastScrollTouchThroughTest {
                 LibraryScreen(
                     { state }, { null }, {}, {}, { _, index -> played = index }, {},
                     onAlbumClick = { openedAlbum = it },
-                    onTrackSwipe = { track, action -> swipes += track.id to action },
+                    trackActions = TrackActions(onSwipe = { track, action -> swipes += track.id to action }),
                 )
             }
         }

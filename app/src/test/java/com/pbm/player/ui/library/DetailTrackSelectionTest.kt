@@ -17,6 +17,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import com.pbm.player.data.MusicLibrary
 import com.pbm.player.data.Track
+import com.pbm.player.ui.TrackActions
 import com.pbm.player.ui.theme.PbmTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -53,9 +54,8 @@ class DetailTrackSelectionTest {
                     onTrackClick = { playedIndex = it },
                     onShufflePlay = {},
                     onPlayAll = {},
-                    onTrackSwipe = { _, _ -> swipes++ },
+                    trackActions = TrackActions(onSwipe = { _, _ -> swipes++ }, queueSelected = { queuedTracks = it }),
                     onQueueAlbum = {},
-                    onQueueSelected = { queuedTracks = it },
                 )
             }
         }
@@ -94,7 +94,7 @@ class DetailTrackSelectionTest {
                     onTrackClick = {},
                     onShufflePlay = {},
                     onPlayAll = {},
-                    onPlaySelected = { playedTracks = it },
+                    trackActions = TrackActions(playSelected = { playedTracks = it }),
                 )
             }
         }
@@ -138,7 +138,7 @@ class DetailTrackSelectionTest {
                     onTrackClick = {},
                     onShufflePlay = {},
                     onPlayAll = {},
-                    onQueueSelected = { queuedTracks = it },
+                    trackActions = TrackActions(queueSelected = { queuedTracks = it }),
                 )
             }
         }

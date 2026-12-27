@@ -668,6 +668,23 @@ class AppFlowTest {
     }
 
     @Test
+    fun aQueueConfirmationReplacesTheOneOnScreen() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitForText("2 songs")
+            // Beta first: once it is queued the mini player names it too, and Alpha's row is still the only "Alpha".
+            fun queue(title: String) =
+                compose.onNodeWithText(title).performCustomAccessibilityActionWithLabel(app.getString(R.string.queue_add_end))
+            queue("Beta")
+            waitForText(app.getString(R.string.queue_added_end, "Beta"))
+            queue("Alpha")
+            // Long before the first message's time is up.
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithText(app.getString(R.string.queue_added_end, "Alpha")).assertIsDisplayed()
+            compose.onNodeWithText(app.getString(R.string.queue_added_end, "Beta")).assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun addingAnAlbumEnqueuesItsSongsAndShowsConfirmation() {
         tag("music/Alpha.mp3", "Alpha", "Amy", "Gold", track = 1)
         tag("music/Beta.flac", "Beta", "Amy", "Gold", track = 2)

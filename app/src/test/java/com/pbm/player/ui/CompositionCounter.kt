@@ -18,7 +18,7 @@ import java.lang.reflect.Method
  * A function is named after the code that entered its recompose scope, as `FileKt.function`
  * (for example `TrackRowKt.TrackRow`). A call that skips (its parameters didn't change) isn't
  * counted. A composable lambda of the app is named `λ` and its class (for example a lazy list's
- * item content, `λ LibraryScreenKt$SongsTab$...$$inlined$itemsIndexed$3`), except the first time it
+ * item content, `λ LibraryTabsKt$SongsTab$...$$inlined$itemsIndexed$3`), except the first time it
  * runs, when it counts under the code that invoked it.
  */
 @OptIn(ExperimentalComposeRuntimeApi::class)

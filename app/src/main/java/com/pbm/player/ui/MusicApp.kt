@@ -27,7 +27,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -42,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -80,12 +78,13 @@ import com.pbm.player.ui.diagnostics.CrashReportsViewModel
 import com.pbm.player.ui.diagnostics.RefreshCrashReportsOnStart
 import com.pbm.player.ui.library.AlbumScreen
 import com.pbm.player.ui.library.ArtistScreen
+import com.pbm.player.ui.library.LibraryBody
 import com.pbm.player.ui.library.LibraryScreen
 import com.pbm.player.ui.library.LibraryTab
 import com.pbm.player.ui.library.LibraryTabRow
-import com.pbm.player.ui.library.LibraryUiState
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.library.albumTitle
+import com.pbm.player.ui.library.body
 import com.pbm.player.ui.player.MINI_PLAYER_HEIGHT
 import com.pbm.player.ui.player.MiniPlayer
 import com.pbm.player.ui.player.NowPlayingScreen
@@ -173,22 +172,15 @@ fun MusicApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val queuedNextMessage = stringResource(R.string.queue_added_next)
-    val queuedEndMessage = stringResource(R.string.queue_added_end)
-    val queuedAlbumMessage = stringResource(R.string.queue_album_added)
-    val queuedArtistMessage = stringResource(R.string.queue_artist_added)
-    val queuedSelectionMessage = stringResource(R.string.queue_selection_added)
     val songsContextName = stringResource(R.string.library_tab_songs)
     val albumsContextName = stringResource(R.string.library_tab_albums)
     val favoritesContextName = stringResource(R.string.library_tab_favorites)
-    val undoLabel = stringResource(R.string.favorite_undo)
-    val selectionContextName = stringResource(R.string.library_selection_context)
     var settings by remember { mutableStateOf(settingsPreferences.read()) }
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     val libraryState = libraryViewModel.state.collectAsStateWithLifecycle()
     // What the app shell and the album and artist pages need from the library state; they change
     // when the songs do, not with each step of a scan.
-    val libraryHasSongs by remember { derivedStateOf { libraryState.value.hasSongs() } }
+    val libraryHasSongs by remember { derivedStateOf { libraryState.value.body() == LibraryBody.Tabs } }
     val musicLibrary by remember { derivedStateOf { libraryState.value.library } }
     val favoriteSongs by remember { derivedStateOf { libraryState.value.favoriteSongs } }
     val libraryLoading by remember { derivedStateOf { libraryState.value.run { isLoading || library.tracks.isEmpty() } } }
@@ -243,8 +235,7 @@ fun MusicApp(
             playbackFailures.state.collectLatest { failure ->
                 if (failure == null) return@collectLatest
                 delay(FAILURE_SETTLE_MS) // Several songs can fail at once: say it once.
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(failure.message(resources), duration = SnackbarDuration.Long)
+                snackbarHostState.showNow(failure.message(resources), duration = SnackbarDuration.Long)
                 playbackFailures.seen(failure)
             }
         }
@@ -254,7 +245,7 @@ fun MusicApp(
             playerViewModel.notFound.filterNotNull().collect { query ->
                 playerViewModel.notFoundShown(query)
                 val message = if (query.isBlank()) resources.getString(R.string.search_no_music) else resources.getString(R.string.search_not_found, query)
-                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
+                snackbarHostState.showNow(message, duration = SnackbarDuration.Long)
             }
         }
     }
@@ -266,7 +257,7 @@ fun MusicApp(
                     settings = settingsPreferences.read()
                     libraryViewModel.reloadSorting()
                 }
-                snackbarHostState.showSnackbar(result.message(resources))
+                snackbarHostState.showNow(result.message(resources))
             }
         }
     }
@@ -301,79 +292,26 @@ fun MusicApp(
     val closePage: (NavBackStackEntry) -> Unit = { entry ->
         if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
     }
-    val showQueueFeedback: (String) -> Unit = { message ->
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        snackbarScope.launch { snackbarHostState.showSnackbar(message) }
+    val songActions = remember(playerViewModel, libraryViewModel, navController, resources, haptic) {
+        SongActions(
+            playerViewModel, libraryViewModel, resources, haptic, snackbarHostState, snackbarScope,
+            openPlayer = openNowPlaying, openAlbum = openAlbum, openArtist = openArtist,
+        )
     }
-    val queueCollection: (List<Track>, String) -> Unit = { tracks, message ->
-        if (tracks.isNotEmpty()) {
-            playerViewModel.enqueueAll(tracks)
-            showQueueFeedback(message)
-        }
+    val trackActions by remember(songActions, playerGestures) {
+        derivedStateOf { songActions.trackActions(activeGestures.listSwipeLeft, activeGestures.listSwipeRight) }
     }
     // An album or artist page plays its songs under the page's name, and queues them all.
-    val pagePlayback: (contextName: String?, tracks: List<Track>, queuedMessage: String) -> PagePlayback =
+    val pagePlayback: (contextName: String?, tracks: List<Track>, queuedMessage: Int) -> PagePlayback =
         { contextName, tracks, queuedMessage ->
-            fun named(play: () -> Unit) {
-                contextName?.let(playerViewModel::setPlaybackContextName)
-                play()
-            }
+            fun named(play: () -> Unit) = songActions.playNamed(contextName, play)
             PagePlayback(
                 playFrom = { index -> named { playerViewModel.playTracks(tracks, index) } },
                 shuffle = { named { playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay) } },
                 playAll = { named { playerViewModel.playAll(tracks) } },
-                queue = { queueCollection(tracks, queuedMessage) },
+                queue = { songActions.queue(tracks, queuedMessage) },
             )
         }
-    // Hearts songs, or takes their hearts off. Says how many it was, since an album or a selection
-    // may hold songs that had theirs already, and offers to undo exactly that.
-    val setFavorite: (List<Track>, Boolean) -> Unit = { tracks, favorite ->
-        val favorites = libraryState.value.favoriteSongs
-        val changed = tracks.filter { (it.id in favorites) != favorite }
-        if (changed.isNotEmpty()) {
-            val removed = favorites.of(changed)
-            libraryViewModel.setFavorite(changed, favorite)
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            snackbarScope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                val message = if (favorite) R.plurals.favorites_added else R.plurals.favorites_removed
-                val result = snackbarHostState.showSnackbar(
-                    resources.getQuantityString(message, changed.size, changed.size),
-                    actionLabel = undoLabel,
-                    duration = SnackbarDuration.Short,
-                )
-                if (result == SnackbarResult.ActionPerformed) {
-                    if (favorite) libraryViewModel.setFavorite(changed, false) else libraryViewModel.restoreFavorites(removed)
-                }
-            }
-        }
-    }
-    val playSelection: (List<Track>) -> Unit = { tracks ->
-        playerViewModel.setPlaybackContextName(selectionContextName)
-        playerViewModel.playAll(tracks)
-    }
-    val queueSelection: (List<Track>) -> Unit = { tracks -> queueCollection(tracks, queuedSelectionMessage) }
-    val trackSwipe: (Track, PlayerGestureAction) -> Unit = { track, action ->
-        when (action) {
-            PlayerGestureAction.QueueBack -> {
-                playerViewModel.enqueue(track, atFront = false)
-                showQueueFeedback(queuedEndMessage.format(track.title))
-            }
-            PlayerGestureAction.QueueFront -> {
-                playerViewModel.enqueue(track, atFront = true)
-                showQueueFeedback(queuedNextMessage.format(track.title))
-            }
-            PlayerGestureAction.Favorite -> setFavorite(listOf(track), track.id !in libraryState.value.favoriteSongs)
-            else -> performPlayerGesture(
-                action, playerViewModel,
-                onOpenPlayer = openNowPlaying,
-                // Song rows are never on Now Playing: there is no player to close.
-                onClosePlayer = {},
-                onShowAlbum = { libraryState.value.library.albumOf(track)?.let(openAlbum) },
-                onShowArtist = { libraryState.value.library.artistNamed(track.artist)?.let(openArtist) },
-            )
-        }
-    }
     // From the player to a page: the player slides away as the page comes in, and Back then
     // returns to where the player was opened from. That can be the very page.
     val replacePlayerWith: (String) -> Unit = { route ->
@@ -384,8 +322,7 @@ fun MusicApp(
         if (action == PlayerGestureAction.Favorite) {
             // The row's song, not the current one.
             val library = libraryState.value.library
-            library.albumOf(entry.trackId)?.tracks?.firstOrNull { it.id == entry.trackId }
-                ?.let { setFavorite(listOf(it), it.id !in libraryState.value.favoriteSongs) }
+            library.albumOf(entry.trackId)?.tracks?.firstOrNull { it.id == entry.trackId }?.let(songActions::toggleFavorite)
         } else performPlayerGesture(
             action, playerViewModel,
             onOpenPlayer = {
@@ -459,16 +396,17 @@ fun MusicApp(
                     onChooseFolder = openGeneralSettings,
                     onRescan = libraryViewModel::rescan,
                     onTrackClick = { tracks, index ->
-                        playerViewModel.setPlaybackContextName(songsContextName)
-                        playerViewModel.playTracks(tracks, index)
+                        songActions.playNamed(songsContextName) { playerViewModel.playTracks(tracks, index) }
                     },
                     onShufflePlay = { tracks ->
-                        playerViewModel.setPlaybackContextName(songsContextName)
-                        playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
+                        songActions.playNamed(songsContextName) {
+                            playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
+                        }
                     },
                     onShuffleAlbums = { albums ->
-                        playerViewModel.setPlaybackContextName(albumsContextName)
-                        playerViewModel.shuffleAlbums(albums, clearQueue = settings.clearQueueOnShufflePlay)
+                        songActions.playNamed(albumsContextName) {
+                            playerViewModel.shuffleAlbums(albums, clearQueue = settings.clearQueueOnShufflePlay)
+                        }
                     },
                     onAlbumClick = openAlbum,
                     onArtistClick = openArtist,
@@ -476,25 +414,20 @@ fun MusicApp(
                     onAlbumSortChange = libraryViewModel::setAlbumSort,
                     onArtistSortChange = libraryViewModel::setArtistSort,
                     onFavoriteSortChange = libraryViewModel::setFavoriteSort,
-                    onSetFavorite = setFavorite,
                     onFavoriteClick = { tracks, index ->
-                        playerViewModel.setPlaybackContextName(favoritesContextName)
-                        playerViewModel.playTracks(tracks, index)
+                        songActions.playNamed(favoritesContextName) { playerViewModel.playTracks(tracks, index) }
                     },
                     onShuffleFavorites = { tracks ->
-                        playerViewModel.setPlaybackContextName(favoritesContextName)
-                        playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
+                        songActions.playNamed(favoritesContextName) {
+                            playerViewModel.shufflePlay(tracks, clearQueue = settings.clearQueueOnShufflePlay)
+                        }
                     },
                     contentPadding = listPadding,
                     pagerState = libraryPagerState,
                     tabsAtBottom = true,
                     topBarActions = { CrashReportsMenu(crashReportsViewModel) },
                     onSettings = { open(Routes.SETTINGS) },
-                    onTrackSwipe = trackSwipe,
-                    trackSwipeLeftAction = activeGestures.listSwipeLeft,
-                    trackSwipeRightAction = activeGestures.listSwipeRight,
-                    onPlaySelected = playSelection,
-                    onQueueSelected = queueSelection,
+                    trackActions = trackActions,
                 )
                 CrashReportDialog(crashReportsViewModel)
             }
@@ -505,7 +438,7 @@ fun MusicApp(
                     derivedStateOf { album?.takeUnless { it.hasVariousArtists }?.let { musicLibrary.artistNamed(it.artist) } }
                 }
                 val contextName = album?.let { albumTitle(it) }
-                val playback = remember(contextName, album) { pagePlayback(contextName, album?.tracks.orEmpty(), queuedAlbumMessage) }
+                val playback = remember(contextName, album) { pagePlayback(contextName, album?.tracks.orEmpty(), R.string.queue_album_added) }
                 AlbumScreen(
                     album = album,
                     loading = libraryLoading,
@@ -515,14 +448,9 @@ fun MusicApp(
                     onShufflePlay = playback.shuffle,
                     onPlayAll = playback.playAll,
                     onArtistClick = artist?.let { { openArtist(it) } },
-                    onTrackSwipe = trackSwipe,
-                    trackSwipeLeftAction = activeGestures.listSwipeLeft,
-                    trackSwipeRightAction = activeGestures.listSwipeRight,
+                    trackActions = trackActions,
                     onQueueAlbum = playback.queue,
-                    onPlaySelected = playSelection,
-                    onQueueSelected = queueSelection,
                     favorites = favoriteSongs,
-                    onSetFavorite = setFavorite,
                     contentPadding = listPadding,
                 )
             }
@@ -530,7 +458,7 @@ fun MusicApp(
                 val id = entry.arguments?.getString(ARG_ID)
                 val artist by remember(id) { derivedStateOf { id?.let(musicLibrary::artist) } }
                 val contextName = artist?.name
-                val playback = remember(contextName, artist) { pagePlayback(contextName, artist?.tracks.orEmpty(), queuedArtistMessage) }
+                val playback = remember(contextName, artist) { pagePlayback(contextName, artist?.tracks.orEmpty(), R.string.queue_artist_added) }
                 ArtistScreen(
                     artist = artist,
                     loading = libraryLoading,
@@ -542,13 +470,8 @@ fun MusicApp(
                     onPlayAll = playback.playAll,
                     library = musicLibrary,
                     onQueueArtist = playback.queue,
-                    onPlaySelected = playSelection,
-                    onQueueSelected = queueSelection,
-                    onTrackSwipe = trackSwipe,
-                    trackSwipeLeftAction = activeGestures.listSwipeLeft,
-                    trackSwipeRightAction = activeGestures.listSwipeRight,
+                    trackActions = trackActions,
                     favorites = favoriteSongs,
-                    onSetFavorite = setFavorite,
                     contentPadding = listPadding,
                 )
             }
@@ -671,9 +594,6 @@ fun MusicApp(
         if (queueOpen && route == Routes.NOW_PLAYING && tabletopFold == null && !splitPlayer) queue(false)
     }
 }
-
-/** Whether the library is ready and has songs: the library tabs are shown. */
-private fun LibraryUiState.hasSongs() = folderName != null && !isLoading && errorMessage == null && tracks.isNotEmpty()
 
 /** What an album or artist page's buttons and song rows do with the page's songs; see `pagePlayback` in [MusicApp]. */
 private class PagePlayback(

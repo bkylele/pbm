@@ -142,12 +142,12 @@ class MusicAppRecompositionTest {
     }
 
     /** Runs of the Songs tab's item content (one per song row recomposed). */
-    private val songRows get() = counter.sum { it.startsWith("λ LibraryScreenKt\$SongsTab") && "\$\$inlined\$items" in it }
+    private val songRows get() = counter.sum { it.startsWith("λ LibraryTabsKt\$SongsTab") && "\$\$inlined\$items" in it }
 
     private fun report(what: String, rebuilds: Int) {
         println(
             "$what: NavGraph rebuilt $rebuilds times, MusicApp ${counter["MusicAppKt.MusicApp"]}, " +
-                "LibraryScreen ${counter["LibraryScreenKt.LibraryScreen"]}, SongsTab ${counter["LibraryScreenKt.SongsTab"]}, " +
+                "LibraryScreen ${counter["LibraryScreenKt.LibraryScreen"]}, SongsTab ${counter["LibraryTabsKt.SongsTab"]}, " +
                 "song rows $songRows, TrackRow ${counter["TrackRowKt.TrackRow"]}; all: ${counter.top(40)}",
         )
     }
@@ -172,7 +172,7 @@ class MusicAppRecompositionTest {
         assertEquals(0, graph.count)
         assertEquals(0, counter["MusicAppKt.MusicApp"])
         assertEquals(0, counter["LibraryScreenKt.LibraryScreen"])
-        assertEquals(0, counter["LibraryScreenKt.SongsTab"])
+        assertEquals(0, counter["LibraryTabsKt.SongsTab"])
         assertEquals(0, songRows)
         assertEquals(0, counter["TrackRowKt.TrackRow"])
         // The progress bar follows every step.
@@ -203,7 +203,7 @@ class MusicAppRecompositionTest {
         assertEquals(0, graph.count)
         assertEquals(0, counter["MusicAppKt.MusicApp"])
         assertEquals(0, counter["LibraryScreenKt.LibraryScreen"])
-        assertEquals(0, counter["LibraryScreenKt.SongsTab"])
+        assertEquals(0, counter["LibraryTabsKt.SongsTab"])
         // The row that stopped playing and the one that started.
         assertEquals(2 * SONG_CHANGES, counter["TrackRowKt.TrackRow"])
     }

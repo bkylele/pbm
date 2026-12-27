@@ -59,6 +59,17 @@ data class LibraryUiState(
     val favoriteSections: AlphabetSections<Track> = favoriteSections(library, favorites, favoriteSort.key),
 )
 
+/** What the library screen's body shows. */
+internal enum class LibraryBody { NoFolder, Loading, Error, NoTracks, Tabs }
+
+internal fun LibraryUiState.body() = when {
+    folderName == null && !isLoading -> LibraryBody.NoFolder
+    isLoading -> LibraryBody.Loading
+    errorMessage != null -> LibraryBody.Error
+    tracks.isEmpty() -> LibraryBody.NoTracks
+    else -> LibraryBody.Tabs
+}
+
 /**
  * The alphabet rail of [items], a list sorted by text: the lazy-list index of the first item of
  * each letter, by letter ("A" to "Z"; "#" for digits, symbols, other scripts and missing text).
