@@ -150,7 +150,7 @@ class PlaybackServiceTest {
             assertEquals(3_000_000L, sound.plan?.fadeUs)
 
             // Both songs use the session that other apps' equalizers were told about.
-            assertEquals((context as PbmApplication).audioSessionId, (player as ExoPlayer).audioSessionId)
+            assertEquals((context as PbmApplication).audioSessionId, player.audioSessionId)
         } finally {
             settings.write(SettingsState())
         }

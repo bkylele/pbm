@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
  * Besides playing, the service:
  * - shuffles starting from the chosen song ([CurrentFirstShuffleOrder]),
  * - skips files that fail to play instead of stopping the queue ([SkipFailedTracks]),
+ * - doesn't let a seek look like a pause to other apps ([SteadyPlayer]),
  * - saves the queue ([QueueStore]) and restores it, paused, the next time it starts.
  *
  * The UI talks to this service only through a Media3 `MediaController` (see [PlayerViewModel]).
@@ -130,7 +131,7 @@ class PlaybackService : MediaLibraryService() {
         )
         val app = application as PbmApplication
         val callback = LibraryCallback(this, scope, app.browsing, manualQueue, onPlayFrom = { app.playbackContextName.value = it })
-        mediaSession = MediaLibrarySession.Builder(this, player, callback)
+        mediaSession = MediaLibrarySession.Builder(this, SteadyPlayer(player), callback)
             .setSessionActivity(openApp)
             .build()
             .also(callback::follow)

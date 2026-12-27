@@ -354,6 +354,8 @@ playback/    the player
                          restores the queue, skips unplayable files; the system
                          media controls get playback commands but not the queue,
                          so a huge queue can't stall the UI
+  SteadyPlayer           the player as the system and other apps see it: a seek or skip
+                         isn't a pause
   QueueStore             the saved queue and position
   ManualQueue            service edits for requests and upcoming playlist occurrences
   PlaybackHistory        editable snapshots of played occurrences
@@ -467,6 +469,13 @@ a hidden pane isn't composed.
 Closing the app from recents calls `PlaybackService.onTaskRemoved`. Unless the
 user turned on **Keep playing after closing the app**, it calls Media3's
 `pauseAllPlayersAndStopSelf()`; otherwise Media3's default keeps playing.
+
+After every seek and skip, ExoPlayer is "buffering" for a few milliseconds. Media3 passes
+that on to the system, where apps that follow the media controls took it for a pause: with
+KDE Connect, a PC showed "now playing" on every seek. The session therefore gets a
+`SteadyPlayer` around the ExoPlayer. It keeps saying "playing" while a song is interrupted for
+less than a second; a song that really has to load (from a cloud drive) still says so. Pauses,
+song changes and new positions are passed on at once.
 
 `PlayerViewModel.position` carries the playback position apart from
 `PlayerUiState`: refreshes set both, and the half-second ticker, which runs
@@ -640,7 +649,9 @@ clickable `ListItem`, which sets up eight animations per row.
 - `SystemMediaControlsTest`: the real service and ExoPlayer with silent WAV
   files: opening songs for the first time copies no queue items to the system
   media session, while the notification controller keeps play/pause, skip,
-  seek, metadata and stop (but not the timeline).
+  seek, metadata and stop (but not the timeline). Seeking and skipping never look like a
+  pause to other apps, a real pause does, and a song that needs over a second to load is
+  reported as loading. Songs last as long here as they do on a phone (`ClockSpeedSpeaker`).
 - `PlayerViewModelTest`: the view model driving the real service through a real
   `MediaController` (commands queued before connecting, Play vs. Shuffle, both
   shuffle queue behaviors, occurrence-specific edits in a 3,200-song queue,
@@ -1186,3 +1197,7 @@ Each is independent.
     settings, take a few hearts off, and **Restore** each file: settings, sort orders
     and hearts are back. On another phone (or after installing PBM again), restore first
     and pick the music folder afterwards: the hearts appear once the songs are read.
+57. With KDE Connect connected to a PC, play a song and seek a few times, in PBM and in
+    Android's media controls: the play button there doesn't flash and the PC shows no
+    "now playing" message, but its player follows to the new position. Skip to another
+    song: one message. Pause and play: the PC follows.

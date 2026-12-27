@@ -73,3 +73,7 @@ known bugs are in the README's TODO section.
 - **What if Android closes PBM in the middle of a song?** Nothing of PBM runs then, so the widget
   keeps its pause button until PBM starts again. Tapping it goes on with the music, which is
   what one would want in the silence.
+- **When should other apps hear that PBM is loading?** After a second. Every seek and skip takes a
+  few milliseconds of loading, which a PC connected with KDE Connect took for a pause and
+  announced. Pausing and playing are still passed on, because lock screens, watches and the
+  PC's own play button need them; whether the PC shows a message for that is up to the PC.
