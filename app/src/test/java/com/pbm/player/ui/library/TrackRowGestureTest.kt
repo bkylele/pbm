@@ -13,6 +13,15 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import com.pbm.player.data.Track
 import com.pbm.player.ui.player.PlayerGestureAction
 import com.pbm.player.ui.theme.PbmTheme
@@ -96,5 +105,63 @@ class TrackRowGestureTest {
         compose.waitForIdle()
 
         assertEquals(listOf(PlayerGestureAction.QueueBack, PlayerGestureAction.QueueFront), calls)
+    }
+
+    @OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
+    @Test
+    fun screenReadersCanDoWhatTheSwipesDoExceptWhileSelecting() {
+        val calls = mutableListOf<PlayerGestureAction>()
+        var selecting by mutableStateOf(false)
+        var right by mutableStateOf(PlayerGestureAction.ShowAlbum)
+        compose.setContent {
+            PbmTheme {
+                TrackRow(
+                    track = Track("1", Uri.EMPTY, "Song", "Artist", "Album", 1000),
+                    isCurrent = false,
+                    onClick = {},
+                    onSwipe = { calls += it },
+                    swipeLeftAction = PlayerGestureAction.QueueBack,
+                    swipeRightAction = right,
+                    selectionMode = selecting,
+                )
+            }
+        }
+        val row = compose.onNodeWithText("Song")
+        row.performCustomAccessibilityActionWithLabel("Add to end of queue")
+        row.performCustomAccessibilityActionWithLabel("Open album")
+        compose.runOnIdle { assertEquals(listOf(PlayerGestureAction.QueueBack, PlayerGestureAction.ShowAlbum), calls) }
+
+        right = PlayerGestureAction.None
+        compose.waitForIdle()
+        val labels = row.fetchSemanticsNode().config[SemanticsActions.CustomActions].map { it.label }
+        assertEquals(listOf("Add to end of queue"), labels)
+
+        selecting = true
+        row.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+    }
+
+    @Test
+    fun aSwipeRevealsTheActionUnderTheNameSettingsGiveIt() {
+        compose.setContent {
+            PbmTheme {
+                TrackRow(
+                    track = Track("1", Uri.EMPTY, "Song", "Artist", "Album", 1000),
+                    isCurrent = false,
+                    onClick = {},
+                    onSwipe = {},
+                    swipeLeftAction = PlayerGestureAction.OpenPlayer,
+                    swipeRightAction = PlayerGestureAction.ShowAlbum,
+                )
+            }
+        }
+        val row = compose.onNodeWithText("Song")
+        row.performTouchInput {
+            down(center)
+            moveBy(Offset(width * 0.4f, 0f), delayMillis = 200)
+        }
+        compose.onNodeWithText("Open album").assertIsDisplayed()
+        row.performTouchInput { moveBy(Offset(-width * 0.8f, 0f), delayMillis = 200) }
+        compose.onNodeWithText("Open Now Playing").assertIsDisplayed()
+        row.performTouchInput { cancel() }
     }
 }

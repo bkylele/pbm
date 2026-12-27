@@ -1,5 +1,8 @@
 package com.pbm.player.ui.player
 
+import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
@@ -7,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,17 +20,20 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -46,13 +53,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
 class QueueSheetTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val earlier = QueueEntry("history:1", "first", "Earlier song", null)
     private val request = QueueEntry("manual:1", "request", "Queued song", null)
@@ -391,11 +399,185 @@ class QueueSheetTest {
         }
     }
 
+    @Test
+    fun draggingTheTopmostVisibleRowMovesItByAsMuchAsTheFingerWent() {
+        val moves = mutableListOf<Pair<String, String>>()
+        val list = scrolledPlaylist(moves)
+        val row = centerOf(playlistTitle(11)) - centerOf(playlistTitle(10))
+        val start = handleCenter(longPlaylist[10])
+        compose.mainClock.autoAdvance = false
+        try {
+            list.performTouchInput { down(start) }
+            compose.mainClock.advanceTimeBy(QUEUE_HELD_LONG_ENOUGH_MS, ignoreFrameDuration = true)
+            // Before the next frame, to out of the edge where holding a row scrolls the list on purpose.
+            list.performTouchInput { moveTo(start + Offset(0f, row * 1.6f), delayMillis = 0) }
+            compose.mainClock.advanceTimeBy(500)
+            assertEquals("the list scrolled", row / 2, centerOf(playlistTitle(11)), 1f)
+            assertEquals(row * 1.5f, centerOf(playlistTitle(12)), 1f)
+            list.performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle { assertEquals(listOf(longPlaylist[10].entryId to longPlaylist[12].entryId), moves) }
+        assertEquals("the list scrolled", row / 2, centerOf(playlistTitle(11)), 1f)
+    }
+
+    @Test
+    fun draggingARowOntoTheTopmostOneDoesNotScrollTheList() {
+        val moves = mutableListOf<Pair<String, String>>()
+        val list = scrolledPlaylist(moves)
+        val row = centerOf(playlistTitle(11)) - centerOf(playlistTitle(10))
+        val start = handleCenter(longPlaylist[12])
+        compose.mainClock.autoAdvance = false
+        try {
+            list.performTouchInput { down(start) }
+            compose.mainClock.advanceTimeBy(QUEUE_HELD_LONG_ENOUGH_MS, ignoreFrameDuration = true)
+            // Let go at once: holding near the top edge scrolls on purpose.
+            list.performTouchInput {
+                moveTo(start - Offset(0f, row * 2), delayMillis = 0)
+                up()
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.runOnIdle { assertEquals(listOf(longPlaylist[12].entryId to longPlaylist[10].entryId), moves) }
+        assertEquals("the list scrolled", row / 2, centerOf(playlistTitle(12)), 1f)
+        assertEquals(row * 1.5f, centerOf(playlistTitle(10)), 1f)
+    }
+
+    @Test
+    fun backEndsTheSelectionInTheSheetBeforeItClosesTheQueue() {
+        var dismissals = 0
+        compose.setContent { PbmTheme { QueueSheet(current.copy(queued = listOf(request)), NoOpPlayerActions) { dismissals++ } } }
+        compose.onNodeWithText(request.title).performTouchInput { longClick() }
+
+        fun back() = compose.runOnIdle { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        back()
+        compose.onNodeWithText(request.title).assertIsDisplayed()
+        compose.onNodeWithText("Clear").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, dismissals) }
+
+        back()
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(1, dismissals) }
+    }
+
+    @Test
+    fun backEndsTheSelectionInAnEmbeddedQueueBeforeItClosesTheQueue() {
+        var dismissals = 0
+        compose.setContent {
+            PbmTheme { QueueSheet(current.copy(queued = listOf(request)), NoOpPlayerActions, embedded = true) { dismissals++ } }
+        }
+        compose.onNodeWithText(request.title).performTouchInput { longClick() }
+        pressBack()
+        compose.onNodeWithText("Clear").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, dismissals) }
+        pressBack()
+        compose.runOnIdle { assertEquals(1, dismissals) }
+    }
+
+    @Test
+    fun backEndsTheSelectionInTheUnfoldedPaneBeforeItLeavesTheScreen() {
+        var backs = 0
+        compose.setContent {
+            BackHandler { backs++ } // The screen the pane is part of.
+            PbmTheme { QueueSheet(current.copy(queued = listOf(request)), NoOpPlayerActions, embedded = true, onDismiss = null) }
+        }
+        compose.onNodeWithText(request.title).performTouchInput { longClick() }
+        pressBack()
+        compose.onNodeWithText("Clear").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, backs) }
+        pressBack()
+        compose.runOnIdle { assertEquals(1, backs) }
+    }
+
+    @Test
+    fun theSelectionSurvivesRecreation() {
+        val tester = StateRestorationTester(compose)
+        val full = current.copy(queued = listOf(request), upcomingContext = listOf(later))
+        var state by mutableStateOf(full)
+        val removed = mutableListOf<Set<String>>()
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun removeQueueEntries(entryIds: Set<String>) { removed += entryIds }
+        }
+        tester.setContent { PbmTheme { QueueSheet(state, actions, embedded = true, onDismiss = null) } }
+        compose.onNodeWithText(request.title).performTouchInput { longClick() }
+        compose.onNodeWithText(later.title).performClick()
+
+        tester.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+        compose.onNodeWithText(later.title).assertIsSelected()
+
+        // Recreated before the player is connected (Android restarted the app): nothing is dropped yet.
+        state = PlayerUiState()
+        tester.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+
+        // The player is back without one of them.
+        state = full.copy(queued = emptyList())
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        compose.onNodeWithText("Remove").performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.runOnIdle { assertEquals(listOf(setOf(later.entryId)), removed) }
+    }
+
+    @Test
+    fun aRowWithoutAnArtistSaysSo() {
+        compose.setContent {
+            PbmTheme { QueueSheet(current.copy(queued = listOf(request.copy(artist = "Someone"))), NoOpPlayerActions, embedded = true) {} }
+        }
+        compose.onNode(hasText(current.title!!) and hasText("Unknown artist")).assertIsDisplayed()
+        compose.onNode(hasText(earlier.title) and hasText("Unknown artist")).assertExists()
+        compose.onNode(hasText(request.title) and hasText("Someone")).assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
+    @Test
+    fun screenReadersCanDoWhatSwipingTheCurrentRowDoes() {
+        val moved = mutableListOf<Pair<String, Boolean>>()
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun queueEntry(entryId: String, atFront: Boolean) { moved += entryId to atFront }
+        }
+        compose.setContent { PbmTheme { QueueSheet(current.copy(queued = listOf(request)), actions, embedded = true) {} } }
+        val row = compose.onNodeWithText("Current song")
+        row.performCustomAccessibilityActionWithLabel("Play next")
+        row.performCustomAccessibilityActionWithLabel("Add to end of queue")
+        compose.runOnIdle { assertEquals(listOf("context:1" to true, "context:1" to false), moved) }
+
+        compose.onNodeWithText(request.title).performTouchInput { longClick() }
+        row.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+    }
+
     /** A full-height embedded queue (every row fits, nothing scrolls); returns its list. */
     private fun embeddedQueue(actions: PlayerActions, state: () -> PlayerUiState): SemanticsNodeInteraction {
         compose.setContent { PbmTheme { QueueSheet(state(), actions, embedded = true) {} } }
         return compose.onNodeWithTag(QUEUE_LIST_TAG)
     }
+
+    private val longPlaylist = List(40) { QueueEntry("playlist:$it", "track:$it", playlistTitle(it), null) }
+
+    private fun playlistTitle(index: Int) = "Playlist song $index"
+
+    /** A queue scrolled so that song 10 of [longPlaylist] is the topmost row; reorders are applied and added to [moves]. */
+    private fun scrolledPlaylist(moves: MutableList<Pair<String, String>>): SemanticsNodeInteraction {
+        var state by mutableStateOf(current.copy(upcomingContext = longPlaylist))
+        val actions = object : PlayerActions by NoOpPlayerActions {
+            override fun moveContext(entryId: String, toEntryId: String) {
+                moves += entryId to toEntryId
+                val rows = state.upcomingContext.toMutableList()
+                val to = rows.indexOfFirst { it.entryId == toEntryId }
+                rows.add(to, rows.removeAt(rows.indexOfFirst { it.entryId == entryId }))
+                state = state.copy(upcomingContext = rows)
+            }
+        }
+        val list = embeddedQueue(actions) { state }
+        // Before the playlist: two headers and the played song, the current song, and two more headers around "queue is empty".
+        list.performScrollToIndex(FIRST_PLAYLIST_ITEM + 10)
+        compose.waitForIdle()
+        return list
+    }
+
+    private fun pressBack() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
     private val listTop get() = compose.onNodeWithTag(QUEUE_LIST_TAG).fetchSemanticsNode().boundsInRoot.top
 
@@ -422,5 +604,10 @@ class QueueSheetTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    private companion object {
+        const val FIRST_PLAYLIST_ITEM = 7
+        const val QUEUE_HELD_LONG_ENOUGH_MS = 101L
     }
 }

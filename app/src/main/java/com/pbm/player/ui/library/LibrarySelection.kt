@@ -45,18 +45,16 @@ internal fun LibrarySelectionActions(
 /** Saves a set of selected ids as a list. */
 internal val SelectedIdsSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })
 
-/**
- * The songs selected on an album or artist page, by id; see [rememberDetailTrackSelection].
- * [applyToTracks] hands them over in the page's order.
- */
-internal class DetailTrackSelection(selectedIds: Set<String> = emptySet()) {
+/** A multi-selection of list rows, by id. Saved with [saver], so it survives rotation and folding. */
+internal open class IdSelection(selectedIds: Set<String> = emptySet()) {
     var selectedIds by mutableStateOf(selectedIds)
         private set
 
-    /** The page's songs, in page order. */
-    var tracks: List<Track> = emptyList()
-
     val isActive: Boolean get() = selectedIds.isNotEmpty()
+
+    fun add(id: String) {
+        selectedIds = selectedIds + id
+    }
 
     fun toggle(id: String) {
         selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
@@ -66,26 +64,37 @@ internal class DetailTrackSelection(selectedIds: Set<String> = emptySet()) {
         selectedIds = emptySet()
     }
 
-    /** Whether every selected song is a favorite. */
-    fun isAllIn(favorites: FavoriteSongs): Boolean = isActive && selectedIds.all { it in favorites }
-
-    /** Drops the songs that are no longer among [tracks] (e.g. after a rescan). */
-    fun retainOnly(tracks: List<Track>) {
-        if (selectedIds.isEmpty()) return
-        val ids = tracks.mapTo(HashSet()) { it.id }
+    /** Drops the ids that are no longer among [present], which is only asked for while something is selected. */
+    fun retain(present: () -> Set<String>) {
+        if (!isActive) return
+        val ids = present()
         if (!ids.containsAll(selectedIds)) selectedIds = selectedIds.filterTo(LinkedHashSet(), ids::contains)
     }
+
+    companion object {
+        /** Saves a selection as a list of its ids; [create] makes it again. */
+        fun <T : IdSelection> saver(create: (Set<String>) -> T) =
+            listSaver<T, String>(save = { it.selectedIds.toList() }, restore = { create(it.toSet()) })
+    }
+}
+
+@Composable
+internal fun rememberIdSelection(): IdSelection = rememberSaveable(saver = IdSelection.saver(::IdSelection)) { IdSelection() }
+
+/**
+ * The songs selected on an album or artist page; see [rememberDetailTrackSelection].
+ * [applyToTracks] hands them over in the page's order.
+ */
+internal class DetailTrackSelection(selectedIds: Set<String> = emptySet()) : IdSelection(selectedIds) {
+    /** The page's songs, in page order. */
+    var tracks: List<Track> = emptyList()
+
+    /** Whether every selected song is a favorite. */
+    fun isAllIn(favorites: FavoriteSongs): Boolean = isActive && selectedIds.all { it in favorites }
 
     fun applyToTracks(action: (List<Track>) -> Unit) {
         action(tracks.filter { it.id in selectedIds })
         clear()
-    }
-
-    companion object {
-        val Saver = listSaver<DetailTrackSelection, String>(
-            save = { it.selectedIds.toList() },
-            restore = { DetailTrackSelection(it.toSet()) },
-        )
     }
 }
 
@@ -96,10 +105,10 @@ internal class DetailTrackSelection(selectedIds: Set<String> = emptySet()) {
  */
 @Composable
 internal fun rememberDetailTrackSelection(tracks: List<Track>?, loading: Boolean): DetailTrackSelection {
-    val selection = rememberSaveable(saver = DetailTrackSelection.Saver) { DetailTrackSelection() }
+    val selection = rememberSaveable(saver = IdSelection.saver(::DetailTrackSelection)) { DetailTrackSelection() }
     SideEffect { selection.tracks = tracks.orEmpty() }
     LaunchedEffect(tracks, loading) {
-        if (!loading) selection.retainOnly(tracks.orEmpty())
+        if (!loading) selection.retain { tracks.orEmpty().mapTo(HashSet()) { it.id } }
     }
     return selection
 }

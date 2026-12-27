@@ -1,6 +1,7 @@
 package com.pbm.player.ui.player
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.Orientation
@@ -119,8 +120,8 @@ internal class DragOffset(private val scope: CoroutineScope) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { animatable.snapTo((value + delta).coerceIn(min, max)) }
     }
 
-    fun springBack() {
-        scope.launch { animatable.animateTo(0f, dragSpring()) }
+    fun springBack(spec: AnimationSpec<Float> = dragSpring()) {
+        scope.launch { animatable.animateTo(0f, spec) }
     }
 
     /**

@@ -83,6 +83,8 @@ import com.pbm.player.playback.QueueEntry
 import com.pbm.player.playback.QueueSection
 import com.pbm.player.ui.components.Artwork
 import com.pbm.player.ui.library.SwipeableTrackRow
+import com.pbm.player.ui.library.rememberIdSelection
+import com.pbm.player.ui.library.swipeAccessibilityActions
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -134,24 +136,25 @@ fun QueueSheet(
     }
     fun rows(section: QueueSection) = (optimisticRows ?: actualRows).getValue(section)
     var removingIds by remember { mutableStateOf(emptySet<String>()) }
-    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    val selection = rememberIdSelection()
+    val selectedIds = selection.selectedIds
     var requestedEntry by remember { mutableStateOf<QueueEntry?>(null) }
     val currentPlace = remember(listState, state.hasTrack) {
         derivedStateOf { if (state.hasTrack) listState.layoutInfo.currentSongPlace(CURRENT_ROW_KEY) else CurrentSongPlace.OnScreen }
     }
 
     fun clickEntry(entry: QueueEntry) {
-        if (selectedIds.isEmpty()) {
+        if (!selection.isActive) {
             requestedEntry = entry
             actions.skipToQueueEntry(entry.entryId)
         } else {
-            selectedIds = if (entry.entryId in selectedIds) selectedIds - entry.entryId else selectedIds + entry.entryId
+            selection.toggle(entry.entryId)
         }
     }
 
     fun removeWithAnimation(ids: Set<String>, remove: () -> Unit) {
         removingIds = removingIds + ids
-        selectedIds = emptySet()
+        selection.clear()
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 delay(QUEUE_REMOVE_ANIMATION_MS)
@@ -161,7 +164,15 @@ fun QueueSheet(
         }
     }
 
-    fun updateDragTarget() {
+    fun reorderRows(reordered: Map<QueueSection, List<QueueEntry>>) {
+        // A LazyColumn keeps its first visible row in place by key: moving that row, or one across
+        // it, would scroll the list along and slide the next row under the finger.
+        listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        optimisticRows = reordered
+    }
+
+    /** [keepScroll] is false when the player changed the rows too: then the list should follow its rows. */
+    fun updateDragTarget(keepScroll: Boolean = true) {
         val active = drag ?: return
         val layout = listState.layoutInfo
         if (pointerY < layout.viewportStartOffset || pointerY >= layout.viewportEndOffset) {
@@ -194,15 +205,16 @@ fun QueueSheet(
             index + if (after) 1 else 0
         }
 
-        optimisticRows = active.base + (active.origin to remaining) +
+        val reordered = active.base + (active.origin to remaining) +
             (section to targetRows.toMutableList().apply { add(position, entry) })
+        if (keepScroll) reorderRows(reordered) else optimisticRows = reordered
         drop = destination
     }
 
     val startDrag by rememberUpdatedState<(String, Float) -> Boolean> { id, y ->
         val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
         val section = row?.contentType as? QueueSection
-        if (row != null && section != null && id !in removingIds && selectedIds.isEmpty()) {
+        if (row != null && section != null && id !in removingIds && !selection.isActive) {
             drag = QueueDrag(id, section, optimisticRows ?: actualRows, y - row.offset)
             pointerY = y
             canDrop = true
@@ -234,7 +246,7 @@ fun QueueSheet(
                 actions.moveQueueEntry(active.id, destination.section, destination.anchor, destination.after)
             }
         } else if (active != null) {
-            optimisticRows = active.base
+            reorderRows(active.base)
         }
         drag = null
         drop = null
@@ -252,11 +264,12 @@ fun QueueSheet(
             optimisticRows = null
         }
     }
-    LaunchedEffect(actualRows) {
-        if (removingIds.isNotEmpty() || selectedIds.isNotEmpty()) {
+    LaunchedEffect(actualRows, state.hasPlayback) {
+        if (removingIds.isNotEmpty() || selection.isActive) {
             val present = actualRows.values.flatten().mapTo(mutableSetOf()) { it.entryId }
             removingIds = removingIds intersect present
-            selectedIds = selectedIds intersect present
+            // An empty player may only be one that isn't connected yet (the app was restarted).
+            if (state.hasPlayback || present.isNotEmpty()) selection.retain { present }
         }
     }
     LaunchedEffect(state.currentEntryId) {
@@ -282,7 +295,7 @@ fun QueueSheet(
             drag = active.copy(origin = origin, base = actualRows)
             drop = null
             optimisticRows = null
-            updateDragTarget()
+            updateDragTarget(keepScroll = false)
         }
     }
     LaunchedEffect(requestedEntry, state.currentEntryId) {
@@ -310,7 +323,7 @@ fun QueueSheet(
         }
     }
 
-    val selecting = selectedIds.isNotEmpty()
+    val selecting = selection.isActive
     fun swipe(entry: QueueEntry, action: PlayerGestureAction) {
         when (action) {
             PlayerGestureAction.QueueFront, PlayerGestureAction.QueueBack -> {
@@ -346,7 +359,7 @@ fun QueueSheet(
                 isRemoving = id in removingIds,
                 isSelected = (id in selectedIds).takeIf { selecting },
                 onClick = { clickEntry(entry) },
-                onLongClick = { selectedIds = selectedIds + id },
+                onLongClick = { selection.add(id) },
                 gestures = gestures,
                 onSwipe = { swipe(entry, it) },
                 // Screen readers can't swipe a row; they get its moves, and removal, as actions.
@@ -376,12 +389,14 @@ fun QueueSheet(
     }
 
     val content: @Composable () -> Unit = {
+        // Here, inside the sheet's own window, so Back ends the selection before it closes the queue.
+        BackHandler(enabled = selecting, onBack = selection::clear)
         Row(
             Modifier.fillMaxWidth().padding(start = if (selecting) 4.dp else 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selecting) {
-                IconButton(onClick = { selectedIds = emptySet() }) {
+                IconButton(onClick = selection::clear) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.queue_cancel_selection))
                 }
                 Text(
@@ -393,7 +408,7 @@ fun QueueSheet(
                 )
                 TextButton(onClick = {
                     actions.moveQueueEntriesToEnd(selectedIds)
-                    selectedIds = emptySet()
+                    selection.clear()
                 }) { Text(stringResource(R.string.queue_move_to_end)) }
                 TextButton(onClick = {
                     val ids = selectedIds
@@ -480,6 +495,9 @@ fun QueueSheet(
                             gestures = gestures,
                             onSwipe = { swipe(entry, it) },
                             suppressSwipe = selecting,
+                            accessibilityActions = if (selecting) emptyList() else {
+                                swipeAccessibilityActions(gestures.queueSwipeLeft, gestures.queueSwipeRight) { swipe(entry, it) }
+                            },
                         )
                     }
                 }
@@ -563,14 +581,8 @@ private fun QueueRow(
         enter = fadeIn(tween(120)),
         exit = slideOutHorizontally(tween(220)) { it } + shrinkVertically(tween(220)) + fadeOut(tween(160)),
     ) {
-        val swipesEnabled = !isDragging && !isRemoving
         SwipeableTrackRow(
-            onSwipeLeft = if (swipesEnabled && gestures.queueSwipeLeft != PlayerGestureAction.None) {
-                { onSwipe(gestures.queueSwipeLeft) }
-            } else null,
-            onSwipeRight = if (swipesEnabled && gestures.queueSwipeRight != PlayerGestureAction.None) {
-                { onSwipe(gestures.queueSwipeRight) }
-            } else null,
+            onSwipe = onSwipe.takeIf { !isDragging && !isRemoving },
             swipeLeftAction = gestures.queueSwipeLeft,
             swipeRightAction = gestures.queueSwipeRight,
             selectionMode = isSelected != null || suppressSwipe,
@@ -617,15 +629,13 @@ private fun QueueRow(
                 )
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = titleColor)
-                    entry.artist?.let {
-                        Text(
-                            it,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (display == QueueRowDisplay.Current) titleColor else colors.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        entry.artist ?: stringResource(R.string.player_unknown_artist),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (display == QueueRowDisplay.Current) titleColor else colors.onSurfaceVariant,
+                    )
                 }
                 if (isSelected == true) {
                     Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.padding(horizontal = 12.dp))
