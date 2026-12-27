@@ -31,10 +31,10 @@ fun albumArtist(album: Album): String = album.artist ?: stringResource(
     if (album.hasVariousArtists) R.string.library_various_artists else R.string.library_unknown_artist,
 )
 
-/** "3 albums · 27 songs". */
+/** "3 albums · 27 songs", or "2 songs" for a guest on others' albums. */
 @Composable
-fun artistCounts(artist: Artist): String = listOf(
-    pluralStringResource(R.plurals.library_album_count, artist.albums.size, artist.albums.size),
+fun artistCounts(artist: Artist): String = listOfNotNull(
+    if (artist.albums.isEmpty()) null else pluralStringResource(R.plurals.library_album_count, artist.albums.size, artist.albums.size),
     pluralStringResource(R.plurals.library_song_count, artist.tracks.size, artist.tracks.size),
 ).joinToString(" · ")
 

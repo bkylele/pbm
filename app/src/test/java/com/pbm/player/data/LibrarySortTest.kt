@@ -201,14 +201,13 @@ class LibrarySortTest {
         )
         val artists = library.artists
         fun names(order: SortOrder<ArtistSortKey>) = sortArtists(artists, order).map { it.name }
-        // Ann and Cy are both contributors to the compilation. Only Bob (with two solo albums)
-        // and Cy (with one solo album) have artist pages.
-        assertEquals(listOf("bob", "Cy"), names(SortOrder(ArtistSortKey.Name)))
-        assertEquals(listOf("Cy", "bob"), names(SortOrder(ArtistSortKey.Name, true)))
-        assertEquals(listOf("Cy", "bob"), names(SortOrder(ArtistSortKey.SongCount)))
-        assertEquals(listOf("bob", "Cy"), names(SortOrder(ArtistSortKey.SongCount, true)))
-        assertEquals(listOf("Cy", "bob"), names(SortOrder(ArtistSortKey.AlbumCount)))
-        assertEquals(listOf("bob", "Cy"), names(SortOrder(ArtistSortKey.AlbumCount, true)))
+        // Bob has two albums. Cy has one, and a song on a compilation, where Ann has hers.
+        assertEquals(listOf("Ann", "bob", "Cy"), names(SortOrder(ArtistSortKey.Name)))
+        assertEquals(listOf("Cy", "bob", "Ann"), names(SortOrder(ArtistSortKey.Name, true)))
+        assertEquals(listOf("Ann", "Cy", "bob"), names(SortOrder(ArtistSortKey.SongCount)))
+        assertEquals(listOf("bob", "Cy", "Ann"), names(SortOrder(ArtistSortKey.SongCount, true)))
+        assertEquals(listOf("Ann", "Cy", "bob"), names(SortOrder(ArtistSortKey.AlbumCount)))
+        assertEquals(listOf("bob", "Cy", "Ann"), names(SortOrder(ArtistSortKey.AlbumCount, true)))
     }
 
     // --- Every order ---
@@ -282,7 +281,7 @@ class LibrarySortTest {
             ),
         )
         assertEquals(
-            listOf("Arcade Fire", "The Beatles", "Blur", "Theory of a Deadman", "The Who"),
+            listOf("Arcade Fire", "The Beatles", "Blur", "Someone", "Theory of a Deadman", "The Who"),
             sortArtists(library.artists, SortOrder(ArtistSortKey.Name)).map { it.name },
         )
         assertEquals(
@@ -311,7 +310,7 @@ class LibrarySortTest {
         assertEquals("B", sectionLabel(album, AlbumSortKey.Artist))
         assertEquals("1969", sectionLabel(album, AlbumSortKey.Year))
         assertNull(sectionLabel(album, AlbumSortKey.DateAdded))
-        val artist = library.artists.single()
+        val artist = library.artists.first()
         assertEquals("B", sectionLabel(artist, ArtistSortKey.Name))
         assertNull(sectionLabel(artist, ArtistSortKey.SongCount))
         assertNull(sectionLabel(artist, ArtistSortKey.AlbumCount))

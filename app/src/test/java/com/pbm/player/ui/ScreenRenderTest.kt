@@ -460,6 +460,16 @@ class ScreenRenderTest {
     }
 
     @Test
+    fun artistScreenOfAGuest() {
+        val library = libraryState().library
+        val artist = library.artists.first { it.name == "Lena Park" }
+        render("artist_guest", darkTheme = false, waitForImages = true) {
+            ArtistScreen(artist, false, null, {}, {}, {}, {}, {}, library = library, onQueueArtist = {})
+        }
+        compose.onNodeWithText("Appears on").assertIsDisplayed()
+    }
+
+    @Test
     fun libraryWithoutFolder() {
         var choseFolder = false
         render("library_empty", darkTheme = false) {

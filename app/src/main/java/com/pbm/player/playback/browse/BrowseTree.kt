@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
+import androidx.annotation.PluralsRes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
@@ -89,15 +90,19 @@ internal class BrowseTree(
         return when (path[0]) {
             FAVORITES -> list(FAVORITES, section, hearted, favoriteSections, shuffle = true) { songItem(it, FAVORITES) }
             SONGS -> list(SONGS, section, songs, songSections, shuffle = true) { songItem(it, SONGS) }
-            ALBUMS -> list(ALBUMS, section, library.albums, albumSections, shuffle = false, ::albumItem)
-            ARTISTS -> list(ARTISTS, section, library.artists, artistSections, shuffle = false, ::artistItem)
+            ALBUMS -> list(ALBUMS, section, library.albums, albumSections, shuffle = false, item = ::albumItem)
+            ARTISTS -> list(ARTISTS, section, library.artists, artistSections, shuffle = false, item = ::artistItem)
             ALBUM -> section?.let(library::album)?.let { album ->
                 val own = pathOf(ALBUM, album.id)
                 // Songs say they are from the album, not from a part of it, so all of it plays on.
                 list(own, path.getOrNull(2), album.tracks, numbered(album.tracks), shuffle = false) { songItem(it, own, showAlbum = false) }
             }
             ARTIST -> section?.let(library::artist)?.let { artist ->
-                list(pathOf(ARTIST, artist.id), path.getOrNull(2), artist.albums, numbered(artist.albums), shuffle = true, ::albumItem)
+                val own = pathOf(ARTIST, artist.id)
+                val entries: List<() -> MediaItem> = artist.albums.map { { albumItem(it) } } + artist.appearances.map { { songItem(it, own) } }
+                // Albums and songs together have no name to count them by.
+                val counted = if (artist.appearances.isEmpty()) R.plurals.library_album_count else R.plurals.library_song_count.takeIf { artist.albums.isEmpty() }
+                list(own, path.getOrNull(2), entries, numbered(entries), shuffle = true, counted) { it() }
             }
             else -> null
         }
@@ -108,7 +113,8 @@ internal class BrowseTree(
         if (query.isBlank()) return emptyList()
         val text = query.trim()
         val search = SearchText(text)
-        val artists = library.artists.filter { search.isIn(it.name) }.take(MAX_FOUND_ARTISTS)
+        // Those with albums first.
+        val artists = library.artists.filter { search.isIn(it.name) }.sortedBy { it.albums.isEmpty() }.take(MAX_FOUND_ARTISTS)
         val albums = library.albums.filter { search.isIn(it.title) }.take(MAX_FOUND_ALBUMS)
         val found = matching(search)
         return artists.map { artistItem(it, group = R.string.library_tab_artists) } +
@@ -156,8 +162,9 @@ internal class BrowseTree(
         library.artists.firstOrNull { search.isAllOf(it.name) }?.let { return play(it) }
         library.albums.firstOrNull { search.isAllOf(it.title) }?.let { return play(it) }
         songs.filter { search.isAllOf(it.title) }.takeIf { it.isNotEmpty() }?.let { return PlayRequest(it) }
-        library.artists.firstOrNull { search.isIn(it.name) }?.let { return play(it) }
+        library.artists.firstOrNull { it.albums.isNotEmpty() && search.isIn(it.name) }?.let { return play(it) }
         library.albums.firstOrNull { search.isIn(it.title) }?.let { return play(it) }
+        library.artists.firstOrNull { search.isIn(it.name) }?.let { return play(it) }
         return matching(search).takeIf { it.isNotEmpty() }?.let { PlayRequest(it) }
     }
 
@@ -243,23 +250,24 @@ internal class BrowseTree(
         items: List<T>,
         sections: List<Section<T>>,
         shuffle: Boolean,
+        @PluralsRes counted: Int? = countedIn(tab),
         item: (T) -> MediaItem,
     ): List<MediaItem>? {
         if (section != null) return sections.firstOrNull { it.title == section }?.items?.map(item)
         val shown = if (sections.isEmpty()) items.map(item) else sections.take(MAX_LIST).map { part ->
-            folder(pathOf(tab, part.title), part.title, subtitle = countOf(tab, part.items.size), childStyle = childStyle(tab))
+            folder(pathOf(tab, part.title), part.title, subtitle = counted?.let { countOf(it, part.items.size) }, childStyle = childStyle(tab))
         }
         return if (shuffle && items.isNotEmpty()) listOf(shuffleItem(tab)) + shown else shown
     }
 
-    private fun countOf(tab: String, count: Int): String = context.resources.getQuantityString(
-        when (tab.substringBefore('/')) {
-            ALBUMS, ARTIST -> R.plurals.library_album_count
-            ARTISTS -> R.plurals.library_artist_count
-            else -> R.plurals.library_song_count
-        },
-        count, count,
-    )
+    @PluralsRes
+    private fun countedIn(tab: String): Int = when (tab) {
+        ALBUMS -> R.plurals.library_album_count
+        ARTISTS -> R.plurals.library_artist_count
+        else -> R.plurals.library_song_count
+    }
+
+    private fun countOf(@PluralsRes counted: Int, count: Int): String = context.resources.getQuantityString(counted, count, count)
 
     // endregion
 
@@ -302,8 +310,8 @@ internal class BrowseTree(
     private fun artistItem(artist: Artist, group: Int? = null) = item(
         id = pathOf(ARTIST, artist.id),
         title = artist.name,
-        subtitle = countOf(SONGS, artist.tracks.size),
-        artwork = artist.albums.firstOrNull()?.let(::artworkUri),
+        subtitle = countOf(R.plurals.library_song_count, artist.tracks.size),
+        artwork = artist.albums.firstOrNull()?.let(::artworkUri) ?: artist.appearances.firstOrNull()?.let { ArtworkProvider.uriFor(context, it.key) },
         type = MediaMetadata.MEDIA_TYPE_ARTIST,
         isFolder = true,
         group = group,

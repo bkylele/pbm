@@ -16,6 +16,7 @@ import com.pbm.player.data.Track
 import com.pbm.player.data.realisticLibrary
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -167,6 +168,49 @@ class BrowseTreeTest {
         val albums = ranges.drop(1).flatMap { tree.children(it.mediaId)!! }
         assertEquals((1..250).map { "Release ${it.toString().padStart(3, '0')}" }, albums.map { it.title })
         assertEquals(250, tree.playRequest(ranges.first().mediaId)!!.tracks.size)
+    }
+
+    @Test
+    fun guestsAreArtistsWithTheSongsTheyAreOn() {
+        val halo = track("Halo", "Beyoncé", "I Am")
+        val telephone = track("Telephone", "Lady Gaga feat. Beyoncé", "Fame").copy(albumArtist = "Lady Gaga")
+        val levitating = track("Levitating", "Dua Lipa feat. DaBaby", "Future").copy(albumArtist = "Dua Lipa")
+        val tree = BrowseTree(context, MusicLibrary(listOf(halo, telephone, levitating)), FavoriteSongs())
+        val artists = tree.children("artists")!!
+        assertEquals(listOf("Beyoncé", "DaBaby", "Dua Lipa", "Lady Gaga"), artists.map { it.title })
+
+        // Their albums, then the songs of others.
+        val beyonce = artists.first()
+        assertEquals("2 songs", beyonce.mediaMetadata.subtitle)
+        val entries = tree.children(beyonce.mediaId)!!
+        assertEquals(listOf("Shuffle", "I Am", "Telephone"), entries.map { it.title })
+        assertEquals(PlayRequest(listOf(halo, telephone), 1, name = "Beyoncé"), tree.playRequest(entries.last().mediaId))
+        assertEquals(PlayRequest(listOf(halo, telephone), shuffle = true, name = "Beyoncé"), tree.playRequest(entries.first().mediaId))
+
+        val guest = artists[1]
+        assertEquals("1 song", guest.mediaMetadata.subtitle)
+        assertNotNull("a cover", guest.mediaMetadata.artworkUri)
+        assertEquals(listOf("Shuffle", "Levitating"), tree.children(guest.mediaId)!!.map { it.title })
+        assertEquals(listOf(levitating), tree.playRequestFor("dababy", null)!!.tracks)
+
+        // Many of them are split by number too, and counted as what they are.
+        val many = (1..250).map { track("Single $it", "Star $it feat. Everywhere", "Album $it") }
+        val big = BrowseTree(context, MusicLibrary(many), FavoriteSongs())
+        val everywhere = big.search("everywhere").first()
+        assertEquals(listOf(null, "200 songs", "50 songs"), big.children(everywhere.mediaId)!!.map { it.mediaMetadata.subtitle })
+    }
+
+    /** With guests there are many more names to mishear a request as: what someone has an album of goes first. */
+    @Test
+    fun aGuestWhoseNameOnlyContainsWhatWasSaidComesAfterArtistsAndAlbums() {
+        val guests = track("Song", "Host feat. Yellowman", "Other").copy(albumArtist = "Host")
+        val album = track("Intro", "Coldplay", "Yellow Album")
+        val tree = BrowseTree(context, MusicLibrary(listOf(guests, album)), FavoriteSongs())
+        assertEquals(listOf(album), tree.playRequestFor("yellow", null)!!.tracks)
+        assertEquals(listOf(guests), tree.playRequestFor("yellowm", null)!!.tracks)
+        assertEquals(true, tree.playRequestFor("yellowm", null)!!.shuffle)
+        val searched = BrowseTree(context, MusicLibrary(listOf(guests, track("Intro", "Zz Yellow", "Album"))), FavoriteSongs()).search("yellow")
+        assertEquals(listOf("Zz Yellow", "Yellowman"), searched.take(2).map { it.title })
     }
 
     @Test

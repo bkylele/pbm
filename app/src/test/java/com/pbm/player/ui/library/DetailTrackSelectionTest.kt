@@ -2,9 +2,14 @@ package com.pbm.player.ui.library
 
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
@@ -119,6 +125,35 @@ class DetailTrackSelectionTest {
 
         assertEquals(listOf(first, third), playedTracks)
         compose.onNodeWithText("Artist").assertIsDisplayed()
+    }
+
+    /** The songs of others come after the artist's own, and every row plays its own song. */
+    @Test
+    fun anArtistsPageShowsWhatTheyAppearOn() {
+        val guestSong = first.copy(id = "9", title = "Elsewhere", artist = "Host feat. Artist", albumArtist = "Host", album = "Hosted")
+        val mixed = MusicLibrary(library.tracks + guestSong)
+        var shown by mutableStateOf(mixed.artistNamed("Artist")!!)
+        var played = -1
+        compose.setContent {
+            PbmTheme { ArtistScreen(shown, false, null, {}, {}, { played = it }, {}, {}, library = mixed) }
+        }
+        val list = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("Shuffle")))
+        list.performScrollToNode(hasText("Elsewhere"))
+        compose.onNodeWithText("Appears on").assertIsDisplayed()
+        compose.onNodeWithText("Host feat. Artist • Hosted").assertIsDisplayed()
+        compose.onNodeWithText("Elsewhere").performClick()
+        assertEquals(guestSong, shown.tracks[played])
+
+        // Someone without an album has only that section.
+        val duo = MusicLibrary(listOf(guestSong.copy(artist = "Host feat. Visitor")))
+        shown = duo.artistNamed("Visitor")!!
+        compose.waitForIdle()
+        compose.onNodeWithText("1 song").assertIsDisplayed()
+        compose.onNodeWithText("Appears on").assertIsDisplayed()
+        compose.onNodeWithText("Albums").assertDoesNotExist()
+        compose.onNodeWithText("Songs").assertDoesNotExist()
+        compose.onNodeWithText("Elsewhere").performClick()
+        assertEquals(0, played)
     }
 
     @Test

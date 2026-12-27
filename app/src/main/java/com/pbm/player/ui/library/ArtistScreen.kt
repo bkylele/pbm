@@ -40,14 +40,14 @@ import com.pbm.player.ui.components.rememberFastScrollTarget
 import com.pbm.player.ui.theme.PbmTheme
 
 /**
- * One artist: their albums as a row of covers, then all their songs (album by album, oldest
- * first), with Shuffle / Play for those songs. Long-press a song to start selecting songs across
- * the artist's albums.
+ * One artist: their albums as a row of covers, their songs (album by album, oldest first), and the
+ * songs of others that they are on, with Shuffle / Play for all of these. Long-press a song to
+ * start selecting songs across the albums.
  *
  * [artist] is null while the library is still loading or if the artist is gone; see
  * [DetailScaffold].
  *
- * Extension points: more sections (singles, appears on, ...) are more items in the list.
+ * Extension points: more sections (singles, ...) are more items in the list.
  */
 @Composable
 fun ArtistScreen(
@@ -152,40 +152,50 @@ private fun ArtistContent(
                     }
                 }
             }
-            item(key = "albums title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_albums)) }
-            item(key = "albums", contentType = "albums") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    items(artist.albums, key = { it.id }) { album ->
-                        AlbumCard(
-                            album = album,
-                            onClick = {
-                                selection.clear()
-                                onAlbumClick(album)
-                            },
-                            subtitle = album.year?.toString().orEmpty(),
-                            modifier = Modifier.width(150.dp),
-                        )
+            /** Songs of [Artist.tracks] from [first] on. */
+            fun songs(tracks: List<Track>, first: Int, subtitle: @Composable (Track) -> String) =
+                itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
+                    TrackRow(
+                        track = track,
+                        isCurrent = track.id == currentTrackId,
+                        onClick = { if (selection.isActive) selection.toggle(track.id) else onTrackClick(first + index) },
+                        onLongClick = { selection.toggle(track.id) },
+                        onSwipe = { action -> trackActions.onSwipe(track, action) },
+                        swipeLeftAction = trackActions.swipeLeft,
+                        swipeRightAction = trackActions.swipeRight,
+                        selected = track.id in selection.selectedIds,
+                        selectionMode = selection.isActive,
+                        isFavorite = track.id in favorites,
+                        subtitle = subtitle(track),
+                        // Each song shows its album's artwork, shared with the album covers above.
+                        artwork = library.albumOf(track)?.artwork ?: track.artwork,
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            if (artist.albums.isNotEmpty()) {
+                item(key = "albums title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_albums)) }
+                item(key = "albums", contentType = "albums") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        items(artist.albums, key = { it.id }) { album ->
+                            AlbumCard(
+                                album = album,
+                                onClick = {
+                                    selection.clear()
+                                    onAlbumClick(album)
+                                },
+                                subtitle = album.year?.toString().orEmpty(),
+                                modifier = Modifier.width(150.dp),
+                            )
+                        }
                     }
                 }
+                item(key = "songs title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_songs)) }
+                songs(artist.tracks.dropLast(artist.appearances.size), first = 0) { it.album ?: unknownAlbum }
             }
-            item(key = "songs title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_songs)) }
-            itemsIndexed(artist.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
-                TrackRow(
-                    track = track,
-                    isCurrent = track.id == currentTrackId,
-                    onClick = { if (selection.isActive) selection.toggle(track.id) else onTrackClick(index) },
-                    onLongClick = { selection.toggle(track.id) },
-                    onSwipe = { action -> trackActions.onSwipe(track, action) },
-                    swipeLeftAction = trackActions.swipeLeft,
-                    swipeRightAction = trackActions.swipeRight,
-                    selected = track.id in selection.selectedIds,
-                    selectionMode = selection.isActive,
-                    isFavorite = track.id in favorites,
-                    subtitle = track.album ?: unknownAlbum,
-                    // Each song shows its album's artwork, shared with the album covers above.
-                    artwork = library.albumOf(track)?.artwork ?: track.artwork,
-                    modifier = Modifier.animateItem(),
-                )
+            if (artist.appearances.isNotEmpty()) {
+                item(key = "appearances title", contentType = "section") { SectionTitle(stringResource(R.string.artist_section_appearances)) }
+                // Whose songs they are says more here than whose page it is.
+                songs(artist.appearances, first = artist.tracks.size - artist.appearances.size) { defaultSubtitle(it) }
             }
         }
     }

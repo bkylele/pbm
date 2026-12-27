@@ -217,12 +217,12 @@ class MusicLibraryTest {
         val me = library.artists.first { it.name == "Me" }
         assertEquals(listOf("Early", "Alpha", "Later", "Untagged year"), me.albums.map { it.title })
         assertEquals(listOf("e/1.mp3", "e/2.mp3", "a/1.mp3", "l/1.mp3", "l/2.mp3", "n/1.mp3"), me.tracks.map { it.id })
-        assertEquals(1, library.artists.size)
+        assertEquals(emptyList<Track>(), me.appearances)
         assertEquals(me.albums.first().artwork, me.artwork)
     }
 
     @Test
-    fun artistListUsesAlbumArtistsRatherThanTrackContributors() {
+    fun performersOnOthersAlbumsAreArtistsToo() {
         val library = MusicLibrary(
             listOf(
                 song("comp/1.mp3", artist = "Singer A", album = "Compilation", albumArtist = "Various Artists"),
@@ -231,9 +231,36 @@ class MusicLibraryTest {
             ),
         )
 
-        assertEquals(listOf("Singer A", "Various Artists"), library.artists.map { it.name.orEmpty() }.sorted())
-        assertEquals(listOf("Solo"), library.artists.single { it.name == "Singer A" }.albums.map { it.title })
-        assertEquals(listOf("comp/1.mp3", "comp/2.mp3"), library.artists.single { it.name == "Various Artists" }.tracks.map { it.id })
+        assertEquals(listOf("Singer A", "Singer B", "Various Artists"), library.artists.map { it.name })
+        assertEquals(listOf("comp/1.mp3", "comp/2.mp3"), library.artistNamed("Various Artists")!!.tracks.map { it.id })
+        // Their own albums first, then what they are on.
+        val a = library.artistNamed("singer a")!!
+        assertEquals(listOf("Solo"), a.albums.map { it.title })
+        assertEquals(listOf("solo/1.mp3", "comp/1.mp3"), a.tracks.map { it.id })
+        assertEquals(listOf("comp/1.mp3"), a.appearances.map { it.id })
+        val b = library.artistNamed("Singer B")!!
+        assertEquals(emptyList<Album>(), b.albums)
+        assertEquals(listOf("comp/2.mp3"), b.tracks.map { it.id })
+        assertEquals(b.tracks, b.appearances)
+        assertEquals(b.tracks.single().artwork, b.artwork)
+        assertEquals(b, library.artist(b.id))
+    }
+
+    /** Whoever a song names has it on their page, once, whoever the album belongs to. */
+    @Test
+    fun everySongIsOnThePageOfEveryoneItNames() {
+        val library = MusicLibrary(realisticLibrary(3_000))
+        val pages = library.artists.associate { artist -> artist.name.lowercase() to artist.tracks.map { it.id } }
+        assertTrue("some artists are only guests", library.artists.any { it.albums.isEmpty() } || library.artists.any { it.appearances.isNotEmpty() })
+        for (track in library.tracks) {
+            val named = listOfNotNull(library.artistNames.mainArtist(track.artist), library.albumOf(track)?.artist) + library.artistNames.guests(track.artist)
+            for (name in named) assertEquals("${track.artist}: $name", 1, pages.getValue(name.lowercase()).count { it == track.id })
+        }
+        for (artist in library.artists) {
+            assertEquals(artist.name, artist.albums.flatMap { it.tracks } + artist.appearances, artist.tracks)
+            assertTrue(artist.name, artist.tracks.isNotEmpty())
+        }
+        assertEquals("ids are unique", library.artists.size, library.artists.distinctBy { it.id }.size)
     }
 
     @Test
@@ -275,7 +302,7 @@ class MusicLibraryTest {
     }
 
     @Test
-    fun songsWithFeaturedArtistsCountForTheMainArtist() {
+    fun songsWithFeaturedArtistsBelongToTheMainArtistAndAreOnTheGuestsPages() {
         val library = MusicLibrary(
             listOf(
                 song("a/1.mp3", artist = "X", album = "A"),
@@ -284,12 +311,15 @@ class MusicLibraryTest {
                 song("c/1.mp3", artist = "Y", album = "C"),
             ),
         )
-        assertEquals(listOf("X", "Y"), library.artists.map { it.name })
+        assertEquals(listOf("X", "Y", "Z"), library.artists.map { it.name })
         val x = library.artists.first { it.name == "X" }
         assertEquals(listOf("a/1.mp3", "a/2.mp3", "b/1.mp3"), x.tracks.map { it.id })
         assertEquals(listOf("A", "B"), x.albums.map { it.title })
-        // "Y" only has their own song; being featured doesn't add X's song to them.
-        assertEquals(listOf("c/1.mp3"), library.artists.first { it.name == "Y" }.tracks.map { it.id })
+        assertEquals(emptyList<Track>(), x.appearances)
+        val y = library.artists.first { it.name == "Y" }
+        assertEquals(listOf("C"), y.albums.map { it.title })
+        assertEquals(listOf("c/1.mp3", "a/2.mp3"), y.tracks.map { it.id })
+        assertEquals(listOf("b/1.mp3"), library.artists.first { it.name == "Z" }.appearances.map { it.id })
         // An album of X with a guest on one song is still X's album, not "various artists".
         val album = library.albums.first { it.title == "A" }
         assertEquals("X", album.artist)
@@ -319,8 +349,9 @@ class MusicLibraryTest {
                 song("c/1.mp3", artist = "Earth, Wind & Fire", album = "September"),
             ),
         )
-        assertEquals(listOf("Drake", "Earth, Wind & Fire", "Simon & Garfunkel"), library.artists.map { it.name })
+        assertEquals(listOf("Drake", "Earth, Wind & Fire", "Future", "Simon & Garfunkel"), library.artists.map { it.name })
         assertEquals(6, library.artists.first { it.name == "Drake" }.tracks.size)
+        assertEquals((2..6).map { "a/$it.mp3" }, library.artists.first { it.name == "Future" }.appearances.map { it.id })
         // The collaboration album belongs to Drake, not "Various artists".
         val collab = library.albums.first { it.title == "Collab" }
         assertEquals("Drake", collab.artist)

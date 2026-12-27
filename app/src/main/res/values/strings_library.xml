@@ -85,6 +85,8 @@
     <string name="duration_hours_minutes">%1$d h %2$d min</string>
     <string name="artist_section_albums">Albums</string>
     <string name="artist_section_songs">Songs</string>
+    <!-- Songs on other artists' albums and on compilations. -->
+    <string name="artist_section_appearances">Appears on</string>
     <string name="artist_queue_artist">Add artist to queue</string>
     <string name="queue_artist_added">Artist added to queue</string>
 

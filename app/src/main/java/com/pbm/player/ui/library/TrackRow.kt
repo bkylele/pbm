@@ -315,7 +315,7 @@ private fun SwipeActionReveal(action: PlayerGestureAction, activated: Boolean, a
 
 /** "Artist • Album", or "Unknown artist" when the song has neither tag. */
 @Composable
-private fun defaultSubtitle(track: Track): String {
+internal fun defaultSubtitle(track: Track): String {
     val unknownArtist = stringResource(R.string.library_unknown_artist)
     return listOfNotNull(track.artist, track.album).joinToString(" • ").ifEmpty { unknownArtist }
 }
