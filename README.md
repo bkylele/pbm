@@ -24,7 +24,7 @@ Its design takes ideas from Spotify, YouTube Music, Booming Music, RiPlay and
 ## Features
 
 **Your library**
-- Songs, albums, artists and favorites from any folder, found again in seconds after a change.
+- Songs, albums, artists and favorites from any folder. New songs show up by themselves.
 - Search that takes no notice of accents, sorting in every direction, and an alphabet to jump by.
 - Covers from the folder or from the files, artist pages with everything someone appears on, and
   selecting songs to play, queue or favorite them together.

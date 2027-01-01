@@ -245,3 +245,9 @@ add new steps at the end.
     heart also changes when you tap the one in the app.
 72. The launcher shows the mascot whole. With **Themed icons** on (Wallpaper & style, Android 13 and
     newer) it has the wallpaper's colors, like the small one beside "PBM" in the app.
+73. Leave PBM open on the Songs tab and get a song into the music folder in each way you use: a
+    download, a file manager, a sync app, and a USB cable from a PC. It appears within a few seconds,
+    without pulling down. Copy a whole album: its songs come in, in order, and none keeps its file
+    name as its title. Delete one again: it goes.
+74. Scroll down in a list while songs come in: what you are looking at stays where it is.
+75. Leave PBM for another app, add a song there, and come back: it appears after a moment.

@@ -39,17 +39,25 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.NonCancellable
 
@@ -132,8 +140,15 @@ class LibraryViewModel(
     /** The folder whose tracks [state] currently shows. */
     private var shownFolder: Uri? = null
 
+    /** What [shownFolder] is read from. One for all its scans, as it knows what to watch. */
+    private val shownSource = MutableStateFlow<TrackSource?>(null)
+
+    private val onScreen = MutableStateFlow(false)
+    private var hasFollowed = false
+
     init {
         preferences.folderUri?.let(::scan)
+        viewModelScope.launch { followFolderOnScreen() }
     }
 
     fun setSongSort(order: SortOrder<SongSortKey>) {
@@ -194,6 +209,11 @@ class LibraryViewModel(
     /** The user was told about the [LibraryUiState.error] over the lists. */
     fun errorShown() = input.update { if (it.tracks.isEmpty()) it else it.copy(error = null) }
 
+    /** Only while the app [isOnScreen], the folder is watched for new songs (see [followFolder]). */
+    fun setOnScreen(isOnScreen: Boolean) {
+        onScreen.value = isOnScreen
+    }
+
     /**
      * Scans [folder]. A list that is already on screen stays visible while the scan runs
      * ([LibraryUiState.isRefreshing]); a folder shown for the first time starts from its cached
@@ -213,41 +233,17 @@ class LibraryViewModel(
                     error = null,
                 )
             }
+            val source = shownSource.value.takeIf { folder == shownFolder } ?: sourceFor(folder)
             shownFolder = folder
-            val source = sourceFor(folder)
+            shownSource.value = source
             val thisScan = coroutineContext.job
-            // What is on screen now (the cache, or the last scan): unchanged songs are reused
-            // from it, and if nothing changed at all the cache isn't rewritten. After a scan that
-            // found nothing (say a sync app was rewriting the folder), the cache still has the
-            // songs: start from it, so their tags aren't all read again and they keep their dates.
-            val previous = input.value
-            val previousTracks = previous.tracks.ifEmpty { cache.load(folder)?.tracks.orEmpty() }
             try {
-                val name = source.name() ?: folder.lastPathSegment
-                input.update { it.copy(folderName = name) }
-                val scanned = source.loadTracks(previousTracks) { progress ->
+                readSongs(folder, source) { progress ->
                     // Reported from worker threads, possibly late or out of order: ignore a
                     // cancelled scan and never move the progress backwards.
                     if (thisScan.isActive) {
                         input.update { it.copy(scanProgress = it.scanProgress.coerceAtLeastDone(progress)) }
                     }
-                }
-                // Thousands of songs at each launch: off the main thread.
-                val tracks = withContext(Dispatchers.Default) {
-                    // Ids must be unique (they key the list and the queue); a provider can list one
-                    // document in several folders (e.g. cloud drives), so keep the first of each.
-                    scanned.distinctBy { it.id }
-                        // Songs seen before keep the date they joined the library.
-                        .withDatesAddedFrom(previous = previousTracks, nowMs = System.currentTimeMillis())
-                }
-                input.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null) }
-                // An empty result (e.g. an unmounted SD card) must not replace a good cache, and
-                // an unchanged library needn't be written again. The cache holds the saved folder
-                // only: a folder whose access couldn't be kept mustn't replace it.
-                if (tracks.isNotEmpty()) favorites.relink(tracks)
-                val savedFolder = folder == preferences.folderUri
-                if (savedFolder && tracks.isNotEmpty() && (tracks != previousTracks || name != previous.folderName)) {
-                    cache.save(folder, name, tracks)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -266,6 +262,103 @@ class LibraryViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Reads the songs in [folder] and shows them. Returns false if they are the same as before.
+     *
+     * Without [onProgress], it is a look that nobody asked for. Then the songs on screen stay if
+     * none are found, as the memory card may just be out.
+     */
+    private suspend fun readSongs(folder: Uri, source: TrackSource, onProgress: ((ScanProgress) -> Unit)? = null): Boolean {
+        // What is on screen now (the cache, or the last scan): unchanged songs are reused
+        // from it, and if nothing changed at all the cache isn't rewritten. After a scan that
+        // found nothing (say a sync app was rewriting the folder), the cache still has the
+        // songs: start from it, so their tags aren't all read again and they keep their dates.
+        val previous = input.value
+        val previousTracks = previous.tracks.ifEmpty { cache.load(folder)?.tracks.orEmpty() }
+        val name = source.name() ?: folder.lastPathSegment
+        input.update { it.copy(folderName = name) }
+        val scanned = if (onProgress != null) source.loadTracks(previousTracks, onProgress) else source.updateTracks(previousTracks)
+        // Thousands of songs at each launch: off the main thread.
+        val tracks = withContext(Dispatchers.Default) {
+            // Ids must be unique (they key the list and the queue); a provider can list one
+            // document in several folders (e.g. cloud drives), so keep the first of each.
+            val found = scanned.distinctBy { it.id }
+                // Songs seen before keep the date they joined the library.
+                .withDatesAddedFrom(previous = previousTracks, nowMs = System.currentTimeMillis())
+            // The very same list if nothing changed: then nothing is derived from it again.
+            if (found == previous.tracks) previous.tracks else found
+        }
+        if (onProgress == null && tracks.isEmpty() && previous.tracks.isNotEmpty()) return false
+        input.update { it.copy(tracks = tracks, isLoading = false, isRefreshing = false, scanProgress = null, error = null) }
+        // An empty result (e.g. an unmounted SD card) must not replace a good cache, and
+        // an unchanged library needn't be written again. The cache holds the saved folder
+        // only: a folder whose access couldn't be kept mustn't replace it.
+        if (tracks.isNotEmpty()) favorites.relink(tracks)
+        val savedFolder = folder == preferences.folderUri
+        if (savedFolder && tracks.isNotEmpty() && (tracks != previousTracks || name != previous.folderName)) {
+            cache.save(folder, name, tracks)
+        }
+        return tracks !== previous.tracks
+    }
+
+    /** Turning the phone takes the app off the screen for a moment, which doesn't count. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun followFolderOnScreen() = onScreen
+        .mapLatest { isOnScreen -> isOnScreen.also { if (!it) delay(AWAY_MS) } }
+        .distinctUntilChanged()
+        .collectLatest { if (it) followFolder() }
+
+    /**
+     * Keeps the library up to date with its folder, as long as it runs: looks at the folder again
+     * shortly after something changed in it, without a sign of it until there are new songs.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun followFolder() = coroutineScope {
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        launch { shownSource.flatMapLatest { it?.changes() ?: emptyFlow() }.collect { changes.trySend(Unit) } }
+        // Nobody has watched the folder since the app left the screen. (At launch there is a scan anyway.)
+        if (hasFollowed) changes.trySend(Unit)
+        hasFollowed = true
+        var restMs = 0L
+        for (change in changes) {
+            // An album arrives file by file, and each file is announced more than once. Wait for a
+            // quiet moment, but not for the end of a long copy.
+            withTimeoutOrNull(MAX_WAIT_MS) {
+                do { val isQuiet = withTimeoutOrNull(QUIET_MS) { changes.receive() } == null } while (!isQuiet)
+            }
+            // Some changes mean nothing to PBM, such as a voice message that came in. And a cloud
+            // drive may announce a change because it was asked: without growing pauses, that never ends.
+            restMs = if (checkFolder()) 0L else (restMs * 2).coerceIn(MIN_REST_MS, MAX_REST_MS)
+            delay(restMs)
+        }
+    }
+
+    /**
+     * Scans the shown folder without showing that, and returns whether anything was different.
+     * If it fails, everything stays as it is: songs that are really gone are skipped when they
+     * play, and the next scan that someone asks for says what is wrong.
+     */
+    private suspend fun checkFolder(): Boolean {
+        scanJob?.join()
+        val folder = shownFolder ?: return false
+        val source = shownSource.value ?: return false
+        var isDifferent = false
+        // Like any scan, so that one the user asks for replaces it.
+        val check = viewModelScope.launch {
+            try {
+                isDifferent = readSongs(folder, source)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                Log.w(TAG, "Looking for changes in $folder failed", e)
+            }
+        }
+        scanJob = check
+        check.join()
+        return isDifferent
     }
 
     /**
@@ -338,6 +431,17 @@ class LibraryViewModel(
         }
 
         private const val TAG = "LibraryViewModel"
+
+        /** How long the app must be off the screen to count as gone. */
+        private const val AWAY_MS = 5_000L
+
+        /** How long nothing may change in the folder before it is looked at, and the longest wait for that. */
+        private const val QUIET_MS = 1_500L
+        private const val MAX_WAIT_MS = 10_000L
+
+        /** The pause after looking at the folder for nothing. It doubles each time, up to the second one. */
+        private const val MIN_REST_MS = 2_000L
+        private const val MAX_REST_MS = 60_000L
 
         private fun keepReadAccess(application: Application, folder: Uri): Boolean = try {
             application.contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION)

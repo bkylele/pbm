@@ -20,12 +20,16 @@ import com.pbm.player.playback.PlayerViewModel
 import com.pbm.player.playback.toMediaItem
 import com.pbm.player.testing.silentSong
 import com.pbm.player.testing.startBindablePlaybackService
+import com.pbm.player.testing.waitUntil
 import com.pbm.player.ui.library.LibraryViewModel
 import com.pbm.player.ui.theme.PbmTheme
 import java.io.File
+import java.time.Duration
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -72,8 +76,17 @@ class MusicAppRecompositionTest {
     private inner class SteppedSource : TrackSource {
         val steps = Channel<Boolean>(Channel.UNLIMITED)
         var stepped = false
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var looks = 0
 
         override suspend fun name() = "Music"
+
+        override fun changes() = changes
+
+        override suspend fun updateTracks(previous: List<Track>): List<Track> {
+            looks++
+            return List(songs.size) { songs[it].copy() } // Equal songs, not the same ones.
+        }
 
         override suspend fun loadTracks(previous: List<Track>, onProgress: (ScanProgress) -> Unit): List<Track> {
             if (stepped) {
@@ -179,6 +192,23 @@ class MusicAppRecompositionTest {
         assertEquals(SCAN_STEPS, counter["LibraryScreenKt.RefreshProgress"])
         source.steps.trySend(false)
         waitFor { !library.state.value.isRefreshing }
+    }
+
+    /** PBM looks for new songs by itself, which must cost nothing when there are none. */
+    @Test
+    fun aLookAtTheFolderThatFindsNothingNewRecomposesNothing() {
+        waitFor { source.changes.subscriptionCount.value == 1 }
+        val before = library.state.value
+        counter.reset()
+        source.changes.tryEmit(Unit)
+        waitUntil(step = Duration.ofMillis(50)) { source.looks == 1 }
+        repeat(20) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            Thread.sleep(10)
+        }
+        compose.waitForIdle()
+        assertSame(before, library.state.value)
+        assertEquals("${counter.top(5)}", 0, counter.sum { true })
     }
 
     @Test

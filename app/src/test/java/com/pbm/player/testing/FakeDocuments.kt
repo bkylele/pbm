@@ -1,6 +1,7 @@
 package com.pbm.player.testing
 
 import android.content.pm.ProviderInfo
+import android.database.ContentObserver
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -12,6 +13,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.concurrent.CopyOnWriteArrayList
 import org.robolectric.Robolectric
 
 /** An in-memory document tree. Document ids are paths like "root/Album/01 first.mp3". */
@@ -30,6 +32,14 @@ class FakeDocuments : DocumentsProvider() {
         private val sizes = mutableMapOf<String, Long>()
         private val contents = mutableMapOf<String, File>()
         private val gone = mutableSetOf<String>()
+
+        /** The listings of folders that nobody has closed yet. */
+        private val open = CopyOnWriteArrayList<Listing>()
+
+        val openListings: List<String> get() = open.map { it.folder }
+
+        /** The folders that somebody is told about when they change. */
+        val watched: List<String> get() = open.filter { it.isWatched }.map { it.folder }
 
         /** Gives the document [id] a last-modified time; others report none. */
         fun modified(id: String, ms: Long) {
@@ -62,6 +72,7 @@ class FakeDocuments : DocumentsProvider() {
             gone.clear()
             failing.clear()
             offline.clear()
+            open.clear()
         }
 
         /** The tree uri the folder picker would return for the folder with id [rootId]. */
@@ -85,6 +96,17 @@ class FakeDocuments : DocumentsProvider() {
             docs[parentId] = Doc(parent.name, parent.mime, parent.children + targetId)
         }
 
+        /** A new file or folder arrives in the folder [parentId], which Android's storage provider announces. */
+        fun arrives(parentId: String, name: String, mime: String) {
+            val parent = docs.getValue(parentId)
+            docs["$parentId/$name"] = Doc(name, mime, emptyList())
+            docs[parentId] = Doc(parent.name, parent.mime, parent.children + "$parentId/$name")
+            changed(parentId)
+        }
+
+        /** Something happens in the folder [id], such as the end of a copy. */
+        fun changed(id: String) = open.filter { it.folder == id }.forEach(Listing::tell)
+
         fun dir(id: String, name: String, vararg children: Pair<String, String>) {
             docs[id] = Doc(name, Document.MIME_TYPE_DIR, children.map { "$id/${it.first}" })
             children.filter { it.second != Document.MIME_TYPE_DIR }.forEach { (child, mime) ->
@@ -103,7 +125,32 @@ class FakeDocuments : DocumentsProvider() {
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         if (parentDocumentId in failing) throw SecurityException("no access to $parentDocumentId")
         require(parentDocumentId !in offline) { "Missing file for $parentDocumentId" }
-        return cursor(projection, docs.getValue(parentDocumentId).children)
+        return cursor(projection, docs.getValue(parentDocumentId).children, folder = parentDocumentId)
+    }
+
+    /**
+     * Like `FileSystemProvider.DirectoryCursor` of Android: as long as the listing of a folder is
+     * open, those who registered with it are told of changes in the folder.
+     */
+    private class Listing(columns: Array<out String>, val folder: String) : MatrixCursor(columns) {
+        var isWatched = false
+            private set
+
+        init {
+            open += this
+        }
+
+        override fun registerContentObserver(observer: ContentObserver) {
+            super.registerContentObserver(observer)
+            isWatched = true
+        }
+
+        fun tell() = onChange(false)
+
+        override fun close() {
+            super.close()
+            open -= this
+        }
     }
 
     /**
@@ -123,9 +170,9 @@ class FakeDocuments : DocumentsProvider() {
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 
-    private fun cursor(projection: Array<out String>?, ids: List<String>): Cursor {
+    private fun cursor(projection: Array<out String>?, ids: List<String>, folder: String? = null): Cursor {
         val columns = projection ?: arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
-        return MatrixCursor(columns).apply {
+        return (if (folder == null) MatrixCursor(columns) else Listing(columns, folder)).apply {
             ids.forEach { id ->
                 val doc = docs[id] ?: Doc(id.substringAfterLast('/'), Document.MIME_TYPE_DIR, emptyList())
                 addRow(columns.map { column ->

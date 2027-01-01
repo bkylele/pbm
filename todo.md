@@ -90,7 +90,7 @@ all fits together is in `AGENTS.md`.
   the equalizer (items 48–51), lyrics (item 52), Android Auto and voice requests
   (items 53–54), the widget (item 55), the backup (item 56), seeking with KDE Connect
   (item 57), the fixes from the second code review (items 58–66) and what came of the answered
-  questions (items 67–71), and the icon (item 72).
+  questions (items 67–71), the icon (item 72), and songs that show up by themselves (items 73–75).
 - [ ] **Target Android 17 (`targetSdk` 37)** after checking its behavior
   changes on a device; this clears lint's `OldTargetApi` warning.
   Start here: `app/build.gradle.kts`.
@@ -110,6 +110,11 @@ What is still open. Most need a phone to answer.
 - **Should cover image files (`cover.jpg`) get small copies on disk too?** Only pictures embedded in audio
   files do, because finding those is the slow part. Worth adding if very large image files still load
   slowly on a phone.
+- **Should PBM look for new songs while it isn't on screen?** It does when it comes back. Following the
+  folder all the time would keep Android's storage provider busy for lists that nobody sees; but in a
+  car, songs copied meanwhile are missing until PBM was opened.
+- **How long does a look at the folder take on a phone?** It lists every folder, which takes a fraction
+  of a second here with 3,000 songs, and up to seconds on a slow memory card.
 - **Should releases run lint as well?** `release.yml` only tests and builds. Every push runs lint, so a
   tag on a pushed commit was linted already.
 
@@ -200,6 +205,7 @@ Reported on a phone with a 2000+ song library.
 
 ## Library
 
+- [x] **New songs show up by themselves** while PBM is on screen, and when it comes back.
 - [x] **Select songs on album and artist pages.** Library song rows have square
   edges, and adding a collection or selection to the queue shows confirmation.
 - [x] **Favorites.** Heart songs, whole albums and selections; a tab with only them.

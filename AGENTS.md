@@ -94,6 +94,8 @@ Library and files:
 * A new field of `Track` needs a default value, `JsonFiles`, `MediaItems`, and, if it is read from
   the file, a new `TrackCache` version (or old songs never get it).
 * A scan that finds nothing never overwrites the cache: the memory card may be out.
+* A cursor kept open longer than it is read needs an unstable `ContentProviderClient`: with one from
+  `ContentResolver.query`, Android ends PBM when the provider's process dies.
 * A new sort key says whether it starts at the end (`SortKey.reversedByDefault`).
 * Settings, sort keys and gestures are stored by enum name: renaming an entry loses the user's choice.
 * Change settings with `PbmApplication.settings.update { … }`, never by writing an old copy back.
@@ -168,6 +170,7 @@ data/                    where songs come from, and how they are organized
   TrackSource            interface: suspend fun loadTracks(previous, onProgress)
   FolderTrackSource      SAF folder scan + tag reading (MediaMetadataRetriever); finds each
                          folder's cover image and lyrics files
+  FolderWatch            tells when something in the folder changes
   DateAdded              keeps each song's "date added" across rescans
   MusicLibrary           groups songs into Albums and Artists (pure Kotlin)
   ArtistRules            how artist tags are read (ArtistNames): featuring words, "&", ","
@@ -292,6 +295,17 @@ because the permission to read the music folder can't move to another phone.
 previous scan on Default; the view model dedupes and dates the songs on Default too, so a
 launch rescan of thousands of songs keeps the main thread free. Only new and changed files
 are opened for their tags.
+
+New songs appear by themselves. `FolderWatch` keeps a listing of every folder open (up to 500), because
+Android's storage provider watches a folder as long as someone has it listed; `FileSystemProvider` in
+the SDK's sources shows how. For folders on the phone it also listens to the media index, which
+knows of songs copied over USB. Neither says what changed, so `LibraryViewModel.followFolder` waits
+for a quiet moment and looks at the whole folder (`TrackSource.updateTracks`), which opens only new
+and changed files. Nobody asked for such a look: it shows no progress, reports no failure, and never
+empties the lists. If it finds nothing, the state stays the very same object. It runs only while
+the app is on screen (`setOnScreen`, from `MusicApp`), and once when the app comes back. The pauses
+between looks that find nothing grow to a minute, because some cloud drives announce a change each
+time they are listed.
 
 `LibraryViewModel` keeps the scanned songs, the favorites and the sort orders as its input and
 derives everything the screens show from them (`derive`): grouping and sorting run on a

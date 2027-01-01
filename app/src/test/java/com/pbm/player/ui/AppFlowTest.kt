@@ -986,6 +986,32 @@ class AppFlowTest {
         }
     }
 
+    /** Downloaded, copied or synced while PBM is open, or while another app was: nobody has to pull down for it. */
+    @Test
+    fun songsThatArriveInTheFolderShowUpByThemselves() {
+        fun waitForSongs(count: Int) = waitUntil(step = PLAYER_STEP) { compose.onAllNodes(hasText("$count songs")).fetchSemanticsNodes().isNotEmpty() }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForText("2 songs")
+            waitUntil { FakeDocuments.watched == listOf("music") }
+            FakeDocuments.arrives("music", "Gamma.mp3", "audio/mpeg")
+            waitForSongs(3)
+            compose.onNodeWithText("Gamma").assertIsDisplayed()
+
+            // A new album, whose songs come in after its folder was seen.
+            FakeDocuments.arrives("music", "Gold", DocumentsContract.Document.MIME_TYPE_DIR)
+            waitUntil(step = PLAYER_STEP) { "music/Gold" in FakeDocuments.watched }
+            FakeDocuments.arrives("music/Gold", "Delta.mp3", "audio/mpeg")
+            waitForSongs(4)
+
+            // In another app.
+            scenario.moveToState(Lifecycle.State.CREATED)
+            waitUntil(step = PLAYER_STEP) { FakeDocuments.openListings.isEmpty() }
+            FakeDocuments.arrives("music/Gold", "Epsilon.mp3", "audio/mpeg")
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitForSongs(5)
+        }
+    }
+
     /** The folder's memory card is out for a moment, or a cloud drive doesn't answer. */
     @Test
     fun aFailedRescanLeavesTheSongsOnScreenAndOffersToTryAgain() {

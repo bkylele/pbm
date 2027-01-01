@@ -227,8 +227,8 @@ class LibraryViewModelTest {
         runBlocking { TrackCache(app).save(folder, "Music", dated) }
         next.complete(emptyList())
         val vm = viewModel()
-        // Until the scan's work, saving included, has ended: only the state's own collector is left.
-        waitUntil { previousScans.size == 1 && vm.viewModelScope.coroutineContext.job.children.count() == 1 }
+        // Until the scan's work, saving included, has ended: only what makes the state and what follows the folder is left.
+        waitUntil { previousScans.size == 1 && vm.viewModelScope.coroutineContext.job.children.count() == 2 }
         assertEquals(emptyList<Track>(), vm.state.value.tracks)
         assertNull(vm.state.value.error)
         assertEquals(dated, cachedTracks())

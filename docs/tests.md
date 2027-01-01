@@ -7,11 +7,15 @@ How to run them, and their helpers, are in `AGENTS.md`.
 - `FolderTrackSourceTest`: the real folder scan against an in-memory document provider:
   subfolders, hidden files, playlists, tags and fallbacks, unreadable folders, progress, cover
   images, disc folders, and rescans that skip unchanged files and retry unreadable ones.
+  `FolderWatchTest`: changes in any folder are told, on old and new Android, and nothing stays
+  open when nobody listens.
   `AudioFileRuleTest`: what counts as an audio file. `LargeFolderScanTest`: a rescan of 3,000
   songs stays off the calling thread, and a folder's songs share one cover address.
 - `LibraryViewModelTest`: the scan's states (first scan with progress, cached list while
   refreshing, lost access, empty scans) with a fake `TrackSource`, and sort orders that apply
-  and are remembered, also during a scan. `LibraryBackgroundWorkTest`: sorting and checking
+  and are remembered, also during a scan. `LibraryLiveUpdateTest`: new songs appear without a sign
+  of the scan, a copy is waited for but not to its end, and only while the app is on screen.
+  `LibraryBackgroundWorkTest`: sorting and checking
   stay off the main thread. `DateAddedTest`: songs keep their "date added".
 - `MusicLibraryTest`, `LibrarySortTest`, `PathOrderTest`: grouping, disc and track order, and
   every sort key in both directions, unknown values last. `ArtistRulesTest`,

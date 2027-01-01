@@ -8,8 +8,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -26,6 +29,9 @@ import kotlinx.coroutines.withContext
 class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSource {
 
     private val context = context.applicationContext
+
+    /** The folders of the last [scan], those nearest to the top first, and how many entries each has. */
+    private val listings = MutableSharedFlow<Map<String, Int>>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** A listed folder; [cover] is its best cover image (see [coverPriority]). */
     private class Folder(val name: String, val parent: Folder?) {
@@ -53,10 +59,18 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         val uri: Uri,
     )
 
-    // Listing is IO; matching the files to [previous] goes through every one of them, thousands
-    // at each launch, and the caller is usually the main thread: it runs on Dispatchers.Default.
     override suspend fun loadTracks(
         previous: List<Track>,
+        onProgress: (ScanProgress) -> Unit,
+    ): List<Track> = load(previous, mayReadAgain = true, onProgress)
+
+    override suspend fun updateTracks(previous: List<Track>): List<Track> = load(previous, mayReadAgain = false) {}
+
+    // Listing is IO; matching the files to [previous] goes through every one of them, thousands
+    // at each launch, and the caller is usually the main thread: it runs on Dispatchers.Default.
+    private suspend fun load(
+        previous: List<Track>,
+        mayReadAgain: Boolean,
         onProgress: (ScanProgress) -> Unit,
     ): List<Track> = withContext(Dispatchers.Default) {
         val entries = withContext(Dispatchers.IO) { scan() }
@@ -65,7 +79,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         val tracks = arrayOfNulls<Track>(entries.size)
         val toRead = ArrayList<Int>()
         entries.forEachIndexed { index, entry ->
-            val reused = known[entry.uri.toString()]?.takeIf { isUnchanged(it, entry) }?.withListing(entry)
+            val reused = known[entry.uri.toString()]?.takeIf { isUnchanged(it, entry, mayReadAgain) }?.withListing(entry)
             if (reused != null) tracks[index] = reused else toRead += index
         }
         onProgress(ScanProgress(0, toRead.size))
@@ -84,12 +98,13 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
 
     /**
      * True when [entry] is the same file [track] was read from: same last-modified time and
-     * size. An unknown time (0) never counts as unchanged, so such files are always re-read.
+     * size. Where the provider doesn't know the time (0), only reading the file again can tell,
+     * which is done if [mayReadAgain].
      */
-    private fun isUnchanged(track: Track, entry: Entry): Boolean =
-        entry.lastModifiedMs > 0 &&
-            track.modifiedMs == entry.lastModifiedMs &&
-            track.sizeBytes == entry.sizeBytes
+    private fun isUnchanged(track: Track, entry: Entry, mayReadAgain: Boolean): Boolean {
+        val isSameTime = if (entry.lastModifiedMs > 0) track.modifiedMs == entry.lastModifiedMs else !mayReadAgain
+        return isSameTime && track.sizeBytes == entry.sizeBytes
+    }
 
     /**
      * [this] with the details that come from listing rather than from the file's tags: the
@@ -109,6 +124,8 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
     private fun findLyrics(entry: Entry): Uri? = entry.folder.lyrics.takeIf { it.isNotEmpty() }
         ?.get(entry.name.substringBeforeLast('.').lowercase())
         ?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it) }
+
+    override fun changes(): Flow<Unit> = FolderWatch(context, treeUri).changes(listings)
 
     /** Display name of the picked folder, or null if it cannot be read. */
     override suspend fun name(): String? = withContext(Dispatchers.IO) {
@@ -133,30 +150,34 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         pending.add(Triple(rootId, "", Folder("", null)))
         // Providers with links can contain folder loops; list each folder once.
         val visited = mutableSetOf<String>()
+        val listed = LinkedHashMap<String, Int>()
         while (pending.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
             val (dirId, prefix, folder) = pending.removeFirst()
             if (!visited.add(dirId)) continue
             try {
-                listChildren(dirId, prefix, folder, found, pending)
+                listed[dirId] = listChildren(dirId, prefix, folder, found, pending)
             } catch (e: SecurityException) {
                 if (dirId == rootId) throw e
             } catch (e: IllegalArgumentException) {
                 if (dirId == rootId) throw e
             }
         }
+        // Before any file is opened, which can take a while: what arrives meanwhile must be noticed.
+        listings.tryEmit(listed)
         // Now that every cover is known (a folder may list its songs before its cover), once per folder.
         for (folder in found.mapTo(HashSet()) { it.folder }) folder.coverUri = findCover(folder)
         return found.sortedWith(compareBy(PATH_ORDER) { it.path })
     }
 
+    /** Adds what is in the folder [dirId] to [found] and [pending], and returns how many entries it has. */
     private suspend fun listChildren(
         dirId: String,
         prefix: String,
         folder: Folder,
         found: MutableList<Entry>,
         pending: ArrayDeque<Triple<String, String, Folder>>,
-    ) {
+    ): Int {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -168,7 +189,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
         // The Bundle-based query is what document providers implement since Android 8 (minSdk).
         val cursor = context.contentResolver.query(childrenUri, projection, null, null)
             ?: throw IllegalArgumentException("No cursor for $childrenUri")
-        cursor.use {
+        return cursor.use {
             while (it.moveToNext()) {
                 currentCoroutineContext().ensureActive()
                 val id = it.getString(0) ?: continue
@@ -192,6 +213,7 @@ class FolderTrackSource(context: Context, private val treeUri: Uri) : TrackSourc
                     }
                 }
             }
+            it.count
         }
     }
 

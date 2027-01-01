@@ -1,5 +1,8 @@
 package com.pbm.player.data
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
 /**
  * Something that produces a list of playable [Track]s.
  *
@@ -21,6 +24,18 @@ interface TrackSource {
         previous: List<Track> = emptyList(),
         onProgress: (ScanProgress) -> Unit = {},
     ): List<Track>
+
+    /**
+     * Like [loadTracks], for a look at the source that nobody asked for. It must be cheap when
+     * nothing changed: what can't be told apart from [previous] counts as unchanged.
+     */
+    suspend fun updateTracks(previous: List<Track>): List<Track> = loadTracks(previous)
+
+    /**
+     * Emits when [updateTracks] may have something new to return, while it is collected: often, and
+     * sometimes for nothing. Sources that can't tell never emit.
+     */
+    fun changes(): Flow<Unit> = emptyFlow()
 
     /** Name to show for this source (for example the folder's name), or null if unknown. */
     suspend fun name(): String? = null

@@ -52,6 +52,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -259,6 +260,10 @@ fun MusicApp(
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(libraryViewModel::onFolderSelected)
+    }
+    LifecycleStartEffect(libraryViewModel) {
+        libraryViewModel.setOnScreen(true)
+        onStopOrDispose { libraryViewModel.setOnScreen(false) }
     }
     // The songs of the last scan stay on screen, and those that are still there play.
     LaunchedEffect(libraryViewModel, lifecycle) {

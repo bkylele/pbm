@@ -157,6 +157,25 @@ class FolderTrackSourceTest {
         assertEquals(ScanProgress(4, 4), progress.last())
     }
 
+    /** PBM looks for changes by itself, and some cloud drives don't say when a file was changed. */
+    @Test
+    fun aLookThatNobodyAskedForOnlyReadsWhatIsCertainlyNew() {
+        listOf("root/b.mp3" to 1_000L, "root/odd.ogg" to 1_000L).forEach { (id, time) -> fingerprint(id, time, 5_000) }
+        FakeDocuments.size("root/Album/01 first.mp3", 5_000)
+        val first = load()
+        fun look() = runBlocking { FolderTrackSource(context, tree).updateTracks(first) }
+        look().zip(first).forEach { (now, before) -> assertSame(before, now) }
+
+        listOf("root/b.mp3", "root/odd.ogg", "root/Album/01 first.mp3", "root/Album/02 second.flac").forEach {
+            tag(it, MediaMetadataRetriever.METADATA_KEY_TITLE, "New")
+        }
+        FakeDocuments.modified("root/b.mp3", 2_000)
+        FakeDocuments.size("root/Album/01 first.mp3", 6_000)
+        // Another time, and another size where there is no time. Not the one that looks the same.
+        assertEquals(setOf("b.mp3", "Album/01 first.mp3"), look().filter { it.title == "New" }.map { it.path }.toSet())
+        assertEquals("New", load(previous = first).single { it.path == "Album/02 second.flac" }.title)
+    }
+
     @Test
     fun anUnchangedLibraryIsNotReadAgainAndComesBackAsTheSameSongs() {
         listOf("root/b.mp3", "root/odd.ogg", "root/Album/01 first.mp3", "root/Album/02 second.flac", "root/Album/Disc 2/x.m4a")

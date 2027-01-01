@@ -18,8 +18,16 @@ What PBM does and how. For a short overview see the [README](../README.md).
 **Choosing a folder.** Pick your music folder in **Settings → General**. PBM scans it and
 everything in it. The first scan shows its progress; after that the library is there at once when
 you open the app, and is checked in the background. Only new and changed files are opened, so that
-takes seconds. Pull down on any tab to check again. If the folder can't be read, say because its
-memory card is out, your lists stay and a message offers to try again.
+takes seconds.
+
+**New songs show up by themselves.** While PBM is on screen it notices songs that are downloaded,
+copied or synced into the folder, and shows them a few seconds later; removed and edited files are
+noticed too. During a long copy, songs appear as they come in. What happened while you were in
+another app is there shortly after you return. You can still pull down on any tab to check at once,
+which some cloud drives need because they don't announce changes.
+
+If the folder can't be read when you ask for it, say because its memory card is out, your lists stay
+and a message offers to try again.
 
 **Albums** are recognized by their tags: album and album artist or, without an album artist, album
 and folder, so that compilations stay together. An album's page has its cover, artist, year and
